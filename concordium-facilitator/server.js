@@ -11,6 +11,9 @@
 //                     only sellers serving a verified zero-knowledge proof about the person behind their payTo)
 //   BUYER_PROOF       on (default: sellers may ask the buyer for a zero-knowledge proof about the person behind the
 //                     paying account, extra.buyerProof, and this facilitator checks it before sponsoring) | off
+//   SPONSOR_FIRST     on (default: POST /prepare signs the transfer as sponsor first, for wallets that send a sponsored
+//                     transaction themselves; see src/sponsor-first.js) | off
+//   PUBLIC_URL        optional: this service's https URL, named in /supported as kinds[].extra.prepare
 //   DEMO_PAY_TO       testnet only: the demo seller's payTo (default agent #993's wallet), or off
 //   WALLET_PROXY      optional: Concordium wallet proxy for the payment history on the page (default per network)
 //   PORT              HTTP port (default 10000)
@@ -43,6 +46,8 @@ const app = createApp({
   statement: createStatement({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, identity }),
   identityMode: ['off', 'report', 'agent', 'proof'].includes(env.IDENTITY?.trim()) ? env.IDENTITY.trim() : 'report',
   buyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createBuyerProofCheck({ network, node }),
+  sponsorFirst: env.SPONSOR_FIRST?.trim() !== 'off',
+  publicUrl: /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(env.PUBLIC_URL?.trim() ?? '') ? env.PUBLIC_URL.trim() : null,
   // The demo seller: paid at DEMO_PAY_TO (testnet agent #993's wallet), its card pinned in the Agent Registry.
   demo: env.DEMO_PAY_TO?.trim() !== 'off' && network.endsWith('0c0b3fd0f27') ? {
     payTo: env.DEMO_PAY_TO?.trim() || '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3',

@@ -1,0 +1,147 @@
+// The sponsor-first flow (src/sponsor-first.js, POST /prepare): the facilitator signs a memo-tagged transfer as
+// sponsor, the buyer's wallet signs and sends it, and the seller is paid with { submittedTransaction: { hash, ticket } },
+// checked on chain: sponsored by this facilitator, the right transfer, the ticket matching the memo, fresh, used once.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { AccountAddress, CcdAmount, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
+import { CborMemo, TokenAmount, TokenId, parseTokenUpdatePayload } from '@concordium/web-sdk/plt';
+import { createApp } from '../src/app.js';
+import { transferOf } from '../src/scheme.js';
+import { memoFor, memoText, preparePayment, verifySubmitted } from '../src/sponsor-first.js';
+import { outcomeOf } from '../src/node.js';
+
+const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
+const NOW = Date.UTC(2026, 10, 7, 12, 0, 0);
+function account() {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const priv = privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32).toString('hex');
+  const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
+  const address = AccountAddress.toBase58(AccountAddress.fromBuffer(randomBytes(32)));
+  return { address, signer: buildBasicAccountSigner(priv), info: { accountAddress: AccountAddress.fromBase58(address), accountThreshold: 1, accountCredentials: { 0: { value: { contents: { credentialPublicKeys: { threshold: 1, keys: { 0: { schemeId: 'Ed25519', verifyKey: pub } } } } } } } } };
+}
+const buyer = account(), seller = account(), sponsor = account(), other = account();
+const quiet = { info() {}, error() {} };
+const req = (over = {}) => ({ scheme: 'exact', network: MAINNET, amount: '50000', asset: 'USDR', payTo: seller.address, maxTimeoutSeconds: 120, extra: { feePayer: sponsor.address, decimals: 6 }, ...over });
+
+// A stand-in chain: what the buyer's wallet sends lands, finalized, at time `landedAt`, as the node would report it.
+function chain({ landedAt = NOW } = {}) {
+  const landed = new Map();
+  return {
+    landed,
+    accountInfo: async (a) => (a === buyer.address ? buyer.info : null),
+    nextNonce: async () => 4n,
+    balance: async () => 10n ** 9n,
+    token: async (id) => (id === 'USDR' ? { decimals: 6, paused: false } : null),
+    checkTransfer: async () => null,
+    // The wallet: sign the sponsored transaction as sender, "send" it, return its hash.
+    async walletSends(json, { sponsorOf = sponsor.address } = {}) {
+      const tx = await Transaction.sign(Transaction.signableFromJSON(json), buyer.signer);
+      const t = transferOf(tx);
+      const memo = tx.payload.memo ? memoText(Buffer.from(tx.payload.memo.data).toString('hex')) : memoText(parseTokenUpdatePayload(tx.payload).operations[0].transfer.memo);
+      const hash = randomBytes(32).toString('hex');
+      landed.set(hash, { finalized: true, success: true, sender: AccountAddress.toBase58(tx.header.sender), sponsor: sponsorOf, time: landedAt, transfers: [{ ...t, memo }] });
+      return { hash, tx };
+    },
+    outcome: async (hash) => landed.get(hash) ?? null,
+  };
+}
+async function serve(opts) {
+  const server = createApp({ network: MAINNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, log: quiet, now: () => NOW, publicUrl: 'https://ccd.example', ...opts });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (path, body) => { const res = await fetch(`${base}${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: res.status, ...(await res.json()) }; };
+  return { call, close: () => new Promise((r) => server.close(r)) };
+}
+const x402 = (r, payload, extensions) => ({ x402Version: 2, paymentPayload: { x402Version: 2, accepted: r, payload, ...(extensions ? { extensions } : {}) }, paymentRequirements: r });
+
+test('prepare, the wallet sends, the seller is paid once with the hash and the ticket', async () => {
+  const node = chain();
+  const s = await serve({ node, sellers: [seller.address] });
+  try {
+    assert.equal((await s.call('/supported')).kinds[0].extra.prepare, 'https://ccd.example/prepare');
+    const r = req();
+    const p = await s.call('/prepare', { paymentRequirements: r, sender: buyer.address });
+    assert.equal(p.status, 200, JSON.stringify(p));
+    assert.match(p.ticket, /^[A-Za-z0-9_-]{32}$/);
+    assert.equal(p.memo, memoFor(p.ticket));
+    const parsed = Transaction.signableFromJSON(p.transaction);
+    assert.equal(AccountAddress.toBase58(parsed.header.sponsor.account), sponsor.address);
+    assert.ok(await Transaction.verifySignature(parsed, parsed.signatures.sponsor, sponsor.info), 'signed by the sponsor');
+    assert.equal(parsed.header.nonce.value, 4n);
+    assert.ok(Number(parsed.header.expiry.expiryEpochSeconds) <= NOW / 1000 + 120);
+    const { hash } = await node.walletSends(p.transaction);
+    const payload = { submittedTransaction: { hash, ticket: p.ticket } };
+    const v = await s.call('/verify', x402(r, payload));
+    assert.deepEqual([v.isValid, v.payer], [true, buyer.address], JSON.stringify(v));
+    const st = await s.call('/settle', x402(r, payload));
+    assert.deepEqual([st.success, st.transaction, st.payer], [true, hash, buyer.address], JSON.stringify(st));
+    const again = await s.call('/settle', x402(r, payload));
+    assert.equal(again.success, false, 'one transaction pays for one request');
+    assert.match(again.errorMessage, /already paid/);
+    assert.equal((await s.call('/verify', x402(r, payload))).isValid, false);
+  } finally { await s.close(); }
+});
+
+test('the public hash alone buys nothing: a wrong ticket, another sponsor, another amount or seller, an old one', async () => {
+  const node = chain();
+  const r = req();
+  const p = await preparePayment({ requirements: r, sender: buyer.address, sponsor: sponsor.address, sponsorSigner: sponsor.signer, nonce: 4n, token: { decimals: 6 }, now: NOW });
+  const { hash } = await node.walletSends(p.transaction);
+  const check = (payload, over = {}) => verifySubmitted({ requirements: over.r ?? r, payload, sponsor: sponsor.address, node, now: over.now ?? NOW });
+  assert.equal((await check({ submittedTransaction: { hash, ticket: p.ticket } })).isValid, true);
+  const why = async (payload, over) => { const v = await check(payload, over); assert.equal(v.isValid, false); return `${v.invalidReason}: ${v.detail ?? ''}`; };
+  assert.match(await why({ submittedTransaction: { hash, ticket: 'x'.repeat(32) } }), /ticket does not match/);
+  assert.match(await why({ submittedTransaction: { hash } }), /needs the transaction hash and the ticket/);
+  assert.match(await why({ submittedTransaction: { hash: 'ab'.repeat(32), ticket: p.ticket } }), /does not know/);
+  assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }, { r: req({ amount: '60000' }) }), /amount_mismatch/);
+  assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }, { r: req({ payTo: other.address }) }), /recipient_mismatch/);
+  assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }, { r: req({ asset: 'EURR' }) }), /asset_mismatch/);
+  assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }, { now: NOW + 11 * 60_000 }), /too old/);
+  const foreign = await node.walletSends(p.transaction, { sponsorOf: other.address });
+  assert.match(await why({ submittedTransaction: { hash: foreign.hash, ticket: p.ticket } }), /not sponsored by this facilitator/);
+  node.landed.set(hash, { ...node.landed.get(hash), success: false });
+  assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }), /rejected on chain/);
+});
+
+test('/prepare refuses what /settle would: other sellers, a missing buyer proof, unknown senders, and limits asks per nonce', async () => {
+  const node = chain();
+  const asked = [];
+  const buyerProof = async (file, payer, required) => { asked.push([payer, required]); return file ? { status: 'verified', facts: required } : { status: 'missing', reason: 'no proof sent', required }; };
+  const s = await serve({ node, sellers: [seller.address], buyerProof });
+  try {
+    assert.equal((await s.call('/prepare', { paymentRequirements: req({ payTo: other.address }), sender: buyer.address })).error, 'seller_not_sponsored');
+    assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: other.address })).error, 'invalid_sender');
+    assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: 'nope' })).status, 400);
+    assert.equal((await s.call('/prepare', { paymentRequirements: req({ asset: 'NOPE' }), sender: buyer.address })).error, 'invalid_exact_asset_mismatch');
+    const adult = req({ extra: { feePayer: sponsor.address, decimals: 6, buyerProof: ['adult'] } });
+    const no = await s.call('/prepare', { paymentRequirements: adult, sender: buyer.address });
+    assert.deepEqual([no.status, no.error], [403, 'buyer_proof_required']);
+    const yes = await s.call('/prepare', { paymentRequirements: adult, sender: buyer.address, extensions: { 'concordium-buyer-proof': { proof: true } } });
+    assert.equal(yes.status, 200);
+    assert.deepEqual(asked.at(-1), [buyer.address, ['adult']]);
+    for (let i = 0; i < 4; i++) assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address })).status, 200);
+    assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address })).error, 'too_many_prepares');
+  } finally { await s.close(); }
+});
+
+test('a CCD transfer with memo works the same way', async () => {
+  const node = chain();
+  const r = req({ asset: 'CCD', amount: '1000', extra: { feePayer: sponsor.address } });
+  const p = await preparePayment({ requirements: r, sender: buyer.address, sponsor: sponsor.address, sponsorSigner: sponsor.signer, nonce: 4n, now: NOW });
+  const { hash, tx } = await node.walletSends(p.transaction);
+  assert.equal(tx.payload.type, 22, 'TransferWithMemo');
+  assert.equal((await verifySubmitted({ requirements: r, payload: { submittedTransaction: { hash, ticket: p.ticket } }, sponsor: sponsor.address, node, now: NOW })).isValid, true);
+});
+
+test('outcomeOf: a finalized summary as the checks read it (CCD with memo, a PLT transfer, a failed one)', () => {
+  const memo = memoFor('t'.repeat(32));
+  const time = new Date(NOW);
+  const ccd = outcomeOf({ type: 'accountTransaction', sender: AccountAddress.fromBase58(buyer.address), sponsor: { sponsor: AccountAddress.fromBase58(sponsor.address), cost: CcdAmount.fromMicroCcd(1n) }, transactionType: 'transferWithMemo', transfer: { amount: CcdAmount.fromMicroCcd(1000n), to: AccountAddress.fromBase58(seller.address) }, memo: { memo: Buffer.from(CborMemo.toCBOR(CborMemo.fromString(memo))).toString('hex') } }, time);
+  assert.deepEqual(ccd, { finalized: true, sender: buyer.address, sponsor: sponsor.address, time: NOW, success: true, transfers: [{ asset: 'CCD', to: seller.address, amount: 1000n, decimals: 6, memo }] });
+  const plt = outcomeOf({ type: 'accountTransaction', sender: AccountAddress.fromBase58(buyer.address), sponsor: { sponsor: AccountAddress.fromBase58(sponsor.address) }, transactionType: 'tokenUpdate', events: [{ tag: 'TokenTransfer', tokenId: TokenId.fromString('USDR'), from: { address: AccountAddress.fromBase58(buyer.address) }, to: { address: AccountAddress.fromBase58(seller.address) }, amount: TokenAmount.create(50000n, 6), memo: CborMemo.fromString(memo) }] }, time);
+  assert.deepEqual(plt.transfers, [{ asset: 'USDR', to: seller.address, amount: 50000n, decimals: 6, memo }]);
+  const mixed = outcomeOf({ type: 'accountTransaction', sender: AccountAddress.fromBase58(buyer.address), transactionType: 'tokenUpdate', events: [{ tag: 'TokenTransfer', tokenId: TokenId.fromString('USDR'), to: { address: AccountAddress.fromBase58(seller.address) }, amount: TokenAmount.create(1n, 6) }, { tag: 'TokenMint' }] }, time);
+  assert.deepEqual(mixed.transfers, [], 'anything besides transfers is not a plain payment');
+  assert.equal(outcomeOf({ type: 'accountTransaction', sender: AccountAddress.fromBase58(buyer.address), transactionType: 'failed' }, time).success, false);
+});

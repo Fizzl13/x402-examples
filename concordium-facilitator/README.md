@@ -13,7 +13,8 @@ protocol 10) through `@concordium/web-sdk` 12.
 
 | Route | What |
 |---|---|
-| `GET /supported` | `{ kinds: [{ x402Version: 2, scheme: "exact", network, extra: { feePayer } }], extensions: ["concordium-identity", "concordium-buyer-proof"] }` (each off with `IDENTITY=off` / `BUYER_PROOF=off`) |
+| `GET /supported` | `{ kinds: [{ x402Version: 2, scheme: "exact", network, extra: { feePayer, prepare } }], extensions: ["concordium-identity", "concordium-buyer-proof"] }` (each off with `IDENTITY=off` / `BUYER_PROOF=off`) |
+| `POST /prepare` | sponsor first: `{ paymentRequirements, sender }` → the transfer, signed by the sponsor, for a wallet that signs and sends it itself (the Concordium Browser Wallet's `sendSponsoredTransaction`), and a `ticket`; the seller is then paid with `{ submittedTransaction: { hash, ticket } }` ([SPEC](SPEC.md#sponsor-first-for-wallets-that-send-the-transaction-themselves-beyond-the-spec)). Off with `SPONSOR_FIRST=off` |
 | `POST /verify` | x402 v2 body `{ paymentPayload, paymentRequirements }` → `{ isValid, payer }` or `{ isValid: false, invalidReason, invalidMessage }` |
 | `POST /settle` | same body → `{ success, transaction, network, payer }` once the transfer is final on chain |
 | `GET /health` | `{ ok, network, sponsor, settled_today, daily_limit, sponsored, sponsored_today, fees_ccd }` |

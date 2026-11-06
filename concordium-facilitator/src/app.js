@@ -3,9 +3,10 @@
 // stranger can't spend the sponsor's CCD on fees by paying themselves.
 import fs from 'node:fs';
 import http from 'node:http';
-import { NETWORKS, paymentKey, settlePayment, verifyPayment } from './scheme.js';
+import { NETWORKS, checkRequirements, paymentKey, settlePayment, verifyPayment } from './scheme.js';
 import { page } from './page.js';
 import { BUYER_PROOF_EXTENSION, PROOF_PATH, requiredBuyerFacts } from './proof.js';
+import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
 
 const MAX_BODY = 64 * 1024;
 // The concordium-identity extension's JSON Schema, served at GET /schema/concordium-identity.json.
@@ -22,11 +23,17 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // the paying account's proof, sent as paymentPayload.extensions["concordium-buyer-proof"], shows them.
 // statement (src/history.js createStatement): GET /statement?account= lists what one paying account (an agent) paid
 // through this facilitator, to whom, and who those payees are.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, demo = null, buyerDailyLimit = null, now = () => Date.now(), log = console } = {}) {
+// sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
+// can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
+// /supported (kinds[].extra.prepare); without it the request's host is used.
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
   let day = '', settled = 0;
+  const used = createUsedSet({ now }); // submitted transactions that already paid for a request
+  const prepares = new Map(); // `${sender}:${nonce}` -> how often /prepare was asked for it today
+  const MAX_PREPARES_PER_NONCE = 5;
 
   // Read-only GETs (the Agent Card, /supported, /health, /identity, /payments, the schema) may be read from any page, e.g. a
   // registry's pin page fetching the card to hash it; POST /verify and /settle don't need it and don't get it.
@@ -75,7 +82,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const buyerFull = (account) => buyerDailyLimit != null && (perBuyer.get(account) ?? 0) >= buyerDailyLimit;
   function settledToday() {
     const today = new Date(now()).toISOString().slice(0, 10);
-    if (today !== day) { day = today; settled = 0; perBuyer.clear(); }
+    if (today !== day) { day = today; settled = 0; prepares.clear(); perBuyer.clear(); }
     return settled;
   }
   function refusedSeller(requirements) {
@@ -87,6 +94,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // Settle one payment for a seller: daily limit, the identity policy, the buyer proof it asks for, at most one
   // settlement of it at a time.
   async function settleOne(requirements, payload, resourceUrl, buyerFile = null) {
+    if (sponsorFirst && submittedOf(payload)) return settleSubmitted(requirements, payload, resourceUrl, buyerFile);
     if (settledToday() >= dailyLimit) return { success: false, errorReason: 'facilitator_daily_limit', network, transaction: '' };
     const id = await sellerIdentity(requirements, resourceUrl);
     const no = identityRefusal(id);
@@ -107,6 +115,58 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       log.info?.(`[settle] ${s.success ? 'ok' : s.errorReason} ${s.transaction || ''} payer=${s.payer ?? '-'}`);
       return withBuyer(withIdentity(s.detail ? { ...s, errorMessage: String(s.detail), detail: undefined } : s, id), buyer);
     } finally { settling.delete(key); }
+  }
+
+  // The sponsor-first payload: the buyer's wallet already sent the transaction /prepare signed. Nothing is submitted
+  // here; the transaction is checked on chain and used for at most one request.
+  async function settleSubmitted(requirements, payload, resourceUrl, buyerFile) {
+    const v = await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h) });
+    if (!v.isValid) return { success: false, errorReason: v.invalidReason, ...(v.detail ? { errorMessage: v.detail } : {}), network, transaction: '' };
+    const id = await sellerIdentity(requirements, resourceUrl);
+    const buyer = await buyerCheck(requirements, v.payer, buyerFile);
+    if (buyer?.refused) return withBuyer(withIdentity({ success: false, errorReason: buyer.refused.reason, errorMessage: buyer.refused.message, network, transaction: v.hash, payer: v.payer }, id), buyer);
+    if (used.has(v.hash)) return { success: false, errorReason: 'invalid_payload', errorMessage: 'this transaction already paid for a request', network, transaction: v.hash };
+    used.add(v.hash);
+    log.info?.(`[settle] ok (sponsor-first) ${v.hash} payer=${v.payer}`);
+    return withBuyer(withIdentity({ success: true, network, transaction: v.hash, payer: v.payer }, id), buyer);
+  }
+
+  // POST /prepare: the transfer the requirements ask for, from body.sender, signed by this facilitator as sponsor.
+  async function prepare(body) {
+    const requirements = body?.paymentRequirements;
+    const sender = typeof body?.sender === 'string' ? body.sender.trim() : '';
+    const no = (status, error, message) => ({ status, body: { error, ...(message ? { message } : {}) } });
+    if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(sender)) return no(400, 'invalid_sender', 'give sender: the Concordium account that will sign and send the transaction');
+    const refused = refusedSeller(requirements) || checkRequirements(requirements, sponsor);
+    if (refused) return no(400, refused);
+    const info = await node.accountInfo(sender);
+    if (!info) return no(400, 'invalid_sender', 'the sender account does not exist');
+    const id = await sellerIdentity(requirements, typeof body?.resource === 'string' ? body.resource : null);
+    const notVerified = identityRefusal(id);
+    if (notVerified) return { status: 403, body: withIdentity({ error: 'seller_identity_not_verified', message: notVerified }, id) };
+    const buyer = await buyerCheck(requirements, sender, body?.extensions?.[BUYER_PROOF_EXTENSION] ?? null);
+    if (buyer?.refused) return { status: 403, body: withBuyer({ error: buyer.refused.reason, message: buyer.refused.message }, buyer) };
+    const ccd = String(requirements.asset).toUpperCase() === 'CCD';
+    const token = ccd ? null : await node.token(requirements.asset);
+    if (!ccd && !token) return no(400, 'invalid_exact_asset_mismatch', 'no such token');
+    const balance = await node.balance(sender, ccd ? 'CCD' : requirements.asset).catch(() => null);
+    if (balance !== null && balance < BigInt(requirements.amount)) return no(400, 'insufficient_funds');
+    if (!ccd && node.checkTransfer) {
+      const r = await node.checkTransfer(requirements.asset, sender, requirements.payTo, BigInt(requirements.amount), token.decimals);
+      if (r) return no(400, 'invalid_payload', `the token does not allow this transfer (allow or deny list): ${r}`);
+    }
+    const nonce = await node.nextNonce(sender);
+    const key = `${sender}:${nonce}`;
+    settledToday();
+    const asked = prepares.get(key) ?? 0;
+    if (asked >= MAX_PREPARES_PER_NONCE) return no(429, 'too_many_prepares', 'send or drop the transaction already prepared for this account first');
+    if (!asked && settled >= dailyLimit) return no(429, 'facilitator_daily_limit');
+    let p;
+    try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, now: now() }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
+    if (!asked) settled += 1; // once the wallet sends it, it costs the sponsor a fee
+    prepares.set(key, asked + 1);
+    log.info?.(`[prepare] ${sender} nonce=${nonce} to=${requirements.payTo} ${requirements.amount} ${requirements.asset}`);
+    return { status: 200, body: withBuyer(withIdentity({ transaction: p.transaction, ticket: p.ticket, expiry: p.expiry, memo: p.memo, payload: { submittedTransaction: { hash: '<the hash your wallet returns>', ticket: p.ticket } } }, id), buyer) };
   }
 
   return http.createServer(async (req, res) => {
@@ -149,14 +209,24 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       }
       if (req.method === 'GET' && path === '/supported') {
         const extensions = [...(identity && identityMode !== 'off' ? ['concordium-identity'] : []), ...(buyerProof ? [BUYER_PROOF_EXTENSION] : [])];
-        return json(res, 200, { kinds: [{ x402Version: 2, scheme: 'exact', network, extra: { feePayer: sponsor } }], extensions, signers: { [network]: [sponsor] } }, OPEN);
+        const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
+        const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
+        const base = (publicUrl || (host ? `${proto}://${host}` : '')).replace(/\/+$/, '');
+        const extra = { feePayer: sponsor, ...(sponsorFirst && base ? { prepare: `${base}/prepare` } : {}) };
+        return json(res, 200, { kinds: [{ x402Version: 2, scheme: 'exact', network, extra }], extensions, signers: { [network]: [sponsor] } }, OPEN);
+      }
+      if (sponsorFirst && req.method === 'POST' && path === '/prepare') {
+        const out = await prepare(await readBody(req));
+        return json(res, out.status, out.body);
       }
       if (req.method === 'POST' && (path === '/verify' || path === '/settle')) {
         const { requirements, payload, resourceUrl, buyerFile } = parts(await readBody(req));
         const refused = refusedSeller(requirements);
         if (path === '/verify') {
           if (refused) return json(res, 200, { isValid: false, invalidReason: refused });
-          const v = await verifyPayment({ requirements, payload, sponsor, node, now: now() });
+          const v = sponsorFirst && submittedOf(payload)
+            ? await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h) })
+            : await verifyPayment({ requirements, payload, sponsor, node, now: now() });
           if (!v.isValid) return json(res, 200, { isValid: false, invalidReason: v.invalidReason, ...(v.detail ? { invalidMessage: v.detail } : {}) });
           const id = await sellerIdentity(requirements, resourceUrl);
           const no = identityRefusal(id);

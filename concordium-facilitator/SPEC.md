@@ -157,6 +157,33 @@ totals per asset (successful transfers only), and per payee how many payments an
 history on Concordium's wallet proxy (the latest 100 transactions; `partial: true` when there are more), so it needs
 no log of the facilitator's and holds after restarts. Every entry is a transfer the account itself signed.
 
+## Sponsor first, for wallets that send the transaction themselves (beyond the spec)
+
+The Concordium Browser Wallet signs a sponsored transaction only once the sponsor has signed it, and then sends it
+itself (`sendSponsoredTransaction`, as in Concordium's sponsored-transaction tutorial). So this facilitator also
+signs first:
+
+1. `POST /prepare` `{ paymentRequirements, sender, resource?, extensions? }`. It checks what `/settle` would (the
+   seller list, the identity policy, the buyer proof the requirements ask for, sent in
+   `extensions["concordium-buyer-proof"]`; the sender exists and can pay; for a PLT, the allow/deny lists), builds the
+   transfer from `sender` (its next nonce, an expiry within `maxTimeoutSeconds`, at most 300 s), with the memo
+   `"x402:" + sha256(ticket)` for a random `ticket`, signs it as sponsor and answers
+   `{ transaction (Transaction.toJSON), ticket, expiry, memo }`. Five asks per sender and nonce at most; each new one
+   counts toward `DAILY_LIMIT`.
+2. The buyer's wallet signs and sends it (`Transaction.signableFromJSON`, then `sendSponsoredTransaction`) and returns
+   its hash.
+3. The buyer pays the seller with the payload `{ "submittedTransaction": { "hash": "<hex>", "ticket": "<ticket>" } }`.
+   `/verify` and `/settle` read the transaction from the chain (waiting up to 30 s for finalization): successful,
+   sponsored by this facilitator, sent by neither `payTo` nor the sponsor, exactly one transfer of `amount` of `asset`
+   to `payTo`, its memo matching the ticket, landed within the last 10 minutes, and not used for a payment before.
+   `/settle` submits nothing; it marks the transaction used and answers `{ success, transaction: <hash>, payer }`.
+
+The hash is public once the transaction is on chain; the ticket is not (only its hash is in the memo), so only whoever
+asked for the transaction can pay with it. What changes for the buyer: the money moves when the wallet sends it,
+before the seller answers, so a buyer who wants the seller checked does that before asking. Used hashes are kept in
+memory; after a restart a transaction under 10 minutes old could pay a second request of the same price to the same
+seller, by the buyer who holds its ticket.
+
 ## /settle
 
 Verify again, sign as sponsor (`Transaction.sponsor`), submit, wait for finalization, and return
@@ -165,4 +192,4 @@ Verify again, sign as sponsor (`Transaction.sponsor`), submit, wait for finaliza
 
 ## /supported
 
-`{ "kinds": [{ "x402Version": 2, "scheme": "exact", "network": "ccd:…", "extra": { "feePayer": "<account>" } }], "extensions": ["concordium-identity", "concordium-buyer-proof"], "signers": { "ccd:…": ["<account>"] } }`
+`{ "kinds": [{ "x402Version": 2, "scheme": "exact", "network": "ccd:…", "extra": { "feePayer": "<account>", "prepare": "https://<this service>/prepare" } }], "extensions": ["concordium-identity", "concordium-buyer-proof"], "signers": { "ccd:…": ["<account>"] } }`

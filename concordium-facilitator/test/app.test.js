@@ -44,9 +44,10 @@ const body = async (r, nonce = 1n) => ({ x402Version: 2, paymentPayload: { x402V
 test('/supported names the network and the sponsor; /health answers', async () => {
   const s = await serve({ node: stand() });
   const sup = await s.call('/supported');
-  assert.deepEqual(sup.kinds, [{ x402Version: 2, scheme: 'exact', network: TESTNET, extra: { feePayer: sponsor.address } }]);
-  assert.equal((await s.call('/health')).ok, true);
-  await s.close();
+  try {
+    assert.deepEqual(sup.kinds, [{ x402Version: 2, scheme: 'exact', network: TESTNET, extra: { feePayer: sponsor.address, prepare: `${s.base.replace('http:', 'https:')}/prepare` } }]);
+    assert.equal((await s.call('/health')).ok, true);
+  } finally { await s.close(); }
 });
 
 test('GET / is a page with the network, the sponsor and how to use it', async () => {
