@@ -145,3 +145,17 @@ test('outcomeOf: a finalized summary as the checks read it (CCD with memo, a PLT
   assert.deepEqual(mixed.transfers, [], 'anything besides transfers is not a plain payment');
   assert.equal(outcomeOf({ type: 'accountTransaction', sender: AccountAddress.fromBase58(buyer.address), transactionType: 'failed' }, time).success, false);
 });
+
+test('the demo seller names /prepare, so a browser wallet can pay it sponsor first', async () => {
+  const node = chain();
+  const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
+  const server = createApp({ network: TESTNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node, log: quiet, publicUrl: 'https://ccd.example', demo: { payTo: seller.address, card: Buffer.from('{}') }, buyerProof: async () => ({ status: 'missing', reason: 'none' }) });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    for (const path of ['/demo/paid', '/demo/adult']) {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
+      const required = JSON.parse(Buffer.from(res.headers.get('payment-required'), 'base64').toString());
+      assert.equal(required.accepts[0].extra.prepare, 'https://ccd.example/prepare', path);
+    }
+  } finally { await new Promise((r) => server.close(r)); }
+});
