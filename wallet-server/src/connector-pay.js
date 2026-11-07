@@ -735,6 +735,9 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     if (!r) return res.status(404).json({ error: "not_found", message: "This payment request doesn't exist or has expired." });
     if (!OPEN.has(r.status)) return res.status(409).json({ error: r.status, message: `This payment request is ${r.status}.`, view: ownerView(r) });
     if (!r.ccd) return res.status(409).json({ error: "no_concordium", message: "This API isn't paid on Concordium.", view: ownerView(r) });
+    // Sponsor first, the money moves before the seller answers: a seller x402 Doctor's last scan judged no_go is not
+    // paid this way at all (the other ways sign an authorization the seller can only settle by answering).
+    if (r.record?.verdict === "no_go") return res.status(403).json({ error: "seller_no_go", message: "x402 Doctor's last check of this seller says no_go. On Concordium your wallet sends the money before the seller answers, so Fizzl doesn't pay it that way. Nothing was sent." });
     const from = isConcordiumAccount(req.body?.from) ? req.body.from : null;
     if (!from) return res.status(400).json({ error: "no_wallet", message: "Connect the Concordium account you want to pay with." });
     if (from === r.ccd.payTo || from === r.ccd.feePayer) return res.status(400).json({ error: "wrong_wallet", message: "That account belongs to the seller. Pay from your own account." });

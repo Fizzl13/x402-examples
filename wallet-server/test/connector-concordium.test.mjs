@@ -69,7 +69,7 @@ async function boot() {
   const services = async (url) => {
     const u = String(url);
     if (u === "https://presign.test/v1/sanctions") return Response.json({ addresses: [] });
-    if (u.startsWith("https://doctor.test/api/trust")) return Response.json({ days_checked: 30, days_payable: 30, last_scan: { verdict: "go" } });
+    if (u.startsWith("https://doctor.test/api/trust")) return Response.json({ days_checked: 30, days_payable: 30, last_scan: { verdict: u.includes("nogo") ? "no_go" : "go" } });
     throw new Error(`unexpected ${u}`);
   };
   const store = memoryStore();
@@ -224,6 +224,21 @@ test("concordium: a seller that refuses a payment the wallet already sent: not '
     assert.equal(out.result.receipt, true);
     const st = (await client.callTool({ name: "payment_status", arguments: { payment_id: id } })).structuredContent;
     assert.equal(st.status, "settled_no_answer");
+    await client.close();
+  } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+});
+
+test("concordium: a seller x402 Doctor judged no_go is not paid sponsor first (the money would move before it answers)", async () => {
+  const s = await boot();
+  const fac = await facilitator();
+  const shop = await seller(fac);
+  try {
+    const client = await connect(s.base);
+    const id = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/nogo` } })).structuredContent.payment_id;
+    const r = await fetch(`${s.base}/connector/payments/${id}/concordium`, json({ from: OWNER }));
+    assert.equal(r.status, 403);
+    assert.match((await r.json()).message, /says no_go/);
+    assert.equal(fac.asked.length, 0, "the facilitator was never asked");
     await client.close();
   } finally { s.server.close(); fac.server.close(); shop.server.close(); }
 });
