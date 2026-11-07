@@ -65,7 +65,7 @@ function seller(fac, { facts = null, refuse = false } = {}) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}`, seen })));
 }
 
-async function boot() {
+async function boot(extra = {}) {
   const services = async (url) => {
     const u = String(url);
     if (u === "https://presign.test/v1/sanctions") return Response.json({ addresses: [] });
@@ -76,7 +76,7 @@ async function boot() {
   const accounts = createAccounts({ store, publicUrl: "https://wallet.test", billing: { payTo: "0x1111111111111111111111111111111111111111", priceUsdc: 5, rpcUrl: "https://rpc.test", fetch: async () => Response.json({ result: null }) }, walletOptions: { authority: null } });
   accounts.tellOwner = async () => {};
   const app = createApp({ accounts, auth: createAuth({ password: PASSWORD, secure: false }), usage: { record: () => {} }, oauthStore: store.global,
-    connector: { fetch: services, presignUrl: "https://presign.test", doctorUrl: "https://doctor.test", baseRpc: "https://base.test", allowPrivate: true, statusWaitMs: 300, retryPauseMs: 10 } });
+    connector: { fetch: services, presignUrl: "https://presign.test", doctorUrl: "https://doctor.test", baseRpc: "https://base.test", allowPrivate: true, statusWaitMs: 300, retryPauseMs: 10, ...extra } });
   const server = app.listen(0);
   return { base: `http://127.0.0.1:${server.address().port}`, server, accounts };
 }
@@ -141,6 +141,8 @@ test("concordium: the app asks, the facilitator signs first, the owner's wallet 
     assert.match(csp, /script-src [^;]*'unsafe-eval' 'wasm-unsafe-eval'/, "the Concordium Wallet's injected API needs eval on this page");
     assert.match(csp, /img-src [^;]*https:\/\/xumm\.app/);
     assert.equal(JSON.stringify(v).includes("ticket"), false, "the page never sees a ticket");
+    assert.equal(v.options.concordium.walletConnect, null, "no WalletConnect project id: no phone app button");
+    assert.doesNotMatch(csp, /walletconnect/);
 
     const ask = (body) => fetch(`${s.base}/connector/payments/${id}/concordium`, json(body));
     assert.equal((await ask({ from: "nope" })).status, 400);
@@ -244,4 +246,26 @@ test("concordium: a seller x402 Doctor judged no_go is not paid sponsor first (t
     assert.equal(fac.asked.length, 0, "the facilitator was never asked");
     await client.close();
   } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+});
+
+test("concordium: with a WalletConnect project id the page can also pay with the Concordium app on a phone", async () => {
+  const WC = "0123456789abcdef0123456789abcdef";
+  for (const [given, want] of [[WC, WC], ["not-an-id", null]]) {
+    const s = await boot({ walletConnectProjectId: given });
+    const fac = await facilitator();
+    const shop = await seller(fac);
+    try {
+      const client = await connect(s.base);
+      const id = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } })).structuredContent.payment_id;
+      const v = await (await fetch(`${s.base}/connector/payments/${id}`)).json();
+      assert.equal(v.options.concordium.walletConnect, want);
+      const csp = (await fetch(`${s.base}/approve/${id}`)).headers.get("content-security-policy");
+      if (want) {
+        assert.match(csp, /connect-src [^;]*wss:\/\/relay\.walletconnect\.org/);
+        assert.match(csp, /frame-src https:\/\/verify\.walletconnect\.org/);
+        assert.match(csp, /frame-ancestors 'none'/);
+      } else assert.doesNotMatch(csp, /walletconnect/);
+      await client.close();
+    } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+  }
 });

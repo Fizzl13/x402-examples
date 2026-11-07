@@ -193,7 +193,7 @@ async function readText(res, limit) {
   return text;
 }
 
-export function createPayments({ accounts, store, usage, csp, approveHtml, presignUrl, doctorUrl = "https://x402-doctor.fizzl.eu", baseRpc = "https://mainnet.base.org", xaman = null, xrplRpc, solanaRpc, fetch: fetchImpl = globalThis.fetch, sellerFetch = globalThis.fetch, lookup = (h) => dnsLookup(h, { all: true }), allowPrivate = false, statusWaitMs = STATUS_WAIT_MS, paidTimeoutMs = PAID_TIMEOUT_MS, retryPauseMs = RETRY_PAUSE_MS, version = "0", now = () => Date.now(), refusals = undefined, cardBuy = false }) {
+export function createPayments({ accounts, store, usage, csp, approveHtml, presignUrl, doctorUrl = "https://x402-doctor.fizzl.eu", baseRpc = "https://mainnet.base.org", xaman = null, xrplRpc, solanaRpc, fetch: fetchImpl = globalThis.fetch, sellerFetch = globalThis.fetch, lookup = (h) => dnsLookup(h, { all: true }), allowPrivate = false, statusWaitMs = STATUS_WAIT_MS, paidTimeoutMs = PAID_TIMEOUT_MS, retryPauseMs = RETRY_PAUSE_MS, version = "0", now = () => Date.now(), refusals = undefined, cardBuy = false, walletConnectProjectId = null }) {
   // With Coinbase Onramp on (ONRAMP_KEY), a wallet without enough USDC can be topped up with a card from the dashboard.
   const cardHint = (origin) => (cardBuy ? ` No crypto yet? Buy USDC with a card at ${origin}/?fund=1 (Coinbase sends it straight to the wallet on Base; Fizzl never holds the money).` : "");
   // The seller hears why the connector didn't ask the owner to pay, when its 402 names a refusal url on its own site
@@ -228,7 +228,13 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   // The Concordium Wallet for Web puts its API (window.concordium) into the page with chrome.scripting in the page's own
   // world, so it runs under this CSP; without 'unsafe-eval' and 'wasm-unsafe-eval' it stops before window.concordium
   // exists (tested with the real wallet, 7 Nov 2026). The page already allows inline scripts, so this adds little.
-  const approveCsp = csp.replace(/img-src ([^;]*)/, "img-src $1 https://xumm.app").replace(/script-src ([^;]*)/, "script-src $1 'unsafe-eval' 'wasm-unsafe-eval'");
+  // With a WalletConnect project id the page can also pay with the Concordium wallet app on a phone: the sign client
+  // talks to WalletConnect's relay (and its verify service) from the page.
+  const wcId = /^[0-9a-f]{32}$/.test(String(walletConnectProjectId ?? "")) ? walletConnectProjectId : null;
+  const WC_CONNECT = "wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org https://verify.walletconnect.com";
+  const WC_FRAME = "https://verify.walletconnect.org https://verify.walletconnect.com";
+  let approveCsp = csp.replace(/img-src ([^;]*)/, "img-src $1 https://xumm.app").replace(/script-src ([^;]*)/, "script-src $1 'unsafe-eval' 'wasm-unsafe-eval'");
+  if (wcId) approveCsp = approveCsp.replace(/connect-src ([^;]*)/, `connect-src $1 ${WC_CONNECT}`).replace(/frame-ancestors/, `frame-src ${WC_FRAME}; frame-ancestors`);
 
   // The OFAC list presign-guard serves (GET /v1/sanctions), read every 6 hours. null: it couldn't be read.
   let sanctions = { at: 0, set: null };
@@ -444,7 +450,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   const ownerView = (r) => ({
     status: r.status, agent: r.agentName, seller: new URL(r.url).host, url: r.url, method: r.method, reason: r.reason,
     price: r.price, ...VIA[via(r)](r), from: r.from, pick: !!r.pick, screened: r.screened, record: r.record,
-    options: { base: r.offer ? { price: usd(r.offer.amount), payTo: r.offer.payTo, ...(r.offer.escrow ? { escrow: r.offer.escrow } : {}) } : null, solana: r.sol ? { price: r.sol.price, payTo: r.sol.payTo } : null, xrpl: r.xrpl ? { price: r.xrpl.price, payTo: r.xrpl.payTo, seconds: signWindow(r.xrpl).seconds } : null, concordium: r.ccd ? { price: r.ccd.price, payTo: r.ccd.payTo, asset: r.ccd.asset, amount: r.ccd.amount, network: r.ccd.networkName, testnet: r.ccd.testnet, feePayer: r.ccd.feePayer, facts: r.ccd.facts } : null },
+    options: { base: r.offer ? { price: usd(r.offer.amount), payTo: r.offer.payTo, ...(r.offer.escrow ? { escrow: r.offer.escrow } : {}) } : null, solana: r.sol ? { price: r.sol.price, payTo: r.sol.payTo } : null, xrpl: r.xrpl ? { price: r.xrpl.price, payTo: r.xrpl.payTo, seconds: signWindow(r.xrpl).seconds } : null, concordium: r.ccd ? { price: r.ccd.price, payTo: r.ccd.payTo, asset: r.ccd.asset, amount: r.ccd.amount, network: r.ccd.networkName, testnet: r.ccd.testnet, feePayer: r.ccd.feePayer, facts: r.ccd.facts, walletConnect: wcId } : null },
     xaman: r.xaman && OPEN.has(r.status) ? { url: r.xaman.url, qr: r.xaman.qr, pushed: r.xaman.pushed, until: r.xaman.until } : null,
     paidWith: r.paidWith ?? null, note: r.note ?? null, expiresAt: r.expiresAt, error: r.error ?? null, warning: r.previous && OPEN.has(r.status) ? again(r.previous) : null,
     result: r.result ? { httpStatus: r.result.httpStatus, settlement: r.result.settlement ?? null, receipt: !!r.result.purchaseId, injection: !!r.result.check?.injection, delivered: r.result.check?.delivered ?? null } : null,
