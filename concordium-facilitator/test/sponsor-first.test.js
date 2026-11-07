@@ -98,6 +98,10 @@ test('the public hash alone buys nothing: a wrong ticket, another sponsor, anoth
   assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }, { r: req({ payTo: other.address }) }), /recipient_mismatch/);
   assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }, { r: req({ asset: 'EURR' }) }), /asset_mismatch/);
   assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }, { now: NOW + 11 * 60_000 }), /too old/);
+  assert.equal((await check({ submittedTransaction: { hash, ticket: p.ticket } }, { now: NOW + 170_000 })).isValid, true, 'under three minutes');
+  assert.match(await why({ submittedTransaction: { hash, ticket: p.ticket } }, { now: NOW + 190_000 }), /too old/);
+  const restarted = await verifySubmitted({ requirements: r, payload: { submittedTransaction: { hash, ticket: p.ticket } }, sponsor: sponsor.address, node, now: NOW, notBefore: NOW + 1 });
+  assert.match(restarted.detail, /landed before this facilitator started/, 'a restart forgets the used set, so older ones are refused');
   const foreign = await node.walletSends(p.transaction, { sponsorOf: other.address });
   assert.match(await why({ submittedTransaction: { hash: foreign.hash, ticket: p.ticket } }), /not sponsored by this facilitator/);
   node.landed.set(hash, { ...node.landed.get(hash), success: false });

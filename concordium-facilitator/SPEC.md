@@ -175,14 +175,14 @@ signs first:
 3. The buyer pays the seller with the payload `{ "submittedTransaction": { "hash": "<hex>", "ticket": "<ticket>" } }`.
    `/verify` and `/settle` read the transaction from the chain (waiting up to 30 s for finalization): successful,
    sponsored by this facilitator, sent by neither `payTo` nor the sponsor, exactly one transfer of `amount` of `asset`
-   to `payTo`, its memo matching the ticket, landed within the last 10 minutes, and not used for a payment before.
+   to `payTo`, its memo matching the ticket, landed within the last 3 minutes and after this facilitator started, and not used for a payment before.
    `/settle` submits nothing; it marks the transaction used and answers `{ success, transaction: <hash>, payer }`.
 
 The hash is public once the transaction is on chain; the ticket is not (only its hash is in the memo), so only whoever
 asked for the transaction can pay with it. What changes for the buyer: the money moves when the wallet sends it,
 before the seller answers, so a buyer who wants the seller checked does that before asking. Used hashes are kept in
-memory; after a restart a transaction under 10 minutes old could pay a second request of the same price to the same
-seller, by the buyer who holds its ticket.
+memory, and a transaction that landed before the facilitator (re)started is refused, so none pays twice across a
+restart; the price is that a payment caught by a restart in those seconds gets no answer (the buyer keeps its receipt).
 
 ## /settle
 

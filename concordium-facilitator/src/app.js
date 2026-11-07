@@ -31,7 +31,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
   let day = '', settled = 0;
-  const used = createUsedSet({ now }); // submitted transactions that already paid for a request
+  const used = createUsedSet({ now }); // submitted transactions that already paid for a request (in memory)
+  const startedAt = now(); // ...so one that landed before this start may have paid already: refused
   const prepares = new Map(); // `${sender}:${nonce}` -> how often /prepare was asked for it today
   const MAX_PREPARES_PER_NONCE = 5;
 
@@ -120,7 +121,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // The sponsor-first payload: the buyer's wallet already sent the transaction /prepare signed. Nothing is submitted
   // here; the transaction is checked on chain and used for at most one request.
   async function settleSubmitted(requirements, payload, resourceUrl, buyerFile) {
-    const v = await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h) });
+    const v = await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore: startedAt });
     if (!v.isValid) return { success: false, errorReason: v.invalidReason, ...(v.detail ? { errorMessage: v.detail } : {}), network, transaction: '' };
     const id = await sellerIdentity(requirements, resourceUrl);
     const buyer = await buyerCheck(requirements, v.payer, buyerFile);
@@ -225,7 +226,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         if (path === '/verify') {
           if (refused) return json(res, 200, { isValid: false, invalidReason: refused });
           const v = sponsorFirst && submittedOf(payload)
-            ? await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h) })
+            ? await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore: startedAt })
             : await verifyPayment({ requirements, payload, sponsor, node, now: now() });
           if (!v.isValid) return json(res, 200, { isValid: false, invalidReason: v.invalidReason, ...(v.detail ? { invalidMessage: v.detail } : {}) });
           const id = await sellerIdentity(requirements, resourceUrl);

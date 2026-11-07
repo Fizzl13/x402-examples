@@ -27,7 +27,9 @@ import { checkRequirements, feePayerOf } from './scheme.js';
 export const SUBMITTED = 'submittedTransaction';
 const MEMO_PREFIX = 'x402:';
 const MAX_EXPIRY_SECONDS = 300;
-const FRESH_SECONDS = 10 * 60; // a submitted transaction pays for one request made within this long after it landed
+// A submitted transaction pays for one request made within this long after it landed: the wallet sends it within the
+// prepared expiry (at most 300 s) and the buyer pays the seller right after, so three minutes is plenty.
+const FRESH_SECONDS = 3 * 60;
 
 const isCcd = (asset) => typeof asset === 'string' && asset.toUpperCase() === 'CCD';
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
@@ -83,7 +85,9 @@ export function submittedOf(payload) {
 // Is this submitted transaction a payment for these requirements? `node.outcome(hash)` reads it from the chain:
 // { finalized, success, sender, sponsor, time (ms), transfers: [{ asset, to, amount (bigint), decimals, memo (text) }] }
 // or null when the chain doesn't know it. `used(hash)` says whether it already paid for something.
-export async function verifySubmitted({ requirements: req, payload, sponsor, node, now = Date.now(), used = () => false }) {
+// notBefore (ms): only transactions that landed after it count; the facilitator passes its start time, so a hash used
+// before a restart (the used set lives in memory) can't pay again after it.
+export async function verifySubmitted({ requirements: req, payload, sponsor, node, now = Date.now(), used = () => false, notBefore = 0 }) {
   const r = checkRequirements(req, sponsor);
   if (r) return bad(r);
   const s = submittedOf(payload);
@@ -103,6 +107,7 @@ export async function verifySubmitted({ requirements: req, payload, sponsor, nod
   if (BigInt(t.amount) !== BigInt(req.amount)) return bad('invalid_exact_amount_mismatch');
   if (t.memo !== memoFor(s.ticket)) return bad('invalid_payload', 'the ticket does not match the transaction\'s memo');
   if (!(o.time > now - FRESH_SECONDS * 1000)) return bad('invalid_payload', 'the transaction is too old to pay for a new request');
+  if (!(o.time >= notBefore)) return bad('invalid_payload', 'the transaction landed before this facilitator started, so it may already have paid for a request');
   return { isValid: true, payer: o.sender, hash: s.hash };
 }
 
