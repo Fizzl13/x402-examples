@@ -137,6 +137,9 @@ test("concordium: the app asks, the facilitator signs first, the owner's wallet 
     const id = a.payment_id;
     const v = await (await fetch(`${s.base}/connector/payments/${id}`)).json();
     assert.deepEqual([v.token, v.network, v.payTo, v.options.concordium.amount, v.options.concordium.facts], ["USDR", "Concordium", PAY_TO, "50000", []]);
+    const csp = (await fetch(`${s.base}/approve/${id}`)).headers.get("content-security-policy");
+    assert.match(csp, /script-src [^;]*'unsafe-eval' 'wasm-unsafe-eval'/, "the Concordium Wallet's injected API needs eval on this page");
+    assert.match(csp, /img-src [^;]*https:\/\/xumm\.app/);
     assert.equal(JSON.stringify(v).includes("ticket"), false, "the page never sees a ticket");
 
     const ask = (body) => fetch(`${s.base}/connector/payments/${id}/concordium`, json(body));

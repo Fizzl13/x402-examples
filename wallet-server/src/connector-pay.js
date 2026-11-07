@@ -225,7 +225,10 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   const solana = createSolanaReader({ rpcUrl: solanaRpc, fetch: fetchImpl });
   const checked = new Map(); // request id -> when Xaman was last asked
   // The approve page also shows Xaman's QR code.
-  const approveCsp = csp.replace(/img-src ([^;]*)/, "img-src $1 https://xumm.app");
+  // The Concordium Wallet for Web puts its API (window.concordium) into the page with chrome.scripting in the page's own
+  // world, so it runs under this CSP; without 'unsafe-eval' and 'wasm-unsafe-eval' it stops before window.concordium
+  // exists (tested with the real wallet, 7 Nov 2026). The page already allows inline scripts, so this adds little.
+  const approveCsp = csp.replace(/img-src ([^;]*)/, "img-src $1 https://xumm.app").replace(/script-src ([^;]*)/, "script-src $1 'unsafe-eval' 'wasm-unsafe-eval'");
 
   // The OFAC list presign-guard serves (GET /v1/sanctions), read every 6 hours. null: it couldn't be read.
   let sanctions = { at: 0, set: null };
