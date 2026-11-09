@@ -162,9 +162,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const asked = prepares.get(key) ?? 0;
     if (asked >= MAX_PREPARES_PER_NONCE) return no(429, 'too_many_prepares', 'send or drop the transaction already prepared for this account first');
     if (!asked && settled >= dailyLimit) return no(429, 'facilitator_daily_limit');
+    if (!asked && buyerFull(sender)) return no(429, 'buyer_daily_limit', `this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day`);
     let p;
     try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, now: now() }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
-    if (!asked) settled += 1; // once the wallet sends it, it costs the sponsor a fee
+    if (!asked) { settled += 1; perBuyer.set(sender, (perBuyer.get(sender) ?? 0) + 1); } // once the wallet sends it, it costs the sponsor a fee
     prepares.set(key, asked + 1);
     log.info?.(`[prepare] ${sender} nonce=${nonce} to=${requirements.payTo} ${requirements.amount} ${requirements.asset}`);
     return { status: 200, body: withBuyer(withIdentity({ transaction: p.transaction, ticket: p.ticket, expiry: p.expiry, memo: p.memo, payload: { submittedTransaction: { hash: '<the hash your wallet returns>', ticket: p.ticket } } }, id), buyer) };

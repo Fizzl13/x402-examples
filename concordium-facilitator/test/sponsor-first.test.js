@@ -163,3 +163,16 @@ test('the demo seller names /prepare, so a browser wallet can pay it sponsor fir
     }
   } finally { await new Promise((r) => server.close(r)); }
 });
+
+test('/prepare: at most buyerDailyLimit new transactions per buyer account a day', async () => {
+  let n = 4n;
+  const node = { ...chain(), nextNonce: async () => n };
+  const s = await serve({ node, buyerDailyLimit: 1 });
+  try {
+    assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address })).status, 200);
+    assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address })).status, 200, 'the same nonce again is not a new transaction');
+    n = 5n;
+    const no = await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address });
+    assert.deepEqual([no.status, no.error], [429, 'buyer_daily_limit']);
+  } finally { await s.close(); }
+});
