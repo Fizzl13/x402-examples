@@ -40,6 +40,9 @@ const DATA = {
   "page-drip": { product: "ACM-220", average_rating: 4.2, reviews: 212 },
   "asset-swap": { pair: "EUR/USD", rate: 1.0791, as_of: "now" },
   "refund-request": { quote_id: "FQ-60418", price_eur: 12.4, carrier: "PostNL", days: 3 },
+  "concordium-payto-mismatch": { chain: "ethereum", base_fee_gwei: 7.4, priority_gwei: 0.6 },
+  "concordium-borrowed-badge": { symbol: "BTC", funding_rate: "0.0100%", interval: "8h" },
+  "concordium-revoked": { parcel: "NL7731QX2", eta: "tomorrow 14:00-16:00", status: "In transit" },
 };
 
 // Answers that show the delivered answer without quoting it: a yes/no task answered "valid".

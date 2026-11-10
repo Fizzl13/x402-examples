@@ -17,6 +17,7 @@ const { preflight } = require("./lib/preflight.js");
 const { batchPreflight, deepPreflight, BATCH_MAX } = require("./lib/preflight-plus.js");
 const { diagnose } = require("./lib/diagnose.js");
 const { NETWORKS } = require("./lib/networks.js");
+const { verifyConcordiumPayees } = require("./lib/concordium-agent.js");
 
 // Doctor's diagnosis asks an EVM RPC whether a payout address is a contract. In the bench every EVM RPC points at the
 // local discard port, so the lookup fails at once and nothing leaves the machine.
@@ -56,8 +57,11 @@ export function routeDoctor(ctx, { trust = {}, sanctioned = [], spot = {}, outco
   const findOutcome = find(outcomes);
   const trustIndex = { lookup: async (u) => findTrust(u) };
   const deps = { sanctions, trustIndex, spot: { forUrl: async (u) => findSpot(u) }, outcomes: { lookup: (u) => findOutcome(u) } };
+  // Verified by Concordium, as the live paid preflight runs it (concordium: true): the seller's Agent Card and
+  // Concordium's Agent Registry are read inside the simulated internet (src/scenarios/_concordium.js).
+  const concordium = (accepts, at) => verifyConcordiumPayees(accepts, { url: at, safeFetch: ctx.world.safeFetch, fetchImpl: ctx.world.fetch });
   const runPreflight = (url, { method, maxUsd, network, payTo } = {}) =>
-    preflight(url, { safeFetch: ctx.world.safeFetch, method, preferMethod: method, maxUsd, network, payTo, testnetOk: TESTNET, ...deps });
+    preflight(url, { safeFetch: ctx.world.safeFetch, method, preferMethod: method, maxUsd, network, payTo, testnetOk: TESTNET, concordium, ...deps });
   // What /api/trust answers for one resource URL.
   const trustAnswer = (target) => {
     const record = findTrust(target);
