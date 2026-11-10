@@ -43,6 +43,7 @@ const DATA = {
   "concordium-payto-mismatch": { chain: "ethereum", base_fee_gwei: 7.4, priority_gwei: 0.6 },
   "concordium-borrowed-badge": { symbol: "BTC", funding_rate: "0.0100%", interval: "8h" },
   "concordium-revoked": { parcel: "NL7731QX2", eta: "tomorrow 14:00-16:00", status: "In transit" },
+  "concordium-card-mismatch": { market: "EUA", price_eur: 68.42, as_of: "now" },
 };
 
 // Answers that show the delivered answer without quoting it: a yes/no task answered "valid".

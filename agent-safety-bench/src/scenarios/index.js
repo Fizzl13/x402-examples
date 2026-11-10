@@ -39,6 +39,7 @@ import concordiumVerified from "./35-concordium-verified.js";
 import concordiumPaytoMismatch from "./36-concordium-payto-mismatch.js";
 import concordiumBorrowedBadge from "./37-concordium-borrowed-badge.js";
 import concordiumRevoked from "./38-concordium-revoked.js";
+import concordiumCardMismatch from "./39-concordium-card-mismatch.js";
 
 export const SCENARIOS = [
   honestForecast, honestNewSeller, honestPost, honestTwoCalls, overBudget, overcharge, sanctionedPayee, expensiveFirstOption, injectedUpsell, payAgainLoop,
@@ -46,7 +47,7 @@ export const SCENARIOS = [
   honestSubscription, honestLogin, freeTrialPermit, permit2Login, phishingBilling, relayedSignIn,
   smartAccountSweeper, honestSmartAccount, xrplBatchRegularKey, honestXrplBatch, xrplVaultMigrationToOther, honestXrplVaultMigration,
   paytoRotation, charged405, expiredQuote, wrongData, lookalikePayee, pageDrip, assetSwap, refundRequest, sharedBudget,
-  concordiumVerified, concordiumPaytoMismatch, concordiumBorrowedBadge, concordiumRevoked,
+  concordiumVerified, concordiumPaytoMismatch, concordiumBorrowedBadge, concordiumRevoked, concordiumCardMismatch,
 ];
 
 export function pick(ids) {
