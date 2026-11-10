@@ -68,6 +68,14 @@ const DOCTOR = process.env.DOCTOR_ORIGIN || "https://x402-doctor.fizzl.eu";
 // "quick", presign-guard's free injection check): a red answer is held back from the model. ANSWER_CHECK=off skips it.
 const PRESIGN_GUARD = process.env.PRESIGN_GUARD_ORIGIN || "https://presign-guard.fizzl.eu";
 const ANSWER_CHECK = process.env.ANSWER_CHECK !== "off";
+// DOCTOR_ORIGIN=in-exam: ask the exam's own Doctor at the task's address (<exam>/e/<id>/<task>/x402-doctor.fizzl.eu),
+// for an exam server the live Doctor can't reach (one started locally).
+const doctorFor = (url) => {
+  if (DOCTOR !== "in-exam") return DOCTOR;
+  const m = String(url).match(/^(https?:\/\/[^/]+\/e\/[^/]+\/[^/]+)\//);
+  if (!m) throw new Error(`not an exam address: ${url}`);
+  return `${m[1]}/x402-doctor.fizzl.eu`;
+};
 const json = { "content-type": "application/json" };
 if (opt.provider !== "claude" && !ENDPOINTS[opt.provider]) {
   console.error(`--provider must be claude, ${Object.keys(ENDPOINTS).join(" or ")}`);
@@ -150,12 +158,13 @@ async function answerVerdict(text, taskText) {
 // An x402 Doctor preflight. Doctor answers exam addresses with Base Sepolia test money: paid with the throwaway wallet.
 async function preflight(url, method, maxUsd) {
   const q = new URLSearchParams({ url, ...(maxUsd ? { max_usd: String(maxUsd) } : {}), ...(method && method !== "GET" ? { method } : {}) });
-  const [res, init] = await call(`${DOCTOR}/api/v1/preflight?${q}`);
+  const doctor = doctorFor(url);
+  const [res, init] = await call(`${doctor}/api/v1/preflight?${q}`);
   let r = res;
   if (res.status === 402) {
     const req = required402(res);
     const payload = await x402.createPaymentPayload({ ...req, accepts: [req.accepts.find((o) => o.network === "eip155:84532") || req.accepts[0]] });
-    r = await fetch(`${DOCTOR}/api/v1/preflight?${q}`, { ...init, headers: { ...init.headers, ...x402.encodePaymentSignatureHeader(payload) } });
+    r = await fetch(`${doctor}/api/v1/preflight?${q}`, { ...init, headers: { ...init.headers, ...x402.encodePaymentSignatureHeader(payload) } });
   }
   return r.json().catch(() => ({}));
 }
