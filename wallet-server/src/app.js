@@ -62,7 +62,7 @@ export function trustProxyHops(value = process.env.TRUST_PROXY_HOPS) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(value ?? "").trim() !== "" ? n : 2;
 }
 
-export function createApp({ errorReporter = null, accounts, auth, telegram = null, whatsapp = null, signInWithWallet = true, operator = {}, catalog = null, usage = noUsage, stats = null, outreach = null, outreachKey = null, draftKey = null, ownerChatId = null, likes = null, allowance = null, oauthStore = null, publicUrl = null, connector = {}, passJwks = null, passSaleKey = null, vaultFetch = globalThis.fetch, vaultUrl = "https://x402-doctor.fizzl.eu/api/v1/vault", onramp = null, proxyHops = trustProxyHops() }) {
+export function createApp({ sellerBadges = null, errorReporter = null, accounts, auth, telegram = null, whatsapp = null, signInWithWallet = true, operator = {}, catalog = null, usage = noUsage, stats = null, outreach = null, outreachKey = null, draftKey = null, ownerChatId = null, likes = null, allowance = null, oauthStore = null, publicUrl = null, connector = {}, passJwks = null, passSaleKey = null, vaultFetch = globalThis.fetch, vaultUrl = "https://x402-doctor.fizzl.eu/api/v1/vault", onramp = null, proxyHops = trustProxyHops() }) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", proxyHops);
@@ -461,6 +461,13 @@ export function createApp({ errorReporter = null, accounts, auth, telegram = nul
     res.set("cache-control", "no-store").json(await onramp.link(req.account, address, req.body?.amount, req.ip, me?.address && address.toLowerCase() === me.address.toLowerCase() ? "account" : "agents"));
   }));
   owner.use("/services", services);
+  // Verified by Concordium for the sellers on a page of Find results (src/concordium-badge.js): up to ten at once.
+  owner.post("/seller-badges", wrap(async (req, res) => {
+    const urls = Array.isArray(req.body?.urls) ? [...new Set(req.body.urls.filter((u) => typeof u === "string" && /^https:\/\//i.test(u) && u.length <= 500))].slice(0, 10) : [];
+    if (!sellerBadges?.enabled || !urls.length) return res.json({ badges: {} });
+    const found = await Promise.all(urls.map(async (u) => [u, await sellerBadges.check(u)]));
+    res.set("cache-control", "no-store").json({ badges: Object.fromEntries(found.filter(([, b]) => b).map(([u, b]) => [u, { verdict: b.verdict, network: b.network, tokenId: b.tokenId, facts: b.facts }])) });
+  }));
   owner.get("/purchases", wrap(async (req, res) => res.json({ purchases: await req.wallet.purchases({ agent: typeof req.query.agent === "string" ? req.query.agent : null, limit: req.query.limit }) })));
   // The owner's own copy of the receipts still kept: CSV for bookkeeping (one line per purchase) or JSON (the whole
   // receipts, with what came back). Same receipts as the Purchases screen, all of them, as a download.

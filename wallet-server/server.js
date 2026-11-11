@@ -75,6 +75,7 @@ import { createHash } from "node:crypto";
 import { createApp, SITEMAP_PATHS } from "./src/app.js";
 import indexNow from "./src/indexnow.cjs";
 import { createAuth } from "./src/auth.js";
+import { createSellerBadges } from "./src/concordium-badge.js";
 import { createAllowance } from "./src/allowance.js";
 import { createAccounts } from "./src/accounts.js";
 import { memoryStore, redisStore } from "./src/store.js";
@@ -145,6 +146,8 @@ const whatsapp = env.WHATSAPP_TOKEN?.trim()
   ? createWhatsApp({ token: env.WHATSAPP_TOKEN.trim(), phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID?.trim(), appSecret: env.WHATSAPP_APP_SECRET?.trim(), verifyToken: env.WHATSAPP_VERIFY_TOKEN?.trim(), number: env.WHATSAPP_NUMBER?.trim(), template: env.WHATSAPP_TEMPLATE?.trim() || undefined, language: env.WHATSAPP_TEMPLATE_LANG?.trim() || undefined })
   : null;
 if (whatsapp && !whatsapp.enabled) console.warn("[whatsapp] off: set WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN and WHATSAPP_NUMBER");
+// Verified by Concordium: x402 Doctor's seller check, for Find, approvals and receipts (src/concordium-badge.js).
+const sellerBadges = createSellerBadges({ doctorUrl: env.DOCTOR_URL?.trim() || undefined, enabled: env.CONCORDIUM_BADGES !== "off" });
 const accounts = createAccounts({
   whatsapp,
   passKey,
@@ -161,7 +164,7 @@ const accounts = createAccounts({
     solana: env.SOLANA_PAY_TO?.trim() ? { payTo: env.SOLANA_PAY_TO.trim(), rpcUrl: env.SOLANA_RPC_URL || undefined } : null,
     xrpl: env.XRPL_PAY_TO === "off" ? null : { payTo: env.XRPL_PAY_TO?.trim() || "r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw", rpcUrl: env.XRPL_RPC_URL || undefined },
     algorand: env.ALGORAND_PAY_TO === "off" ? null : { payTo: env.ALGORAND_PAY_TO?.trim() || "LOYVFSQ6ZTS2YWUW4GQ5L6VPP2TPIOXWYDACK53CPOHQQHLDMEMKJDXAX4", indexerUrl: env.ALGORAND_INDEXER_URL || undefined, algodUrl: env.ALGORAND_ALGOD_URL || undefined } },
-  walletOptions: { signers: [...new Set([...(env.EXTRA_SIGNERS ?? "").split(",").map((s) => s.trim()).filter(Boolean), "0xf084Ea47Ca4D99BB4De3ECB0332b316bE6521EaE"])], ruleChecker: createRuleChecker({ apiKey: env.TYPESAFE_API_KEY }), answerChecker: createAnswerChecker({ apiKey: env.TYPESAFE_API_KEY, anthropicKey: env.ANTHROPIC_API_KEY }), mandateSecret: env.MANDATE_SECRET, priceSeen: createPriceSeen({ url: env.DOCTOR_URL?.trim() || undefined }) },
+  walletOptions: { sellerBadges, signers: [...new Set([...(env.EXTRA_SIGNERS ?? "").split(",").map((s) => s.trim()).filter(Boolean), "0xf084Ea47Ca4D99BB4De3ECB0332b316bE6521EaE"])], ruleChecker: createRuleChecker({ apiKey: env.TYPESAFE_API_KEY }), answerChecker: createAnswerChecker({ apiKey: env.TYPESAFE_API_KEY, anthropicKey: env.ANTHROPIC_API_KEY }), mandateSecret: env.MANDATE_SECRET, priceSeen: createPriceSeen({ url: env.DOCTOR_URL?.trim() || undefined }) },
 });
 const auth = createAuth({ password: env.ADMIN_PASSWORD, secret: env.SESSION_SECRET, secure: env.NODE_ENV !== "development" });
 // New sellers in the catalog go to the Telegram of accounts that follow their category.
@@ -179,7 +182,7 @@ catalog.refresh().catch((err) => console.warn(`[catalog] ${err.message}`));
 // Errors (5xx, crashes) to Sentry when SENTRY_DSN is set: never request data (src/error-report.js).
 const errorReporter = createErrorReporter({ dsn: env.SENTRY_DSN, service: "fizzl-wallet-server", release: JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version });
 errorReporter.installProcessHooks();
-const app = createApp({ errorReporter, passJwks: passKey ? publicJwks(passKey) : null, accounts, auth, telegram, whatsapp, catalog, usage, stats, outreach, allowance, likes: store.global, oauthStore: store.global, connector: { internalKey: env.FIZZL_INTERNAL_KEY?.trim() || null, xaman: env.XAMAN_API_KEY?.trim() && env.XAMAN_API_SECRET?.trim() ? { apiKey: env.XAMAN_API_KEY.trim(), apiSecret: env.XAMAN_API_SECRET.trim() } : null, xrplRpc: env.XRPL_RPC_URL || undefined, solanaRpc: env.SOLANA_RPC_URL || undefined, walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null }, publicUrl: env.PUBLIC_URL?.startsWith("https://") ? env.PUBLIC_URL : null, outreachKey: env.OUTREACH_KEY?.trim() || null, draftKey: env.DRAFT_KEY?.trim() || null, passSaleKey: env.PASS_SALE_KEY?.trim() || null, onramp: env.ONRAMP_KEY?.trim() ? createOnramp({ key: env.ONRAMP_KEY.trim() }) : null, ownerChatId: env.TELEGRAM_CHAT_ID?.trim() || null, signInWithWallet: env.WALLET_SIGNIN !== "off", operator: { name: env.OPERATOR_NAME?.trim() || null, email: env.CONTACT_EMAIL?.trim() || null, address: env.OPERATOR_ADDRESS?.trim() || null } });
+const app = createApp({ sellerBadges, errorReporter, passJwks: passKey ? publicJwks(passKey) : null, accounts, auth, telegram, whatsapp, catalog, usage, stats, outreach, allowance, likes: store.global, oauthStore: store.global, connector: { internalKey: env.FIZZL_INTERNAL_KEY?.trim() || null, xaman: env.XAMAN_API_KEY?.trim() && env.XAMAN_API_SECRET?.trim() ? { apiKey: env.XAMAN_API_KEY.trim(), apiSecret: env.XAMAN_API_SECRET.trim() } : null, xrplRpc: env.XRPL_RPC_URL || undefined, solanaRpc: env.SOLANA_RPC_URL || undefined, walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null }, publicUrl: env.PUBLIC_URL?.startsWith("https://") ? env.PUBLIC_URL : null, outreachKey: env.OUTREACH_KEY?.trim() || null, draftKey: env.DRAFT_KEY?.trim() || null, passSaleKey: env.PASS_SALE_KEY?.trim() || null, onramp: env.ONRAMP_KEY?.trim() ? createOnramp({ key: env.ONRAMP_KEY.trim() }) : null, ownerChatId: env.TELEGRAM_CHAT_ID?.trim() || null, signInWithWallet: env.WALLET_SIGNIN !== "off", operator: { name: env.OPERATOR_NAME?.trim() || null, email: env.CONTACT_EMAIL?.trim() || null, address: env.OPERATOR_ADDRESS?.trim() || null } });
 const port = Number(env.PORT ?? 3000);
 app.listen(port, () => {
   console.log(`[wallet-server] on :${port}${telegram ? " · telegram on" : ""}`);

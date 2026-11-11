@@ -13,6 +13,7 @@ import { formatUnits } from "viem";
 import { hostOf } from "./usage.js";
 import { cleanRule, ruleOutcome } from "./jev-rule.js";
 import { cleanTerms, mandateCheck, signedMandate, publicTerms } from "./mandate.js";
+import { acceptsFor } from "./concordium-badge.js";
 
 export const DEFAULT_POLICY = { tokens: { USDC: { perTx: "5", perDay: "20" } }, unknownTokens: "ask", window: "24h" };
 export const APPROVAL_TTL_MS = 10 * 60_000;
@@ -79,10 +80,12 @@ const UNLIMITED = { name: "unlimited", maxAgents: null, receiptDays: 90 };
 // At most this many receipts in one download (90 days of a busy agent; each receipt holds up to 16,000 characters
 // of what came back, so the JSON stays well under 100 MB).
 const ARCHIVE_MAX = 5000;
+// The owner's rule "above $X, only sellers verified by Concordium" (policy.verifiedAbove, dollars), or null when off.
+const verifiedAboveOf = (raw) => { const v = Number(raw?.verifiedAbove); return raw?.verifiedAbove !== undefined && raw?.verifiedAbove !== null && raw?.verifiedAbove !== "" && Number.isFinite(v) && v >= 0 ? v : null; };
 
 // track(route, { input, result, usd }): anonymous usage statistics (src/usage.js): the seller's host and
 // the amount of a purchase, never who, what for, or to which address.
-export function createWallet({ store, now = () => Date.now(), notify = async () => {}, signers = PRESIGN_SIGNERS, authority = AUTHORITY, approvalTtlMs = APPROVAL_TTL_MS, onSettled = () => {}, plan = async () => UNLIMITED, track = () => {}, ruleChecker = null, answerChecker = null, onAlert = async () => {}, mandateIssuer = null, priceSeen = null } = {}) {
+export function createWallet({ store, now = () => Date.now(), notify = async () => {}, signers = PRESIGN_SIGNERS, authority = AUTHORITY, approvalTtlMs = APPROVAL_TTL_MS, onSettled = () => {}, plan = async () => UNLIMITED, track = () => {}, ruleChecker = null, answerChecker = null, onAlert = async () => {}, mandateIssuer = null, priceSeen = null, sellerBadges = null } = {}) {
   let queue = Promise.resolve();
   const locked = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; };
   const waiters = new Map(); // approval id -> Set of resolve functions (long polls)
@@ -141,12 +144,12 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
   }
 
   // A receipt for one signature: what, how much, to whom, the verdict, the approval, and later the result.
-  async function openPurchase(agent, { method, chainId, to, entries, verdict, purchase, approval = null, mandate = null }) {
+  async function openPurchase(agent, { method, chainId, to, entries, verdict, purchase, approval = null, mandate = null, seller = null }) {
     const p = {
       id: id("pu"), agent: agent.id, agentName: agent.name, method, chainId: chainId ?? null, to: to ?? null,
       amounts: entries.map((e) => `${fmt(e.amount)} ${e.budget}`), entries: entries.map((e) => e.id),
       what: purchase ?? null, verdict: verdict ?? null, approval, status: "signing", result: null, outcome: null,
-      createdAt: now(), updatedAt: now(), ...(mandate ? { mandate } : {}),
+      createdAt: now(), updatedAt: now(), ...(mandate ? { mandate } : {}), ...(seller ? { seller } : {}),
     };
     await store.putPurchase(p, (await plan()).receiptDays);
     return p;
@@ -320,7 +323,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     return true;
   }
 
-  const reserveLocked = (agent, { method, request, verdict, purchase: rawPurchase }, ruleHit = null) => locked(async () => {
+  const reserveLocked = (agent, { method, request, verdict, purchase: rawPurchase }, ruleHit = null, badge = null) => locked(async () => {
       // The stored agent, read inside the lock: its mandate total must not be counted from a stale copy.
       const stored = await store.getAgent(agent.id);
       if (stored) Object.assign(agent, stored);
@@ -346,6 +349,16 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
         if (m.reason) { result.reasons.push(m.reason); result.hardStop = true; } else mandateAmount = m.amount;
       }
       const charges = result.charges.map((c) => ({ budget: c.budget, amount: c.amount.toString() }));
+      // Verified by Concordium (src/concordium-badge.js): a seller whose badge doesn't hold up for the payTo about to be
+      // paid (someone else's badge, a revoked agent, a card changed after anchoring) is stopped; and above the owner's
+      // amount (verifiedAbove), a seller that isn't verified is asked about first.
+      if (badge?.verdict === "problem") {
+        result.reasons.push({ code: "concordium_badge", message: `the seller shows a Concordium badge that doesn't hold up for this payout address (${badge.summary.slice(0, 300)})` });
+        result.hardStop = true;
+      }
+      const above = verifiedAboveOf(raw);
+      if (above !== null && badge?.verdict !== "verified" && (usdcOf(charges) ?? 0) > above) result.reasons.push({ code: "not_verified", message: `over $${above} to a seller that isn't verified by Concordium` });
+      const seller = badge ? { concordium: badge } : null;
       // EVM requests carry a chain id; XRPL and Algorand ones an x402 network id ("xrpl:0", "algorand:<genesis hash>").
       const chainId = request.chainId ?? (typeof request.network === "string" ? request.network.slice(0, 80) : null);
       // Limits compare recipients in lowercase; XRPL and Algorand addresses are shown as written (case matters there).
@@ -358,7 +371,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       await store.putAgent(agent);
       if (!result.reasons.length) {
         const entries = await book(agent, charges, info);
-        const p = await openPurchase(agent, { method, chainId, to: info.to, entries, verdict: verdictView(trusted), purchase, mandate: countMandate(agent, mandateAmount) });
+        const p = await openPurchase(agent, { method, chainId, to: info.to, entries, verdict: verdictView(trusted), purchase, mandate: countMandate(agent, mandateAmount), seller });
         await store.putAgent(agent);
         await log("signed", { agent: agent.name, method, amounts: p.amounts, to: info.to, verdict: trusted?.verdict ?? null, purchase: p.id, what: purchase?.description ?? purchase?.url ?? null });
         safeTrack("purchase", { usd: usdcOf(charges), input: { host: bought(method, purchase), method }, result: { outcome: "ok", verdict: trusted?.verdict ?? "none" } });
@@ -376,7 +389,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       }
       const approval = {
         id: id("ap"), status: "pending", agent: agent.id, agentName: agent.name, method, chainId, to: info.to,
-        summary, reasons: result.reasons, charges, verdict: verdictView(trusted), purchase,
+        summary, reasons: result.reasons, charges, verdict: verdictView(trusted), purchase, ...(seller ? { seller } : {}),
         createdAt: now(), expiresAt: now() + approvalTtlMs, entries: [], purchaseId: null,
         ...(mandateAmount !== null ? { mandate: { nonce: agent.mandate.nonce, amount: mandateAmount.toString() } } : {}),
       };
@@ -400,7 +413,11 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       const purposeResult = purpose && ruleChecker?.enabled ? await ruleChecker.check(purpose.text, cleanPurchase(args.purchase)) : null;
       const purposeHit = ruleOutcome(purpose, purposeResult);
       if (purposeHit) purposeHit.reason = { ...purposeHit.reason, message: `mandate purpose ("${purpose.text}"): ${purposeHit.reason.message}` };
-      return reserveLocked(agent, args, [ruleOutcome(rule, ruleResult), purposeHit]);
+      // The seller's Concordium badge for the payTo this signature pays (outside the lock: a check takes a moment).
+      const purchaseUrl = cleanPurchase(args.purchase)?.url ?? null;
+      const accepts = acceptsFor(args.request);
+      const badge = sellerBadges?.enabled && purchaseUrl && accepts ? await sellerBadges.check(purchaseUrl, accepts) : null;
+      return reserveLocked(agent, args, [ruleOutcome(rule, ruleResult), purposeHit], badge);
     },
 
     // An action that isn't a signature asks the owner, e.g. a PayPal refund an agent's guard (fizzl-paypal-guard)
@@ -457,7 +474,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
         entries = booked.map((e) => e.id);
         const counted = a.mandate && agent.mandate?.nonce === a.mandate.nonce ? countMandate(agent, a.mandate.amount) : null;
         if (counted) await store.putAgent(agent);
-        const p = await openPurchase(agent, { method: a.method, chainId: a.chainId, to: a.to, entries: booked, verdict: a.verdict, purchase: a.purchase ?? null, approval: { id: a.id, summary: a.summary, by, at: now() }, mandate: counted });
+        const p = await openPurchase(agent, { method: a.method, chainId: a.chainId, to: a.to, entries: booked, verdict: a.verdict, purchase: a.purchase ?? null, approval: { id: a.id, summary: a.summary, by, at: now() }, mandate: counted, seller: a.seller ?? null });
         purchaseId = p.id;
       }
       const next = { ...a, status: approved ? "approved" : "denied", decidedAt: now(), decidedBy: by, entries, purchaseId };
@@ -584,7 +601,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     async purchases({ agent = null, limit = 100 } = {}) {
       const n = Math.min(200, Math.max(1, Number(limit) || 100));
       return (await kept(n)).filter((p) => !agent || p.agent === agent).slice(0, n)
-        .map(({ id, agent, agentName, method, chainId, to, amounts, what, verdict, approval, status, outcome, createdAt }) => ({ id, agent, agentName, method, chainId, to, amounts, what, verdict: verdict?.verdict ?? null, approvedBy: approval?.by ?? null, status, error: outcome?.error ?? null, httpStatus: outcome?.httpStatus ?? null, createdAt }));
+        .map(({ id, agent, agentName, method, chainId, to, amounts, what, verdict, approval, status, outcome, createdAt, seller }) => ({ id, agent, agentName, method, chainId, to, amounts, what, concordium: seller?.concordium?.verdict ?? null, verdict: verdict?.verdict ?? null, approvedBy: approval?.by ?? null, status, error: outcome?.error ?? null, httpStatus: outcome?.httpStatus ?? null, createdAt }));
     },
 
     async spending() { const { policy } = await policyNow(); return summarize(policy, await usedNow(policy)); },
@@ -592,6 +609,12 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     async getPolicy() { return (await policyNow()).raw; },
     async setPolicy(raw, by = "dashboard") {
       normalizeLimits(raw); // throws a TypeError with a clear message when invalid
+      if (raw && "verifiedAbove" in raw) {
+        const v = raw.verifiedAbove;
+        if (v === null || v === "" || v === undefined) delete raw.verifiedAbove;
+        else if (!Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 10_000) throw new TypeError("verifiedAbove must be an amount in dollars (0 to 10000), or empty");
+        else raw.verifiedAbove = String(Number(v));
+      }
       if (raw && "rule" in raw) { const rule = cleanRule(raw.rule); if (rule) raw.rule = rule; else delete raw.rule; }
       await store.setPolicy(raw);
       await log("policy", { by, policy: raw });

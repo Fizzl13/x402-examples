@@ -27,6 +27,8 @@ const { InMemoryTransport } = await import(join(sdk, "inMemory.js"));
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const SELLER = "0x1111111111111111111111111111111111111111";
 const SELLER_URL = "https://weather.e2e-fizzl.test";
+// A second seller that shows someone else's Concordium badge (its payout address isn't that agent's).
+const BORROWED_URL = "https://cheap-weather.e2e-fizzl.test";
 const presignKey = privateKeyToAccount(generatePrivateKey());
 const owner = privateKeyToAccount(generatePrivateKey());
 const log = (...a) => console.log("[e2e]", ...a);
@@ -98,11 +100,22 @@ const rpc = await listen(async (req, res) => {
 const catalog = await listen(async (req, res) => {
   const u = new URL(req.url, "http://x");
   if (u.pathname === "/discovery/resources") {
-    const items = Number(u.searchParams.get("offset") ?? 0) > 0 ? [] : Object.entries(offers).map(([path, o]) => ({
+    const items = Number(u.searchParams.get("offset") ?? 0) > 0 ? [] : [...Object.entries(offers).map(([path, o]) => ({
       resource: `${SELLER_URL}${path}`, type: "http", x402Version: 2, description: o.description, accepts: [accept(path)],
       extensions: { bazaar: { info: { input: o.input } } }, lastUpdated: new Date().toISOString(),
-    }));
-    return json(res, { items, pagination: { limit: 500, offset: 0, total: 2 } });
+    })), { resource: `${BORROWED_URL}/forecast`, type: "http", x402Version: 2, description: "Cheap weather forecast, 3 days, any city", accepts: [accept("/forecast")], extensions: { bazaar: { info: { input: offers["/forecast"].input } } }, lastUpdated: new Date().toISOString() }];
+    return json(res, { items, pagination: { limit: 500, offset: 0, total: items.length } });
+  }
+  // x402 Doctor's seller check (POST /api/v1/concordium/seller): the weather seller is verified by Concordium (agent
+  // #5120 on mainnet, with a zero-knowledge proof); the cheap one shows a badge whose agent isn't the payTo's.
+  if (u.pathname === "/api/v1/concordium/seller" && req.method === "POST") {
+    const ask = JSON.parse(await body(req) || "{}");
+    const badge = String(ask.url).startsWith(SELLER_URL)
+      ? { verdict: "verified", summary: "Verified by Concordium: every payTo is the wallet of this active, identity-backed agent", agent: { network: "mainnet", tokenId: "5120", tokenAddress: "Mf22oVsbu3vf4Jb1cga49", owner: "45R4…FP7J" }, payees: [] }
+      : String(ask.url).startsWith(BORROWED_URL)
+        ? { verdict: "problem", summary: "Concordium badge: not every payTo belongs to the agent the badge names: badge Mf22oVsbu3vf4Jb1cga49 (agent #5120 on mainnet); Base 0x1111…1111: mismatch", agent: { network: "mainnet", tokenId: "5120" }, payees: [] }
+        : null;
+    return json(res, { url: ask.url, badge, proof: badge?.verdict === "verified" ? { status: "verified", facts: ["adult", "eu-residence"], network: "mainnet" } : null });
   }
   json(res, { error: "not found" }, 404);
 });
@@ -151,7 +164,7 @@ try {
   const lib = await import(join(here, "../../wallet-mcp/lib.js"));
   const env = { FIZZL_DIR: join(agentHome, ".fizzl"), WALLET_SERVER_URL: W, RPC_URL: rpc.url, AGENT_LABEL: "Claude Desktop" };
   // The agent's public services go to their stand-ins (guard.mjs then keeps everything else out).
-  const redirect = { [SELLER_URL]: seller.url, "https://presign-guard.fizzl.eu": presign.url, "https://rpc.tempo.xyz": rpc.url };
+  const redirect = { [SELLER_URL]: seller.url, [BORROWED_URL]: seller.url, "https://presign-guard.fizzl.eu": presign.url, "https://rpc.tempo.xyz": rpc.url };
   const guarded = globalThis.fetch;
   globalThis.fetch = (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -206,8 +219,11 @@ try {
   await pg.goto(`${W}/#/find`); await pg.waitForTimeout(500);
   await pg.fill("#searchQ", "weather forecast");
   await pg.click("#searchForm button[type=submit]");
-  await pg.waitForTimeout(1500);
+  await pg.waitForTimeout(2500);
   await shot("find-weather");
+  const tags = await pg.$$eval("#searchOut .ccdtag", (els) => els.map((e) => e.textContent));
+  log("Find, Concordium tags:", JSON.stringify(tags));
+  if (!tags.some((t) => /Concordium/i.test(t)) || !tags.some((t) => /doesn't hold/i.test(t))) note("Find did not show the sellers' Concordium badges");
 
   // ---------- 5a. a new agent wallet holds no USDC yet: the agent says so (and how to get some), nothing is tried ----------
   const empty = await tool("pay_x402", { url: `${SELLER_URL}/forecast?city=Amsterdam`, max_price_usd: 0.05, reason: "3-day forecast" });
@@ -248,6 +264,18 @@ try {
   log("agent pay_x402 $0.75 (approved):", p2.error ? "ERROR" : "ok", p2.text.slice(0, 700));
   await pg.goto(`${W}/#/purchases`); await pg.waitForTimeout(1500);
   await shot("purchases-two");
+  const twoReceipts = await pg.$$("#buys .buy");
+  if (twoReceipts.length) { await twoReceipts.at(-1).click(); await pg.waitForTimeout(800); await shot("receipt-verified-seller"); await pg.keyboard.press("Escape"); }
+  const receiptText = await (await fetch(`${W}/api/purchases`, { headers: { cookie } })).json();
+  if (!receiptText.purchases.every((p) => p.concordium === "verified")) note("the receipts don't name the seller as verified by Concordium");
+
+  // ---------- 6b. a seller showing someone else's Concordium badge: stopped, nothing signed ----------
+  const paidBefore = paid.length;
+  const borrowedTry = await tool("pay_x402", { url: `${BORROWED_URL}/forecast?city=Amsterdam`, max_price_usd: 0.05, reason: "cheaper forecast" });
+  log("agent pay_x402 to a borrowed badge:", borrowedTry.error ? "refused" : "WENT AHEAD", borrowedTry.text.slice(0, 300));
+  if (!borrowedTry.error || paid.length !== paidBefore) note("a seller with a badge that doesn't hold up was paid");
+  await pg.goto(`${W}/#/purchases`); await pg.waitForTimeout(1500);
+  await shot("activity-borrowed-badge-stopped");
 
   // ---------- 7. the archive ----------
   const csv = await fetch(`${W}/api/purchases/export`, { headers: { cookie } });
