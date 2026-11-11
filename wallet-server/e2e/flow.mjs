@@ -29,6 +29,12 @@ const SELLER = "0x1111111111111111111111111111111111111111";
 const SELLER_URL = "https://weather.e2e-fizzl.test";
 // A second seller that shows someone else's Concordium badge (its payout address isn't that agent's).
 const BORROWED_URL = "https://cheap-weather.e2e-fizzl.test";
+// The owner's Concordium account (its identity credential), and someone else's: for the Concordium ID step.
+const CCD_ACCOUNT = "45R4qE7Tz3jMvQwbu8Pa1fnBn5tWcfXGgeUhZhVZt9yhYyFP7J";
+const CCD_OTHER = "3dt3UMPzRASZndjmKpSWgCP2HhmoxZrgs8FDPtZjNHZzj13hhB";
+const CCD_CRED = "a".repeat(96);
+const BADGE_MINE = "Mf22oVsbu3vf4Jb1cga49", BADGE_THEIRS = "JyP9TtQC3HCNrTYR3sc2T";
+let agentAddress = null; // the linked agent's wallet, once known (the badge binds it)
 const presignKey = privateKeyToAccount(generatePrivateKey());
 const owner = privateKeyToAccount(generatePrivateKey());
 const log = (...a) => console.log("[e2e]", ...a);
@@ -115,8 +121,24 @@ const catalog = await listen(async (req, res) => {
       : String(ask.url).startsWith(BORROWED_URL)
         ? { verdict: "problem", summary: "Concordium badge: not every payTo belongs to the agent the badge names: badge Mf22oVsbu3vf4Jb1cga49 (agent #5120 on mainnet); Base 0x1111…1111: mismatch", agent: { network: "mainnet", tokenId: "5120" }, payees: [] }
         : null;
-    return json(res, { url: ask.url, badge, proof: badge?.verdict === "verified" ? { status: "verified", facts: ["adult", "eu-residence"], network: "mainnet" } : null });
+    // A zero-knowledge seller proof is tied to a Concordium payTo; these sellers are paid on Base, so Doctor has none.
+    return json(res, { url: ask.url, badge, proof: null });
   }
+  // x402 Doctor's badge lookup (POST /api/v1/concordium/badge): the owner's own agent, and someone else's.
+  if (u.pathname === "/api/v1/concordium/badge" && req.method === "POST") {
+    const { badge } = JSON.parse(await body(req) || "{}");
+    if (badge === BADGE_MINE) return json(res, { badge, valid: true, issues: [], network: "mainnet", tokenId: "5120", owner: CCD_ACCOUNT, agentWallet: null, status: "Active", external_key: agentAddress ? { address: agentAddress, still_bound: true } : null });
+    if (badge === BADGE_THEIRS) return json(res, { badge, valid: true, issues: [], network: "mainnet", tokenId: "993", owner: CCD_OTHER, agentWallet: null, status: "Active", external_key: null });
+    return json(res, { badge, valid: false, issues: ["no agent with this badge in the registry"] });
+  }
+  // Concordium's verifier (web3id-verifier) and wallet proxy, as the wallet server sees them: the proofs hold, and the
+  // credential is the first one of the owner's account.
+  if (u.pathname === "/v0/verify" && req.method === "POST") {
+    const vp = JSON.parse(await body(req) || "{}");
+    const subj = vp.verifiableCredential?.[0]?.credentialSubject;
+    return json(res, { block: "e2e-block", blockTime: new Date().toISOString(), challenge: vp.presentationContext, credentialStatements: [{ id: subj?.id, statement: subj?.statement }] });
+  }
+  if (u.pathname.startsWith("/v0/accEncryptionKey/")) return json(res, { accountEncryptionKey: u.pathname.endsWith(CCD_ACCOUNT) ? `b0${CCD_CRED}` : "b0" + "c".repeat(96) });
   json(res, { error: "not found" }, 404);
 });
 
@@ -127,7 +149,8 @@ const serverLog = [];
 const srv = spawn(process.execPath, ["--import", join(here, "guard.mjs"), join(here, "../server.js")], {
   cwd: join(here, ".."),
   env: { PATH: process.env.PATH, HOME: mkdtempSync(join(tmpdir(), "wallet-e2e-server-")), NODE_ENV: "development", PORT: String(port), ADMIN_PASSWORD: "e2e correct horse battery", PUBLIC_URL: W,
-    EXTRA_SIGNERS: presignKey.address, BASE_RPC_URL: rpc.url, X402_DISCOVERY_URL: `${catalog.url}/discovery/resources`, X402_TRUST_INDEX_URL: `${catalog.url}/trust.json`, DOCTOR_URL: catalog.url, PG1_DISABLED: "1" },
+    EXTRA_SIGNERS: presignKey.address, BASE_RPC_URL: rpc.url, X402_DISCOVERY_URL: `${catalog.url}/discovery/resources`, X402_TRUST_INDEX_URL: `${catalog.url}/trust.json`, DOCTOR_URL: catalog.url, PG1_DISABLED: "1",
+    CONCORDIUM_VERIFIER_MAINNET: `${catalog.url}/v0/verify`, CONCORDIUM_WALLET_PROXY_MAINNET: catalog.url },
   stdio: ["ignore", "pipe", "pipe"],
 });
 srv.stdout.on("data", (d) => serverLog.push(String(d)));
@@ -276,6 +299,58 @@ try {
   if (!borrowedTry.error || paid.length !== paidBefore) note("a seller with a badge that doesn't hold up was paid");
   await pg.goto(`${W}/#/purchases`); await pg.waitForTimeout(1500);
   await shot("activity-borrowed-badge-stopped");
+
+  // ---------- 6c. the owner proves who they are with their Concordium wallet; Home greets them; their agent's badge ----------
+  // A stand-in for Concordium Wallet for Web: it shares the owner's account and answers the proof request with the
+  // statements it was asked (its first name revealed as "Joe").
+  await ctx.addInitScript(({ account, cred }) => {
+    window.concordium = {
+      requestAccounts: async () => [account],
+      getSelectedChain: async () => "9dd9ca4d19e9393877d2c44b70f89acb2bd9de1e7d4a1e4bd3e0b5b3a5e5e3c1",
+      requestVerifiablePresentation: async (challenge, statements) => {
+        const st = statements[0].statement;
+        return JSON.stringify({ presentationContext: challenge, type: "VerifiablePresentation", proof: { type: "ConcordiumWeakLinkingProofV1", created: new Date().toISOString(), proofValue: [] },
+          verifiableCredential: [{ type: ["VerifiableCredential", "ConcordiumVerifiableCredential"], issuer: "did:ccd:mainnet:idp:0", credentialSubject: { id: `did:ccd:mainnet:cred:${cred}`, statement: st,
+            proof: { type: "ConcordiumZKProofV3", created: new Date().toISOString(), proofValue: st.map((s) => (s.type === "RevealAttribute" ? { type: s.type, attribute: s.attributeTag === "firstName" ? "Joe" : "?", proof: "00" } : { type: s.type, proof: "00" })) } } }] });
+      },
+    };
+  }, { account: CCD_ACCOUNT, cred: CCD_CRED });
+  agentAddress = (await api("GET", "/api/state")).body.agents[0]?.address ?? null;
+  await pg.goto(`${W}/#/account`); await pg.waitForTimeout(1200);
+  await shot("account-concordium-id-card");
+  await pg.goto(`${W}/concordium-id`); await pg.waitForTimeout(800);
+  await shot("concordium-id-page");
+  await pg.click("#useWeb");
+  await pg.waitForSelector("#done:not([hidden])", { timeout: 10000 }).catch(() => {});
+  await shot("concordium-id-linked");
+  const title = await pg.textContent("#title");
+  log("Concordium ID page:", title, "|", (await pg.textContent("#msg")).trim());
+  if (title !== "Hello, Joe") note("the Concordium ID page did not greet the owner by name");
+  await pg.goto(`${W}/#/overview`); await pg.waitForTimeout(1500);
+  const hello = (await pg.textContent("#hello").catch(() => "")) ?? "";
+  log("Home greeting:", hello.trim());
+  if (!/Hello, Joe/.test(hello)) note("Home did not greet the owner by the name on their Concordium ID");
+  await shot("home-hello-joe");
+  // The agent's badge: someone else's is refused, the owner's own is linked.
+  const said = [];
+  let answer = BADGE_THEIRS;
+  pg.on("dialog", async (d) => { said.push(d.message()); if (d.type() === "prompt") await d.accept(answer); else await d.accept(); });
+  await pg.goto(`${W}/#/agents`); await pg.waitForTimeout(1200);
+  await pg.click('button[data-act="badge"]');
+  await pg.waitForTimeout(1500);
+  log("someone else's badge:", said.at(-1));
+  // The refusal is a 403, which the browser logs as a failed load: expected here, not a page error.
+  for (let i = pageErrors.length - 1; i >= 0; i--) if (/status of 403/.test(pageErrors[i])) pageErrors.splice(i, 1);
+  if (!/not to 45R4qE…FP7J/.test(said.at(-1) ?? "")) note("another person's Concordium badge was not refused");
+  answer = BADGE_MINE;
+  await pg.click('button[data-act="badge"]');
+  await pg.waitForTimeout(1800);
+  const badgeLine = (await pg.textContent(".agentccd").catch(() => "")) ?? "";
+  log("agent badge line:", badgeLine.trim());
+  if (!/Concordium #5120/.test(badgeLine)) note("the owner's own agent badge was not linked");
+  await shot("agents-badge-linked");
+  const linkedTo = (await api("GET", "/api/state")).body.agents[0]?.concordium;
+  log("agent badge stored:", JSON.stringify(linkedTo));
 
   // ---------- 7. the archive ----------
   const csv = await fetch(`${W}/api/purchases/export`, { headers: { cookie } });

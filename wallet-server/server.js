@@ -76,6 +76,7 @@ import { createApp, SITEMAP_PATHS } from "./src/app.js";
 import indexNow from "./src/indexnow.cjs";
 import { createAuth } from "./src/auth.js";
 import { createSellerBadges } from "./src/concordium-badge.js";
+import { createConcordiumId, VERIFIER, WALLET_PROXY } from "./src/concordium-id.js";
 import { createAllowance } from "./src/allowance.js";
 import { createAccounts } from "./src/accounts.js";
 import { memoryStore, redisStore } from "./src/store.js";
@@ -182,7 +183,16 @@ catalog.refresh().catch((err) => console.warn(`[catalog] ${err.message}`));
 // Errors (5xx, crashes) to Sentry when SENTRY_DSN is set: never request data (src/error-report.js).
 const errorReporter = createErrorReporter({ dsn: env.SENTRY_DSN, service: "fizzl-wallet-server", release: JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version });
 errorReporter.installProcessHooks();
-const app = createApp({ sellerBadges, errorReporter, passJwks: passKey ? publicJwks(passKey) : null, accounts, auth, telegram, whatsapp, catalog, usage, stats, outreach, allowance, likes: store.global, oauthStore: store.global, connector: { internalKey: env.FIZZL_INTERNAL_KEY?.trim() || null, xaman: env.XAMAN_API_KEY?.trim() && env.XAMAN_API_SECRET?.trim() ? { apiKey: env.XAMAN_API_KEY.trim(), apiSecret: env.XAMAN_API_SECRET.trim() } : null, xrplRpc: env.XRPL_RPC_URL || undefined, solanaRpc: env.SOLANA_RPC_URL || undefined, walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null }, publicUrl: env.PUBLIC_URL?.startsWith("https://") ? env.PUBLIC_URL : null, outreachKey: env.OUTREACH_KEY?.trim() || null, draftKey: env.DRAFT_KEY?.trim() || null, passSaleKey: env.PASS_SALE_KEY?.trim() || null, onramp: env.ONRAMP_KEY?.trim() ? createOnramp({ key: env.ONRAMP_KEY.trim() }) : null, ownerChatId: env.TELEGRAM_CHAT_ID?.trim() || null, signInWithWallet: env.WALLET_SIGNIN !== "off", operator: { name: env.OPERATOR_NAME?.trim() || null, email: env.CONTACT_EMAIL?.trim() || null, address: env.OPERATOR_ADDRESS?.trim() || null } });
+// Concordium ID: the owner proves who they are with their Concordium wallet (src/concordium-id.js). The verifier and
+// wallet proxy can be pointed elsewhere for a local run; CONCORDIUM_ID=off turns it off.
+const concordiumId = createConcordiumId({
+  once: store.global,
+  enabled: env.CONCORDIUM_ID !== "off",
+  doctorUrl: env.DOCTOR_URL?.trim() || undefined,
+  verifier: { mainnet: env.CONCORDIUM_VERIFIER_MAINNET?.trim() || VERIFIER.mainnet, testnet: env.CONCORDIUM_VERIFIER_TESTNET?.trim() || VERIFIER.testnet },
+  walletProxy: { mainnet: env.CONCORDIUM_WALLET_PROXY_MAINNET?.trim() || WALLET_PROXY.mainnet, testnet: env.CONCORDIUM_WALLET_PROXY_TESTNET?.trim() || WALLET_PROXY.testnet },
+});
+const app = createApp({ concordiumId, sellerBadges, errorReporter, passJwks: passKey ? publicJwks(passKey) : null, accounts, auth, telegram, whatsapp, catalog, usage, stats, outreach, allowance, likes: store.global, oauthStore: store.global, connector: { internalKey: env.FIZZL_INTERNAL_KEY?.trim() || null, xaman: env.XAMAN_API_KEY?.trim() && env.XAMAN_API_SECRET?.trim() ? { apiKey: env.XAMAN_API_KEY.trim(), apiSecret: env.XAMAN_API_SECRET.trim() } : null, xrplRpc: env.XRPL_RPC_URL || undefined, solanaRpc: env.SOLANA_RPC_URL || undefined, walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null }, publicUrl: env.PUBLIC_URL?.startsWith("https://") ? env.PUBLIC_URL : null, outreachKey: env.OUTREACH_KEY?.trim() || null, draftKey: env.DRAFT_KEY?.trim() || null, passSaleKey: env.PASS_SALE_KEY?.trim() || null, onramp: env.ONRAMP_KEY?.trim() ? createOnramp({ key: env.ONRAMP_KEY.trim() }) : null, ownerChatId: env.TELEGRAM_CHAT_ID?.trim() || null, signInWithWallet: env.WALLET_SIGNIN !== "off", operator: { name: env.OPERATOR_NAME?.trim() || null, email: env.CONTACT_EMAIL?.trim() || null, address: env.OPERATOR_ADDRESS?.trim() || null } });
 const port = Number(env.PORT ?? 3000);
 app.listen(port, () => {
   console.log(`[wallet-server] on :${port}${telegram ? " · telegram on" : ""}`);

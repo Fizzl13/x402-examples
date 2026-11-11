@@ -284,6 +284,10 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .follow[open] { padding-bottom: 14px; }
 .follow:not([open]) { gap: 0; }
 .follow .chips button.on { border-color: var(--mint); color: #02100c; background: var(--mint); }
+.hello { margin: 16px 0 14px; font: 600 clamp(20px, 4vw, 26px)/1.25 "Unbounded", Arial, sans-serif; letter-spacing: -.5px; color: var(--text); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.hello .ccdtag { margin-left: 0; font-family: "Lexend", Arial, sans-serif; }
+#app:not([data-tab="overview"]) .hello { display: none; }
+.agentccd .ccdtag { margin-left: 0; margin-right: 6px; }
 .ccdtag { font-size: 10px; font-weight: 700; letter-spacing: 1.2px; border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; white-space: nowrap; text-transform: uppercase; }
 .ccdtag.ok { color: #8fd3ff; } .ccdtag.mid { color: var(--amber); } .ccdtag.bad { color: var(--rose); }
 .newtag { font-size: 10px; font-weight: 700; letter-spacing: 1.5px; color: #021; background: var(--amber); border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: middle; }
@@ -763,6 +767,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <button type="button" role="tab" data-go="stats" aria-selected="false" id="statsTab" hidden><span class="ti" aria-hidden="true">▤</span><span>Stats</span></button>
     </nav>
 
+    <p class="hello" id="hello" hidden></p>
     <div class="card pushbar" id="linkBar" hidden></div>
     <div class="fund" id="fundedBar" role="status" hidden></div>
     <div class="card pushbar" id="pushBar" hidden><span>📱 Get approvals as a notification on this phone, and approve with one tap.</span><button class="button primary small" type="button" data-push="on">Turn on</button><button class="link" type="button" id="pushBarLater">Later</button></div>
@@ -1027,6 +1032,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <div class="card addrline" id="addrLine" hidden></div>
       <div class="account">
         <article class="card" id="planCard"></article>
+        <article class="card" id="ccdIdCard" hidden></article>
         <article class="card" id="tgCard"></article>
         <article class="card" id="waCard" hidden></article>
         <article class="card" id="appCard" hidden></article>
@@ -1068,6 +1074,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   const time = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   let state = null, editing = false, timer = null, howtoSet = false;
   let CARD_BUY = false; // Buy USDC with a card (Coinbase Onramp): set from /api/config below (always on in the demo)
+  let CCD_ID = false; // Concordium ID (the owner proves who they are, src/concordium-id.js): set from /api/config below
   const openAgents = new Set(); // compact agent rows the owner opened (kept through the refresh)
   const triedSite = new Set(); // agents without a site we tried to fill in once (this page load)
 
@@ -1697,6 +1704,31 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <p class="note" style="margin:0">Next $${esc(price)} on <b style="color:#fff">${esc(day(a.nextCharge))}</b>. Approved for ${esc(a.monthsApproved)} more month${a.monthsApproved === 1 ? "" : "s"}${low ? ` <span style="color:var(--amber)">(renew soon)</span>` : ""}.${a.balanceUsdc !== null && a.balanceUsdc < price ? ` <span style="color:var(--amber)">Your wallet has ${esc(a.balanceUsdc)} USDC on Base: top it up before then.</span>` : ""}</p>
       <div class="btns">${low ? `<button class="button small" type="button" data-auto="renew">Renew approval · 12 months</button>` : ""}<button class="button ghost small" type="button" data-auto="off">Turn off</button></div><div class="msg" id="autoMsg" role="status"></div></div>`;
   }
+  // Concordium ID: the person behind the account, proven with their own Concordium wallet on /concordium-id. Home
+  // greets them by the first name their identity carries; agents' badges can then be linked (only their own).
+  const CCD_ID_FACT = { adult: "18 or older", "eu-residence": "lives in the EU", "eu-nationality": "EU national" };
+  function renderCcdId() {
+    const id = me?.concordiumId ?? null;
+    $("#hello").hidden = !id;
+    if (id) $("#hello").innerHTML = `<span>Hello, ${esc(id.firstName)}</span><span class="ccdtag ok" title="Proven with your Concordium wallet: an identity provider checked who you are">✓ Concordium ID</span>`;
+    const card = $("#ccdIdCard");
+    card.hidden = DEMO || (!CCD_ID && !id);
+    if (card.hidden) return;
+    card.innerHTML = id
+      ? `<span class="tag">CONCORDIUM ID · LINKED</span><div class="big" style="font-size:22px">${esc(id.firstName)}</div>
+        <p class="note" style="margin:0">Proven with your Concordium wallet on ${esc(day(id.provedAt))}, from account <code>${esc(id.account.slice(0, 6))}…${esc(id.account.slice(-4))}</code> (${esc(id.network)}). Checked by Concordium's verifier: first name${(id.facts ?? []).map((f) => `, ${esc(CCD_ID_FACT[f] ?? f)}`).join("")}.</p>
+        <p class="note" style="margin:0">Your agents' Concordium badges can be linked on the Agents tab, when the agent is owned by this same account.</p>
+        <div class="btns"><a class="button ghost small" href="/concordium-id">Prove again</a><button class="link" type="button" id="ccdIdRemove">Remove</button></div><div class="msg" id="ccdIdMsg" role="status"></div>`
+      : `<span class="tag">CONCORDIUM ID</span><div class="big" style="font-size:22px">Show who's behind this wallet</div>
+        <p class="note" style="margin:0">Prove with your Concordium wallet that a real person, checked by an identity provider, stands behind this account. You share your first name (we greet you with it) and that you're 18 or older, nothing else. It's what lets you link your agents' Concordium badges.</p>
+        <div class="btns"><a class="button small" href="/concordium-id">Link my Concordium ID</a></div>`;
+  }
+  $("#ccdIdCard").addEventListener("click", async (e) => {
+    const b = e.target.closest("#ccdIdRemove"); if (!b) return;
+    if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "sure? your agents' Concordium badges go too"; return; }
+    try { await api("DELETE", "/api/concordium-id"); me = await api("GET", "/api/me"); renderCcdId(); refresh(); } catch (err) { if (err.message !== "login") $("#ccdIdMsg").textContent = err.message; }
+  });
+
   function renderAccount() {
     if (!me) return;
     const short = me.signedInWith === "email" ? me.email ?? "e-mail" : me.address ? `${me.address.slice(0, 6)}…${me.address.slice(-4)}` : "server owner";
@@ -1710,6 +1742,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       : `<a href="#accountSec" class="plan-badge ${me.plan === "free" ? "free" : ""}" style="text-decoration:none">${esc(me.plan)}</a>`}`;
     $("#accountSec").hidden = false;
     $("#footAccount").hidden = false;
+    renderCcdId();
     $("#statsTab").hidden = !me.admin;
     if (!me.admin && $("#app").dataset.tab === "stats") showTab("overview");
     if (me.admin && $("#app").dataset.tab === "stats") loadStats();
@@ -2315,7 +2348,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   let fundTo = null; // the tested agent's wallet address
   // Buy USDC with a card (Coinbase Onramp) when this server has it (ONRAMP_KEY): /api/config says so.
   if (DEMO) CARD_BUY = true;
-  else fetch("/api/config").then((r) => r.json()).then((c) => { CARD_BUY = !!c.onramp; document.querySelectorAll("[data-cardbuy-own]").forEach((b) => { b.hidden = !CARD_BUY; }); }).catch(() => {});
+  else fetch("/api/config").then((r) => r.json()).then((c) => { CARD_BUY = !!c.onramp; CCD_ID = !!c.concordiumId; document.querySelectorAll("[data-cardbuy-own]").forEach((b) => { b.hidden = !CARD_BUY; }); if (me) renderCcdId(); if (state) render(); }).catch(() => {});
   const USDC_HOWTO = `<details class="note"><summary>No USDC on Base yet?</summary><ol class="setup-steps" style="margin:6px 0 0">
     <li><b>From an exchange.</b> Buy USDC on Coinbase, Kraken, Binance or OKX, then withdraw (send) it to the agent's address and pick <b>Base</b> as the network. On Coinbase: Send → USDC → paste the address → network Base.</li>
     <li><b>From your own wallet.</b> Have USDC on Ethereum or another network? Coinbase Wallet and MetaMask can swap or bridge it to Base in the app. Then use the buttons above.</li>
@@ -2757,6 +2790,17 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       try { await api("PUT", `/api/agents/${encodeURIComponent(id)}/site`, { site: v.trim() === "https://" ? "" : v.trim() }); } catch (err) { alert(err.message); }
       return refresh();
     }
+    if (b.dataset.act === "badge") {
+      const v = prompt("This agent's Concordium badge or Agent ID (as Concordium's registry shows it). It's linked only when the agent is owned by the account you proved your identity with.", "");
+      if (v === null || !v.trim()) return;
+      try { await api("PUT", `/api/agents/${encodeURIComponent(id)}/concordium`, { badge: v.trim() }); } catch (err) { if (err.message !== "login") alert(err.message); }
+      return refresh();
+    }
+    if (b.dataset.act === "badge-remove") {
+      if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "sure?"; return; }
+      try { await api("DELETE", `/api/agents/${encodeURIComponent(id)}/concordium`); } catch (err) { if (err.message !== "login") alert(err.message); }
+      return refresh();
+    }
     if (b.dataset.act === "mandate") {
       const cap = prompt("Mandate: the total budget for this agent, in USDC on Base (e.g. 5)", "5"); if (cap === null) return;
       const per = prompt("Most it may pay at once, in USDC (empty = no extra limit)", ""); if (per === null) return;
@@ -3167,7 +3211,13 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       const onchainLine = !s.onchain ? "" : `<div class="note agentonchain" id="oc-${esc(a.id)}">${a.allowanceOwner
         ? `On-chain limit: <b style="color:var(--mint)">on</b>, from your wallet ${esc(a.allowanceOwner.slice(0, 6))}…${esc(a.allowanceOwner.slice(-4))} · <button class="link" type="button" data-act="onchain-check" data-id="${esc(a.id)}">check</button> · <button class="link" type="button" data-act="onchain-topup" data-id="${esc(a.id)}">top up now</button> · <button class="link" type="button" data-act="onchain-stop" data-id="${esc(a.id)}">stop</button>`
         : `<button class="link" type="button" data-act="onchain-on" data-id="${esc(a.id)}">+ Put this agent's limit on the chain: your USDC stays in your wallet, and a leaked key can take at most the limit (optional)</button>`}${om ? `<div class="msg ${esc(om.cls)}" role="status">${esc(om.text)}</div>` : ""}</div>`;
-      const buttons = `${siteLine}${mandateLine}${onchainLine}<div class="btns"><button class="button ${a.paused ? "primary" : "ghost"} small" data-act="pause" data-id="${esc(a.id)}" data-paused="${a.paused}">${a.paused ? "Resume" : "Pause"}</button><button class="button ghost small" data-act="remove" data-id="${esc(a.id)}">Remove</button></div>`;
+      // The agent's Concordium badge: linked only when its registry owner is the owner's proven Concordium ID.
+      const cb = a.concordium;
+      const badgeLine = !(CCD_ID || cb) ? "" : `<div class="note agentccd">${cb
+        ? `<span class="ccdtag ok" title="Agent #${esc(cb.tokenId ?? "?")} in Concordium's Agent Registry (${esc(cb.network)}), owned by the account you proved your identity with">✓ Concordium #${esc(cb.tokenId ?? "?")}</span>owned by ${me?.concordiumId ? `you (${esc(me.concordiumId.firstName)})` : "your Concordium ID"}${cb.walletBound ? " · this agent's wallet is bound to the badge" : ""} · <button class="link" type="button" data-act="badge-remove" data-id="${esc(a.id)}">remove</button>`
+        : me?.concordiumId ? `<button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">+ Link this agent's Concordium badge (optional)</button>`
+        : `<a href="#ccdIdCard" style="text-decoration:underline">Link your Concordium ID</a> to add this agent's Concordium badge (optional)`}</div>`;
+      const buttons = `${siteLine}${badgeLine}${mandateLine}${onchainLine}<div class="btns"><button class="button ${a.paused ? "primary" : "ghost"} small" data-act="pause" data-id="${esc(a.id)}" data-paused="${a.paused}">${a.paused ? "Resume" : "Pause"}</button><button class="button ghost small" data-act="remove" data-id="${esc(a.id)}">Remove</button></div>`;
       if (compact) return `<details class="card agentrow" data-agent="${esc(a.id)}"${openAgents.has(a.id) ? " open" : ""}><summary><span class="rowdot" style="color:${st[1]}" aria-hidden="true"></span><span class="name">${esc(a.name)}</span><span class="state" style="color:${st[1]}">${st[0]}</span><span class="meta">spent ${esc(spent)} · seen ${a.lastSeen ? time(a.lastSeen) : "never"}</span></summary>${buttons}</details>`;
       return `<article class="card agent"><header><span class="tag">${esc(a.name)}</span><span class="state" style="color:${st[1]}"><span class="dot"></span>${st[0]}</span></header><div class="note">spent this window: <b style="color:#fff">${esc(spent)}</b></div><div class="note">last seen: ${a.lastSeen ? time(a.lastSeen) : "never"}</div>${buttons}</article>`;
     }).join("") : `<div class="card empty">No agent called “${esc(q)}”.</div>`) : `<div class="card empty">No agents yet. Connect your AI assistant below: the easiest way is a code from your agent, no keys to copy.</div>`;
@@ -3191,6 +3241,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       split: [`✂️ Split purchase? ${e.agent} · ${e.host ?? ""}`, `${e.payments} payments in 10 minutes, $${e.total} in all, over the $${e.perTx} per-call limit; within your rules, so it went through`],
       expired: ["No answer in time", `${e.agent}: ${e.summary}`], blocked: [`${e.agent} blocked`, e.summary], released: [`${e.agent}: signing failed, spending given back`, ""],
       policy: ["Rules changed", e.by], plan: ["Plan", e.summary], paused: ["All agents paused", e.by], resumed: ["All agents resumed", e.by],
+      agent_badge_linked: [`✓ Concordium badge linked: ${e.agent}`, `agent #${e.tokenId ?? "?"} (${e.network ?? ""}), owned by your Concordium ID`], agent_badge_removed: [`Concordium badge removed: ${e.agent}`, e.why ?? ""],
       agent_added: [`Agent added: ${e.agent}`, ""], agent_removed: [`Agent removed: ${e.agent}`, ""], agent_paused: [`${e.agent} paused`, ""], agent_resumed: [`${e.agent} resumed`, ""],
     }[e.type] ?? [e.type, ""]);
     $("#events").innerHTML = s.events.length ? s.events.map((e) => {

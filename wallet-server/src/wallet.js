@@ -701,6 +701,30 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       if (a.address && a.address.toLowerCase() !== subject.toLowerCase()) throw Object.assign(new Error("that is not this agent's wallet"), { status: 403 });
       return { ...signedMandate(a.mandate, mandateIssuer, subject), terms: publicTerms(a.mandate) };
     },
+    // The agent's Concordium badge (src/app.js checks it belongs to the owner's proven Concordium ID first), or null.
+    async setAgentBadge(agentId, link) {
+      return locked(async () => {
+        const a = await store.getAgent(agentId);
+        if (!a) throw Object.assign(new Error("no such agent"), { status: 404 });
+        if (link) a.concordium = link; else delete a.concordium;
+        await store.putAgent(a);
+        await log(link ? "agent_badge_linked" : "agent_badge_removed", { agent: a.name, ...(link ? { badge: link.badge, tokenId: link.tokenId, network: link.network } : {}) });
+        return publicAgent(a);
+      });
+    },
+    // When the owner's Concordium ID is removed or proven again from another account: the badges that no longer belong
+    // to it go (account null: all of them).
+    async dropAgentBadges(account = null, network = null) {
+      return locked(async () => {
+        let n = 0;
+        for (const a of await store.listAgents()) {
+          if (!a.concordium || (account && a.concordium.owner === account && a.concordium.network === network)) continue;
+          delete a.concordium; await store.putAgent(a); n++;
+          await log("agent_badge_removed", { agent: a.name, why: "the Concordium ID it belonged to changed" });
+        }
+        return n;
+      });
+    },
     // Where the agent lives (its site or app page), shown as a link on its card. Null clears it.
     async setAgentSite(agentId, site) {
       const clean = cleanSite(site);
