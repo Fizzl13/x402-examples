@@ -337,6 +337,30 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       },
     };
   }
+  // While the wallet is asked: does the server see the payment on chain (POST …/concordium/find)? Every 4 seconds, and
+  // at once when the page is shown again. found resolves with { answer } once the server found and paid it, or once the
+  // request is past signing (its view); never otherwise.
+  function findOnChain() {
+    let stopped = false, timer = null;
+    let onShow = () => {};
+    const found = new Promise((resolve) => {
+      const look = async () => {
+        if (stopped) return;
+        clearTimeout(timer);
+        try {
+          const j = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/find`);
+          if (stopped) return;
+          if (j.found && j.agent) { stopped = true; msg("Your wallet's answer didn't come back; found your payment on chain by its memo. Getting your answer from the API…"); return resolve({ answer: j }); }
+          if (j.status && !["signing", "paying"].includes(j.status) && j.view) { stopped = true; return resolve({ answer: { view: j.view, message: "This payment is already handled." } }); }
+        } catch { /* ask again */ }
+        if (!stopped) timer = setTimeout(look, 4000);
+      };
+      onShow = () => { if (document.visibilityState === "visible") look(); };
+      document.addEventListener("visibilitychange", onShow);
+      timer = setTimeout(look, 4000);
+    });
+    return { found, stop() { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", onShow); } };
+  }
   async function payConcordium(phone) {
     const c = view.options.concordium;
     const net = c.testnet ? "testnet" : "mainnet";
@@ -367,9 +391,17 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       const bad = transferProblem(sdk, tx, t.expect, account);
       if (bad) { msg(`The prepared payment doesn't match this page (${bad}). Nothing was sent.`, "bad"); return; }
       msg(`Approve the payment in ${where}…`);
-      const hash = await wallet.send(account, tx);
-      msg("Sent. Getting your answer from the API…");
-      const r = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/sent`, { hash });
+      // Whichever comes first: the wallet's answer, or this server finding the payment on chain by its memo. With the
+      // Concordium app on the same iPhone, Safari is paused while the app is in front and the reply can get lost.
+      const finder = findOnChain();
+      let r;
+      try {
+        const first = await Promise.race([wallet.send(account, tx).then((hash) => ({ hash })), finder.found]);
+        if (first.hash) {
+          msg("Sent. Getting your answer from the API…");
+          r = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/sent`, { hash: first.hash });
+        } else r = first.answer;
+      } finally { finder.stop(); }
       msg("");
       if (r.agent) render(r); else { if (r.view) render(r.view); msg(r.message || "That didn't work. Try again.", "bad"); }
     } catch (e) {

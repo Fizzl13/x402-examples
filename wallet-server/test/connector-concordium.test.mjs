@@ -29,12 +29,17 @@ function facilitator({ change = null, receipts = false } = {}) {
   const asked = [];
   const made = [];
   const tickets = new Set();
+  const landed = new Map(); // tx hash -> the ticket of the payment it carries (for POST /receipt)
   const server = http.createServer(async (req, res) => {
     let raw = "";
     for await (const c of req) raw += c;
     const body = JSON.parse(raw || "{}");
-    asked.push(body);
     res.setHeader("content-type", "application/json");
+    if (req.url === "/receipt") {
+      const ok = landed.get(body.tx) === body.receipt?.ticket && made.some((m) => JSON.stringify(m) === JSON.stringify(body.receipt));
+      return res.end(JSON.stringify(ok ? { valid: true, payer: OWNER } : { valid: false, reason: "the transaction's memo is not this receipt's" }));
+    }
+    asked.push(body);
     if (body.paymentRequirements?.extra?.buyerProof && !body.extensions?.["concordium-buyer-proof"]) { res.statusCode = 403; return res.end(JSON.stringify({ error: "buyer_proof_required", message: "prove adult" })); }
     const ticket = randomBytes(24).toString("base64url");
     tickets.add(ticket);
@@ -45,7 +50,7 @@ function facilitator({ change = null, receipts = false } = {}) {
     if (receipt) made.push(receipt);
     res.end(JSON.stringify({ transaction: tx, ticket, expiry: tx.header.expiry, memo: receipt ? receiptMemo(receipt) : "x402:…", ...(receipt ? { receipt } : {}) }));
   });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}`, asked, tickets, made })));
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}`, asked, tickets, made, landed })));
 }
 // A seller asking USDR on Concordium, paid sponsor-first; `refuse` makes it refuse a payment that was sent.
 function seller(fac, { facts = null, refuse = false } = {}) {
@@ -78,13 +83,15 @@ async function boot(extra = {}) {
     const u = String(url);
     if (u === "https://presign.test/v1/sanctions") return Response.json({ addresses: [] });
     if (u.startsWith("https://doctor.test/api/trust")) return Response.json({ days_checked: 30, days_payable: 30, last_scan: { verdict: u.includes("nogo") ? "no_go" : "go" } });
+    // Concordium's wallet proxy: the paying account's recent transactions (extra.chain, newest first).
+    if (u.startsWith("https://wp.test/v3/accTransactions/")) return Response.json({ transactions: extra.chain?.() ?? [] });
     throw new Error(`unexpected ${u}`);
   };
   const store = memoryStore();
   const accounts = createAccounts({ store, publicUrl: "https://wallet.test", billing: { payTo: "0x1111111111111111111111111111111111111111", priceUsdc: 5, rpcUrl: "https://rpc.test", fetch: async () => Response.json({ result: null }) }, walletOptions: { authority: null } });
   accounts.tellOwner = async () => {};
   const app = createApp({ accounts, auth: createAuth({ password: PASSWORD, secure: false }), usage: { record: () => {} }, oauthStore: store.global,
-    connector: { fetch: services, presignUrl: "https://presign.test", doctorUrl: "https://doctor.test", baseRpc: "https://base.test", allowPrivate: true, statusWaitMs: 300, retryPauseMs: 10, ...extra } });
+    connector: { fetch: services, presignUrl: "https://presign.test", doctorUrl: "https://doctor.test", baseRpc: "https://base.test", walletProxy: { mainnet: "https://wp.test", testnet: "https://wp.test" }, allowPrivate: true, statusWaitMs: 300, retryPauseMs: 10, ...extra } });
   const server = app.listen(0);
   return { base: `http://127.0.0.1:${server.address().port}`, server, accounts };
 }
@@ -310,6 +317,61 @@ test("concordium: a provable receipt: the page checks the memo is its fingerprin
     assert.match((await r.json()).message, /receipt that isn't this payment's/);
     await client.close();
   } finally { s2.server.close(); bad.server.close(); shop2.server.close(); }
+});
+
+test("concordium: the wallet's answer is lost (same-phone app); the payment is found on chain by its memo and the seller paid once", async () => {
+  let chain = [];
+  const s = await boot({ chain: () => chain });
+  const fac = await facilitator({ receipts: true });
+  const shop = await seller(fac);
+  try {
+    const client = await connect(s.base);
+    const id = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } })).structuredContent.payment_id;
+    await (await fetch(`${s.base}/connector/payments/${id}/concordium`, json({ from: OWNER }))).json();
+    const receipt = fac.made.at(-1);
+    const find = async () => (await fetch(`${s.base}/connector/payments/${id}/concordium/find`, json({}))).json();
+    assert.deepEqual(await find(), { found: false, status: "signing" }, "nothing on chain yet");
+    // On chain: another USDR payment to the same seller (not this one), then this one.
+    const now = Date.now() / 1000;
+    const other = randomBytes(32).toString("hex"), hash = randomBytes(32).toString("hex");
+    const tokenTx = (h, t) => ({ transactionHash: h, blockTime: t, details: { type: "tokenUpdate", outcome: "success", tokenId: "USDR", transferSource: OWNER, transferDestination: PAY_TO, tokenTransferAmount: "0.050000" } });
+    fac.landed.set(hash, receipt.ticket);
+    fac.landed.set(other, "someone-elses-ticket");
+    chain = [tokenTx(other, now - 5)];
+    assert.equal((await find()).found, false, "the facilitator says another payment's transaction isn't this receipt's");
+    chain = [tokenTx(hash, now), tokenTx(other, now - 5)];
+    const f = await find();
+    assert.equal(f.found, true);
+    assert.ok(f.agent, "the page gets the same view as after /sent");
+    assert.equal(shop.seen.at(-1).payload.submittedTransaction.hash, hash, "the seller is paid with the transaction found");
+    const w = s.accounts.walletFor("admin");
+    const [row] = await w.purchases();
+    assert.deepEqual((await w.purchase(row.id)).proof, { kind: "concordium-receipt", receipt, tx: hash });
+    const again = await find();
+    assert.equal(again.found, false);
+    assert.notEqual(again.status, "signing", "past signing: the page shows the view");
+    assert.equal((await fetch(`${s.base}/connector/payments/${id}/concordium/sent`, json({ hash }))).status, 409, "the wallet's late answer pays nothing twice");
+    assert.equal(shop.seen.filter((p) => p.payload?.submittedTransaction?.hash === hash).length, 1);
+    await client.close();
+  } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+});
+
+test("findSent: a CCD payment by its memo on the wallet proxy; older transactions are not read", async () => {
+  const { findSent, memoText } = await import("../src/concordium-find.js");
+  const memo = `x402r:${"ab".repeat(32)}`;
+  const cbor = (text) => { const t = Buffer.from(text); const inner = Buffer.concat([Buffer.from([0x78, t.length]), t]); return Buffer.concat([Buffer.from([0xd8, 0x18, 0x58, inner.length]), inner]).toString("hex"); };
+  assert.equal(memoText(cbor(memo)), memo);
+  const since = Date.now();
+  const hash = "cd".repeat(32);
+  const asked = [];
+  const proxy = (transactions) => async (url) => { asked.push(String(url)); return Response.json({ transactions }); };
+  const ccd = (h, memoText_, t = since / 1000, to = PAY_TO) => ({ transactionHash: h, blockTime: t, details: { type: "transferWithMemo", outcome: "success", memo: cbor(memoText_), transferDestination: to, transferAmount: "1000" } });
+  const args = { walletProxy: "https://wp.test/", from: OWNER, memo, asset: "CCD", payTo: PAY_TO, since };
+  assert.equal(await findSent({ ...args, fetch: proxy([ccd("ef".repeat(32), `x402r:${"00".repeat(32)}`), ccd(hash, memo)]) }), hash);
+  assert.equal(asked[0], `https://wp.test/v3/accTransactions/${OWNER}?limit=20&order=descending`);
+  assert.equal(await findSent({ ...args, fetch: proxy([ccd(hash, memo, since / 1000, account())]) }), null, "to another account");
+  assert.equal(await findSent({ ...args, fetch: proxy([ccd(hash, memo, since / 1000 - 3600)]) }), null, "older than the prepare call");
+  assert.equal(await findSent({ ...args, memo: null, fetch: proxy([ccd(hash, memo)]) }), null, "no memo to look for");
 });
 
 test("the wallet's receipt module is the facilitator's (one definition of a receipt)", () => {
