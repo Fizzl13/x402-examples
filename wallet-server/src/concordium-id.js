@@ -44,6 +44,17 @@ export function cleanName(value) {
   return s ? s.slice(0, 40) : null;
 }
 
+// How the wallet greets the owner: the first of the given names on their identity, written as people write it.
+// Identity providers keep the name as on the document, often in capitals and with every given name ("FRITS HERMAN",
+// seen on mainnet 11 Nov 2026) → "Frits". A name already in mixed case is left as it is ("McKenzie", "Jean-Pierre").
+export function friendlyName(firstName) {
+  const first = String(firstName ?? "").trim().split(" ")[0];
+  if (!first) return null;
+  const upper = first.toUpperCase(), lower = first.toLowerCase();
+  if (upper === lower || (first !== upper && first !== lower)) return first;
+  return lower.replace(/(^|[-'\u2019])(\p{L})/gu, (_, sep, ch) => sep + ch.toUpperCase());
+}
+
 // The facts verified account statements establish, as of `now` (the same rules as x402 Doctor's lib/concordium-proof.js).
 export function factsOf(statements, now = Date.now()) {
   const facts = new Set();
@@ -132,7 +143,7 @@ export function createConcordiumId({ once, fetch: fetchImpl = globalThis.fetch, 
       const firstName = at >= 0 && proofs[at]?.type === "RevealAttribute" ? cleanName(proofs[at].attribute) : null;
       if (!firstName) throw fail("Share your first name in your wallet: that is how we greet you.");
       const issuer = Number(String(creds[0].issuer ?? "").split(":idp:")[1]);
-      return { network: net, account, credential, issuer: Number.isInteger(issuer) ? issuer : null, firstName, facts: factsOf(statements, now()), provedAt: now(), block: typeof verified.block === "string" ? verified.block : null };
+      return { network: net, account, credential, issuer: Number.isInteger(issuer) ? issuer : null, firstName, name: friendlyName(firstName), facts: factsOf(statements, now()), provedAt: now(), block: typeof verified.block === "string" ? verified.block : null };
     },
 
     // An agent's badge, from x402 Doctor: { badge, valid, issues, network, tokenId, owner, agentWallet, status, externalKey }.

@@ -1711,12 +1711,12 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   function renderCcdId() {
     const id = me?.concordiumId ?? null;
     $("#hello").hidden = !id;
-    if (id) $("#hello").innerHTML = `<span>Hello, ${esc(id.firstName)}</span><span class="ccdtag ok" title="Proven with your Concordium wallet: an identity provider checked who you are">✓ Concordium ID</span>`;
+    if (id) $("#hello").innerHTML = `<span>Hello, ${esc(id.name ?? id.firstName)}</span><span class="ccdtag ok" title="Proven with your Concordium wallet: an identity provider checked who you are">✓ Concordium ID</span>`;
     const card = $("#ccdIdCard");
     card.hidden = DEMO || (!CCD_ID && !id);
     if (card.hidden) return;
     card.innerHTML = id
-      ? `<span class="tag">CONCORDIUM ID · LINKED</span><div class="big" style="font-size:22px">${esc(id.firstName)}</div>
+      ? `<span class="tag">CONCORDIUM ID · LINKED</span><div class="big" style="font-size:22px" title="First name on your identity: ${esc(id.firstName)}">${esc(id.name ?? id.firstName)}</div>
         <p class="note" style="margin:0">Proven with your Concordium wallet on ${esc(day(id.provedAt))}, from account <code>${esc(id.account.slice(0, 6))}…${esc(id.account.slice(-4))}</code> (${esc(id.network)}). Checked by Concordium's verifier: first name${(id.facts ?? []).map((f) => `, ${esc(CCD_ID_FACT[f] ?? f)}`).join("")}.</p>
         <p class="note" style="margin:0">Your agents' Concordium badges can be linked on the Agents tab, when the agent is owned by this same account.</p>
         <div class="btns"><a class="button ghost small" href="/concordium-id">Prove again</a><button class="link" type="button" id="ccdIdRemove">Remove</button></div><div class="msg" id="ccdIdMsg" role="status"></div>`
@@ -3215,7 +3215,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       // The agent's Concordium badge: linked only when its registry owner is the owner's proven Concordium ID.
       const cb = a.concordium;
       const badgeLine = !(CCD_ID || cb) ? "" : `<div class="note agentccd">${cb
-        ? `<span class="ccdtag ok" title="Agent #${esc(cb.tokenId ?? "?")} in Concordium's Agent Registry (${esc(cb.network)}), owned by the account you proved your identity with">✓ Concordium #${esc(cb.tokenId ?? "?")}</span>owned by ${me?.concordiumId ? `you (${esc(me.concordiumId.firstName)})` : "your Concordium ID"}${cb.walletBound ? " · this agent's wallet is bound to the badge" : ""} · <button class="link" type="button" data-act="badge-remove" data-id="${esc(a.id)}">remove</button>`
+        ? `<span class="ccdtag ok" title="Agent #${esc(cb.tokenId ?? "?")} in Concordium's Agent Registry (${esc(cb.network)}), owned by the account you proved your identity with">✓ Concordium #${esc(cb.tokenId ?? "?")}</span>owned by ${me?.concordiumId ? `you (${esc(me.concordiumId.name ?? me.concordiumId.firstName)})` : "your Concordium ID"}${cb.walletBound ? " · this agent's wallet is bound to the badge" : ""} · <button class="link" type="button" data-act="badge-remove" data-id="${esc(a.id)}">remove</button>`
         : me?.concordiumId && CCD_BADGES && ["register", "pin"].includes(a.concordiumCard?.stage) ? `Making its own Concordium badge · <a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">continue</a>`
         : me?.concordiumId && CCD_BADGES ? `<a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">+ Give this agent its own Concordium badge</a> · <button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">or link one it has</button>`
         : me?.concordiumId ? `<button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">+ Link this agent's Concordium badge (optional)</button>`

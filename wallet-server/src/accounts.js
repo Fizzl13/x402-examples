@@ -562,7 +562,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
         swaps: cleanSwapSettings(a.swaps ?? {}),
         // The person behind the account, proven with their Concordium wallet (src/concordium-id.js): the first name
         // the dashboard greets them with, what was proven, and from which Concordium account.
-        concordiumId: a.concordiumId ? { firstName: a.concordiumId.firstName, facts: a.concordiumId.facts ?? [], network: a.concordiumId.network, account: a.concordiumId.account, provedAt: a.concordiumId.provedAt } : null,
+        concordiumId: a.concordiumId ? { firstName: a.concordiumId.firstName, name: a.concordiumId.name ?? a.concordiumId.firstName, facts: a.concordiumId.facts ?? [], network: a.concordiumId.network, account: a.concordiumId.account, provedAt: a.concordiumId.provedAt } : null,
         // RLUSD on the XRP Ledger: any account can pay (no XRPL wallet to connect), with its own destination tag.
         xrplPay: a.admin || !xrplPayTo ? null : { payTo: xrplPayTo, destinationTag: destinationTag(a.id), token: "RLUSD", issuer: RLUSD_ISSUER, ...prices(), periodDays: PERIOD_MS / DAY },
         // USDC on Algorand: for accounts that signed in with Pera (the payment must come from that address).

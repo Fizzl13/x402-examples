@@ -3,7 +3,7 @@
 // registry names that same account as the agent's owner.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createConcordiumId, idChallenge, factsOf, cleanName } from "../src/concordium-id.js";
+import { createConcordiumId, idChallenge, factsOf, cleanName, friendlyName } from "../src/concordium-id.js";
 import { memoryStore } from "../src/store.js";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
@@ -162,4 +162,13 @@ test("the dashboard: Hello, Joe; an agent's badge only when the registry names t
     assert.equal((await call("GET", "/api/me")).body.concordiumId, null);
     assert.equal((await call("GET", "/api/state")).body.agents[0].concordium, undefined);
   } finally { server.close(); }
+});
+
+test("the greeting: the first given name, as people write it (identity providers keep names as on the document)", () => {
+  assert.equal(friendlyName("FRITS HERMAN"), "Frits", "as revealed on mainnet, 11 Nov 2026");
+  assert.equal(friendlyName("JEAN-PIERRE"), "Jean-Pierre");
+  assert.equal(friendlyName("ÉLODIE"), "Élodie");
+  assert.equal(friendlyName("McKenzie"), "McKenzie", "mixed case is left as it is");
+  assert.equal(friendlyName("Joe"), "Joe");
+  assert.equal(friendlyName("  "), null);
 });

@@ -165,13 +165,13 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
   }
 
   function showDone(id) {
-    $("title").textContent = `Hello, ${id.firstName}`;
+    $("title").textContent = `Hello, ${id.name ?? id.firstName}`;
     $("box").hidden = true;
     $("intro").hidden = true;
     $("done").hidden = false;
     const facts = (id.facts ?? []).map((f) => `<span>✓ ${esc(FACT[f] ?? f)}</span>`).join("");
     $("done").innerHTML = `<div class="big">✓ Concordium ID linked</div>
-      <p style="margin:6px 0 0">Your wallet now greets you as <b style="color:var(--text)">${esc(id.firstName)}</b>. Proven from Concordium account <code>${esc(id.account.slice(0, 6))}…${esc(id.account.slice(-4))}</code> (${esc(id.network)}), checked by Concordium's verifier.</p>
+      <p style="margin:6px 0 0">Your wallet now greets you as <b style="color:var(--text)">${esc(id.name ?? id.firstName)}</b>${id.name && id.name !== id.firstName ? ` (first names on your identity: ${esc(id.firstName)})` : ""}. Proven from Concordium account <code>${esc(id.account.slice(0, 6))}…${esc(id.account.slice(-4))}</code> (${esc(id.network)}), checked by Concordium's verifier.</p>
       <div class="facts"><span>✓ first name</span>${facts}</div>
       <p class="note" style="margin:12px 0 0">Your agents' Concordium badges can now be linked on the Agents tab: only badges whose agent is owned by this same account.</p>
       <div class="row"><a class="btn pri" href="/#/overview">To your wallet</a><a class="btn" href="/#/agents">Link an agent's badge</a></div>`;
