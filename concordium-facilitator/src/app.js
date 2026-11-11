@@ -7,6 +7,7 @@ import { NETWORKS, checkRequirements, paymentKey, settlePayment, verifyPayment }
 import { page } from './page.js';
 import { BUYER_PROOF_EXTENSION, PROOF_PATH, requiredBuyerFacts } from './proof.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
+import { checkReceipt, receiptProblem } from './receipt.js';
 
 const MAX_BODY = 64 * 1024;
 // The concordium-identity extension's JSON Schema, served at GET /schema/concordium-identity.json.
@@ -121,7 +122,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // The sponsor-first payload: the buyer's wallet already sent the transaction /prepare signed. Nothing is submitted
   // here; the transaction is checked on chain and used for at most one request.
   async function settleSubmitted(requirements, payload, resourceUrl, buyerFile) {
-    const v = await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore: startedAt });
+    const v = await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore: startedAt, resource: resourceUrl });
     if (!v.isValid) return { success: false, errorReason: v.invalidReason, ...(v.detail ? { errorMessage: v.detail } : {}), network, transaction: '' };
     const id = await sellerIdentity(requirements, resourceUrl);
     const buyer = await buyerCheck(requirements, v.payer, buyerFile);
@@ -164,11 +165,27 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (!asked && settled >= dailyLimit) return no(429, 'facilitator_daily_limit');
     if (!asked && buyerFull(sender)) return no(429, 'buyer_daily_limit', `this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day`);
     let p;
-    try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, now: now() }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
+    const resource = typeof body?.resource === 'string' ? body.resource : null;
+    try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, now: now(), resource }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
     if (!asked) { settled += 1; perBuyer.set(sender, (perBuyer.get(sender) ?? 0) + 1); } // once the wallet sends it, it costs the sponsor a fee
     prepares.set(key, asked + 1);
     log.info?.(`[prepare] ${sender} nonce=${nonce} to=${requirements.payTo} ${requirements.amount} ${requirements.asset}`);
-    return { status: 200, body: withBuyer(withIdentity({ transaction: p.transaction, ticket: p.ticket, expiry: p.expiry, memo: p.memo, payload: { submittedTransaction: { hash: '<the hash your wallet returns>', ticket: p.ticket } } }, id), buyer) };
+    return { status: 200, body: withBuyer(withIdentity({ transaction: p.transaction, ticket: p.ticket, expiry: p.expiry, memo: p.memo, receipt: p.receipt, payload: { submittedTransaction: { hash: '<the hash your wallet returns>', ticket: p.ticket, ...(p.receipt.resource ? { resource: p.receipt.resource } : {}) } } }, id), buyer) };
+  }
+
+  // A receipt against the chain (src/receipt.js): did this transaction pay exactly what the receipt says? Free,
+  // read-only; anyone holding a receipt and its transaction can ask (or check the same against any node).
+  async function receiptCheck(body) {
+    const receipt = body?.receipt;
+    const tx = String(body?.tx ?? body?.transaction ?? '').toLowerCase();
+    const problem = receiptProblem(receipt);
+    if (problem) return { status: 400, body: { valid: false, reason: problem } };
+    if (!/^[0-9a-f]{64}$/.test(tx)) return { status: 400, body: { valid: false, reason: 'give tx: the transaction hash' } };
+    if (receipt.network !== network) return { status: 400, body: { valid: false, reason: `this facilitator reads ${network}, the receipt is for ${receipt.network}` } };
+    let o;
+    try { o = await node.outcome(tx); } catch (err) { return { status: 503, body: { valid: false, reason: `the chain could not be read (${err?.message || err})` } }; }
+    const r = checkReceipt(receipt, o);
+    return { status: 200, body: { ...r, tx, network, ...(r.valid ? { time: r.time ? new Date(r.time).toISOString() : null, payTo: receipt.payTo, asset: receipt.asset, amount: receipt.amount, resource: receipt.resource } : {}) } };
   }
 
   return http.createServer(async (req, res) => {
@@ -217,6 +234,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const extra = { feePayer: sponsor, ...(sponsorFirst && base ? { prepare: `${base}/prepare` } : {}) };
         return json(res, 200, { kinds: [{ x402Version: 2, scheme: 'exact', network, extra }], extensions, signers: { [network]: [sponsor] } }, OPEN);
       }
+      if (req.method === 'POST' && path === '/receipt') {
+        const out = await receiptCheck(await readBody(req));
+        return json(res, out.status, out.body, OPEN);
+      }
       if (sponsorFirst && req.method === 'POST' && path === '/prepare') {
         const out = await prepare(await readBody(req));
         return json(res, out.status, out.body);
@@ -227,7 +248,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         if (path === '/verify') {
           if (refused) return json(res, 200, { isValid: false, invalidReason: refused });
           const v = sponsorFirst && submittedOf(payload)
-            ? await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore: startedAt })
+            ? await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore: startedAt, resource: resourceUrl })
             : await verifyPayment({ requirements, payload, sponsor, node, now: now() });
           if (!v.isValid) return json(res, 200, { isValid: false, invalidReason: v.invalidReason, ...(v.detail ? { invalidMessage: v.detail } : {}) });
           const id = await sellerIdentity(requirements, resourceUrl);

@@ -119,6 +119,7 @@ ${statement ? `<h2>What did my agent pay?</h2>
   <tr><td><code>POST /settle</code></td><td>same body → <code>{ success, transaction, network, payer }</code> once final on chain</td></tr>
   <tr><td><code>GET /identity</code></td><td><code>?url=&amp;payTo=</code>: what Concordium says about a seller (credential, registered agent, zero-knowledge proof)</td></tr>
   <tr><td><code>GET /payments</code></td><td>the sponsored payments, read from the chain</td></tr>
+  <tr><td><code>POST /receipt</code></td><td><code>{ receipt, tx }</code>: did this transaction pay exactly what the receipt says (seller, amount, the resource bought)? The receipt is what <code>/prepare</code> gave; the chain shows only its hash in the memo</td></tr>
 ${statement ? '  <tr><td><code>GET /statement</code></td><td><code>?account=</code>: what one agent paid through this facilitator, to whom, and who those payees are</td></tr>\n' : ''}
   <tr><td><code>GET /health</code></td><td>live state as JSON</td></tr>
 </table>

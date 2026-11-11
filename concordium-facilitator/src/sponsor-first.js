@@ -5,8 +5,10 @@
 //
 // 1. POST /prepare { paymentRequirements, sender, extensions? }: the facilitator checks the seller and the buyer as it
 //    would on /settle, builds the transfer the requirements ask for from `sender` (its next nonce, a short expiry, a
-//    memo), signs it as sponsor and returns it with a random `ticket`. The memo is "x402:" + sha256(ticket): the
-//    chain shows the memo, never the ticket.
+//    memo), signs it as sponsor and returns it with a random `ticket` and a `receipt`. The memo is "x402r:" + the
+//    SHA-256 of the receipt (src/receipt.js: network, asset, amount, payTo, the paid resource and the ticket): the chain
+//    shows the memo, never the ticket or what was bought; whoever holds the receipt can later prove the payment.
+//    (Transactions prepared before receipts carried "x402:" + sha256(ticket); both are accepted.)
 // 2. The buyer's wallet signs and sends it. The buyer then pays the seller with the payload
 //    { submittedTransaction: { hash, ticket } }.
 // 3. /verify and /settle read that transaction from the chain: finalized and successful, sponsored by this
@@ -23,6 +25,7 @@ import {
 } from '@concordium/web-sdk';
 import { CborAccountAddress, CborMemo, TokenAmount, TokenId, createTokenUpdatePayload } from '@concordium/web-sdk/plt';
 import { checkRequirements, feePayerOf } from './scheme.js';
+import { receiptOf, receiptMemo } from './receipt.js';
 
 export const SUBMITTED = 'submittedTransaction';
 const MEMO_PREFIX = 'x402:';
@@ -48,15 +51,16 @@ const bad = (invalidReason, detail) => ({ isValid: false, invalidReason, ...(det
 
 // Build the transfer the requirements ask for, from `sender`, sponsored and signed by this facilitator. `token` (a
 // PLT) is { decimals, paused } from the chain. Returns { transaction (Transaction.toJSON, bigints as numbers), ticket,
-// expiry (epoch seconds) }.
-export async function preparePayment({ requirements: req, sender, sponsor, sponsorSigner, nonce, token = null, now = Date.now(), ticket = randomBytes(24).toString('base64url') }) {
+// expiry (epoch seconds), memo, receipt }. `resource`: the paid resource's URL, which the receipt names.
+export async function preparePayment({ requirements: req, sender, sponsor, sponsorSigner, nonce, token = null, now = Date.now(), ticket = randomBytes(24).toString('base64url'), resource = null }) {
   const r = checkRequirements(req, sponsor);
   if (r) throw Object.assign(new Error(r), { reason: r });
   if (feePayerOf(req) === undefined) throw Object.assign(new Error('extra.feePayer must name this facilitator'), { reason: 'invalid_payment_requirements' });
   const from = AccountAddress.fromBase58(sender);
   if (sender === req.payTo || sender === sponsor) throw Object.assign(new Error('the sender is the seller or the sponsor'), { reason: 'invalid_payload' });
   const to = AccountAddress.fromBase58(req.payTo);
-  const memo = memoFor(ticket);
+  const receipt = receiptOf({ network: req.network, asset: req.asset, amount: req.amount, payTo: req.payTo, resource, ticket });
+  const memo = receiptMemo(receipt);
   let tx;
   if (isCcd(req.asset)) {
     tx = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(BigInt(req.amount)), toAddress: to }, ccdMemo(memo));
@@ -72,14 +76,14 @@ export async function preparePayment({ requirements: req, sender, sponsor, spons
     .addSponsor(AccountAddress.fromBase58(sponsor))
     .build();
   const sponsored = await Transaction.sponsor(signable, sponsorSigner);
-  return { transaction: jsonSafe(Transaction.toJSON(sponsored)), ticket, expiry, memo };
+  return { transaction: jsonSafe(Transaction.toJSON(sponsored)), ticket, expiry, memo, receipt };
 }
 
 // The submitted-transaction payload, or null when the payload is the spec's signed transaction.
 export function submittedOf(payload) {
   const s = payload?.[SUBMITTED];
   if (!s || typeof s !== 'object') return null;
-  return { hash: typeof s.hash === 'string' ? s.hash.toLowerCase() : '', ticket: typeof s.ticket === 'string' ? s.ticket : '' };
+  return { hash: typeof s.hash === 'string' ? s.hash.toLowerCase() : '', ticket: typeof s.ticket === 'string' ? s.ticket : '', resource: typeof s.resource === 'string' ? s.resource : null };
 }
 
 // Is this submitted transaction a payment for these requirements? `node.outcome(hash)` reads it from the chain:
@@ -87,7 +91,8 @@ export function submittedOf(payload) {
 // or null when the chain doesn't know it. `used(hash)` says whether it already paid for something.
 // notBefore (ms): only transactions that landed after it count; the facilitator passes its start time, so a hash used
 // before a restart (the used set lives in memory) can't pay again after it.
-export async function verifySubmitted({ requirements: req, payload, sponsor, node, now = Date.now(), used = () => false, notBefore = 0 }) {
+// resource: the paid resource's URL as the x402 payload names it (the receipt's), when the submitted payload doesn't.
+export async function verifySubmitted({ requirements: req, payload, sponsor, node, now = Date.now(), used = () => false, notBefore = 0, resource = null }) {
   const r = checkRequirements(req, sponsor);
   if (r) return bad(r);
   const s = submittedOf(payload);
@@ -105,7 +110,8 @@ export async function verifySubmitted({ requirements: req, payload, sponsor, nod
   if (t.to !== req.payTo) return bad('invalid_exact_recipient_mismatch', 'the transfer went to another account than payTo');
   if (isCcd(req.asset) ? t.asset !== 'CCD' : t.asset !== req.asset) return bad('invalid_exact_asset_mismatch');
   if (BigInt(t.amount) !== BigInt(req.amount)) return bad('invalid_exact_amount_mismatch');
-  if (t.memo !== memoFor(s.ticket)) return bad('invalid_payload', 'the ticket does not match the transaction\'s memo');
+  const receipt = receiptOf({ network: req.network, asset: req.asset, amount: req.amount, payTo: req.payTo, resource: s.resource ?? resource, ticket: s.ticket });
+  if (t.memo !== receiptMemo(receipt) && t.memo !== memoFor(s.ticket)) return bad('invalid_payload', 'the ticket does not match the transaction\'s memo');
   if (!(o.time > now - FRESH_SECONDS * 1000)) return bad('invalid_payload', 'the transaction is too old to pay for a new request');
   if (!(o.time >= notBefore)) return bad('invalid_payload', 'the transaction landed before this facilitator started, so it may already have paid for a request');
   return { isValid: true, payer: o.sender, hash: s.hash };
