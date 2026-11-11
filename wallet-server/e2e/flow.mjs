@@ -35,6 +35,8 @@ const CCD_OTHER = "3dt3UMPzRASZndjmKpSWgCP2HhmoxZrgs8FDPtZjNHZzj13hhB";
 const CCD_CRED = "a".repeat(96);
 const BADGE_MINE = "Mf22oVsbu3vf4Jb1cga49", BADGE_THEIRS = "JyP9TtQC3HCNrTYR3sc2T";
 let agentAddress = null; // the linked agent's wallet, once known (the badge binds it)
+// Concordium's Agent Registry service, as the stand-in has it "on chain": agents minted by the stand-in wallet below.
+const registryChain = [];
 const presignKey = privateKeyToAccount(generatePrivateKey());
 const owner = privateKeyToAccount(generatePrivateKey());
 const log = (...a) => console.log("[e2e]", ...a);
@@ -129,7 +131,24 @@ const catalog = await listen(async (req, res) => {
     const { badge } = JSON.parse(await body(req) || "{}");
     if (badge === BADGE_MINE) return json(res, { badge, valid: true, issues: [], network: "mainnet", tokenId: "5120", owner: CCD_ACCOUNT, agentWallet: null, status: "Active", external_key: agentAddress ? { address: agentAddress, still_bound: true } : null });
     if (badge === BADGE_THEIRS) return json(res, { badge, valid: true, issues: [], network: "mainnet", tokenId: "993", owner: CCD_OTHER, agentWallet: null, status: "Active", external_key: null });
+    const minted = registryChain.find((a) => a.token_address === badge);
+    if (minted) return json(res, { badge, valid: true, issues: [], network: "mainnet", tokenId: String(minted.token_id), owner: minted.owner_account, agentWallet: minted.owner_account, status: "Active", external_key: null });
     return json(res, { badge, valid: false, issues: ["no agent with this badge in the registry"] });
+  }
+  // Concordium's Agent Registry service (MCP): builds cards and transactions, reads what the stand-in wallet "sent".
+  if (u.pathname === "/mcp" && req.method === "POST") {
+    const { params } = JSON.parse(await body(req) || "{}");
+    const a = params.arguments ?? {};
+    const card = (tokenAddress) => JSON.stringify({ name: a.name, description: a.description, url: a.agent_uri, provider: a.provider, capabilities: { extensions: [{ uri: "https://docs.concordium.com/a2a-extensions/concordium-badge/v1", params: { tokenAddress, owner: { account: `ccd:9dd9ca4d19e9393877d2c44b70f89acb:${a.owner_account}` } } }] } }, null, 2);
+    const out = {
+      build_agent_card: () => ({ network: "mainnet", agent_card_json: card(null) }),
+      build_register: () => ({ contract_address: { index: 10082, subindex: 0 }, receive_name: "CIS-8004.register", parameter_json: { agent_uri: { Some: [a.agent_uri] }, metadata_hash: a.metadata_hash_hex }, suggested_energy: 30000 }),
+      agents_by_owner: () => ({ agents: registryChain.filter((x) => x.owner_account === a.owner_account) }),
+      build_agent_badge: () => { const c = JSON.parse(a.card_json); c.capabilities.extensions[0].params.tokenAddress = `ccd:9dd9ca4d19e9393877d2c44b70f89acb/cis-2:BADGE${a.token_id}`; return { agent_card_json: JSON.stringify(c, null, 2), token_address: `BADGE${a.token_id}` }; },
+      agent_of: () => registryChain.find((x) => String(x.token_id) === String(a.token_id)) ?? null,
+      build_set_agent_uri: () => ({ contract_address: { index: 10082, subindex: 0 }, receive_name: "CIS-8004.setAgentURI", parameter_json: { token_id: a.token_id, metadata_hash: a.metadata_hash_hex }, suggested_energy: 30000 }),
+    }[params.name]?.();
+    return json(res, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(out ?? null) }] } });
   }
   // Concordium's verifier (web3id-verifier) and wallet proxy, as the wallet server sees them: the proofs hold, and the
   // credential is the first one of the owner's account.
@@ -150,7 +169,7 @@ const srv = spawn(process.execPath, ["--import", join(here, "guard.mjs"), join(h
   cwd: join(here, ".."),
   env: { PATH: process.env.PATH, HOME: mkdtempSync(join(tmpdir(), "wallet-e2e-server-")), NODE_ENV: "development", PORT: String(port), ADMIN_PASSWORD: "e2e correct horse battery", PUBLIC_URL: W,
     EXTRA_SIGNERS: presignKey.address, BASE_RPC_URL: rpc.url, X402_DISCOVERY_URL: `${catalog.url}/discovery/resources`, X402_TRUST_INDEX_URL: `${catalog.url}/trust.json`, DOCTOR_URL: catalog.url, PG1_DISABLED: "1",
-    CONCORDIUM_VERIFIER_MAINNET: `${catalog.url}/v0/verify`, CONCORDIUM_WALLET_PROXY_MAINNET: catalog.url },
+    CONCORDIUM_VERIFIER_MAINNET: `${catalog.url}/v0/verify`, CONCORDIUM_WALLET_PROXY_MAINNET: catalog.url, CONCORDIUM_REGISTRY_URL: catalog.url },
   stdio: ["ignore", "pipe", "pipe"],
 });
 srv.stdout.on("data", (d) => serverLog.push(String(d)));
@@ -314,7 +333,14 @@ try {
             proof: { type: "ConcordiumZKProofV3", created: new Date().toISOString(), proofValue: st.map((s) => (s.type === "RevealAttribute" ? { type: s.type, attribute: s.attributeTag === "firstName" ? "Joe" : "?", proof: "00" } : { type: s.type, proof: "00" })) } } }] });
       },
     };
+    window.concordium.sendTransaction = async (account, type, payload, parameter) => window.e2eSent(account, String(payload.receiveName?.value ?? payload.receiveName), JSON.stringify(parameter));
   }, { account: CCD_ACCOUNT, cred: CCD_CRED });
+  await ctx.exposeFunction("e2eSent", (account, receiveName, parameter) => {
+    const p = JSON.parse(parameter);
+    if (receiveName === "CIS-8004.register") registryChain.push({ token_id: 9000 + registryChain.length + 1, token_address: `BADGE${9000 + registryChain.length + 1}`, owner_account: account, agent_uri: p.agent_uri.Some[0], metadata_hash_hex: p.metadata_hash, status: "Active" });
+    if (receiveName === "CIS-8004.setAgentURI") { const a = registryChain.find((x) => String(x.token_id) === String(p.token_id)); if (a) a.metadata_hash_hex = p.metadata_hash; }
+    return `${receiveName === "CIS-8004.register" ? "aa" : "bb"}${"0".repeat(62)}`;
+  });
   agentAddress = (await api("GET", "/api/state")).body.agents[0]?.address ?? null;
   await pg.goto(`${W}/#/account`); await pg.waitForTimeout(1200);
   await shot("account-concordium-id-card");
@@ -351,6 +377,22 @@ try {
   await shot("agents-badge-linked");
   const linkedTo = (await api("GET", "/api/state")).body.agents[0]?.concordium;
   log("agent badge stored:", JSON.stringify(linkedTo));
+
+  // ---------- 6d. the agent gets its own Concordium badge, made here and signed in the (stand-in) Concordium wallet ----------
+  const agentId = (await api("GET", "/api/state")).body.agents[0].id;
+  await api("DELETE", `/api/agents/${agentId}/concordium`);
+  await pg.goto(`${W}/concordium-agent?agent=${encodeURIComponent(agentId)}`); await pg.waitForTimeout(1200);
+  await shot("agent-badge-page");
+  await pg.click("#go");
+  await pg.waitForSelector("#done:not([hidden])", { timeout: 40000 }).catch(() => {});
+  await shot("agent-badge-made");
+  const made = (await api("GET", "/api/state")).body.agents[0];
+  log("own badge:", JSON.stringify(made.concordium ?? null), "| card stage:", made.concordiumCard?.stage, "|", (await pg.textContent("#msg")).trim());
+  if (!made.concordium || made.concordium.owner !== CCD_ACCOUNT || !/^BADGE9/.test(made.concordium.badge)) note("the agent didn't get its own Concordium badge");
+  const served = made.concordiumCard?.id ? await (await fetch(`${W}/a/${made.concordiumCard.id}/agent-card.json`)).text() : "";
+  if (!served.includes(`cis-2:${made.concordium?.badge}`)) note("the served Agent Card doesn't carry the agent's badge");
+  await pg.goto(`${W}/#/agents`); await pg.waitForTimeout(1500);
+  await shot("agents-own-badge");
 
   // ---------- 7. the archive ----------
   const csv = await fetch(`${W}/api/purchases/export`, { headers: { cookie } });

@@ -1075,6 +1075,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   let state = null, editing = false, timer = null, howtoSet = false;
   let CARD_BUY = false; // Buy USDC with a card (Coinbase Onramp): set from /api/config below (always on in the demo)
   let CCD_ID = false; // Concordium ID (the owner proves who they are, src/concordium-id.js): set from /api/config below
+  let CCD_BADGES = false; // an agent's own Concordium badge, made here (src/concordium-agent-badge.js)
   const openAgents = new Set(); // compact agent rows the owner opened (kept through the refresh)
   const triedSite = new Set(); // agents without a site we tried to fill in once (this page load)
 
@@ -2348,7 +2349,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   let fundTo = null; // the tested agent's wallet address
   // Buy USDC with a card (Coinbase Onramp) when this server has it (ONRAMP_KEY): /api/config says so.
   if (DEMO) CARD_BUY = true;
-  else fetch("/api/config").then((r) => r.json()).then((c) => { CARD_BUY = !!c.onramp; CCD_ID = !!c.concordiumId; document.querySelectorAll("[data-cardbuy-own]").forEach((b) => { b.hidden = !CARD_BUY; }); if (me) renderCcdId(); if (state) render(); }).catch(() => {});
+  else fetch("/api/config").then((r) => r.json()).then((c) => { CARD_BUY = !!c.onramp; CCD_ID = !!c.concordiumId; CCD_BADGES = !!c.agentBadges; document.querySelectorAll("[data-cardbuy-own]").forEach((b) => { b.hidden = !CARD_BUY; }); if (me) renderCcdId(); if (state) render(); }).catch(() => {});
   const USDC_HOWTO = `<details class="note"><summary>No USDC on Base yet?</summary><ol class="setup-steps" style="margin:6px 0 0">
     <li><b>From an exchange.</b> Buy USDC on Coinbase, Kraken, Binance or OKX, then withdraw (send) it to the agent's address and pick <b>Base</b> as the network. On Coinbase: Send → USDC → paste the address → network Base.</li>
     <li><b>From your own wallet.</b> Have USDC on Ethereum or another network? Coinbase Wallet and MetaMask can swap or bridge it to Base in the app. Then use the buttons above.</li>
@@ -3215,6 +3216,8 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       const cb = a.concordium;
       const badgeLine = !(CCD_ID || cb) ? "" : `<div class="note agentccd">${cb
         ? `<span class="ccdtag ok" title="Agent #${esc(cb.tokenId ?? "?")} in Concordium's Agent Registry (${esc(cb.network)}), owned by the account you proved your identity with">✓ Concordium #${esc(cb.tokenId ?? "?")}</span>owned by ${me?.concordiumId ? `you (${esc(me.concordiumId.firstName)})` : "your Concordium ID"}${cb.walletBound ? " · this agent's wallet is bound to the badge" : ""} · <button class="link" type="button" data-act="badge-remove" data-id="${esc(a.id)}">remove</button>`
+        : me?.concordiumId && CCD_BADGES && ["register", "pin"].includes(a.concordiumCard?.stage) ? `Making its own Concordium badge · <a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">continue</a>`
+        : me?.concordiumId && CCD_BADGES ? `<a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">+ Give this agent its own Concordium badge</a> · <button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">or link one it has</button>`
         : me?.concordiumId ? `<button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">+ Link this agent's Concordium badge (optional)</button>`
         : `<a href="#ccdIdCard" style="text-decoration:underline">Link your Concordium ID</a> to add this agent's Concordium badge (optional)`}</div>`;
       const buttons = `${siteLine}${badgeLine}${mandateLine}${onchainLine}<div class="btns"><button class="button ${a.paused ? "primary" : "ghost"} small" data-act="pause" data-id="${esc(a.id)}" data-paused="${a.paused}">${a.paused ? "Resume" : "Pause"}</button><button class="button ghost small" data-act="remove" data-id="${esc(a.id)}">Remove</button></div>`;

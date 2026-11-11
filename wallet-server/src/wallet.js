@@ -712,6 +712,17 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
         return publicAgent(a);
       });
     },
+    // Where making the agent's own Concordium badge stands (src/concordium-agent-badge.js): { id, network, owner, stage,
+    // tokenId?, badge? }, or null.
+    async setAgentCard(agentId, card) {
+      return locked(async () => {
+        const a = await store.getAgent(agentId);
+        if (!a) throw Object.assign(new Error("no such agent"), { status: 404 });
+        if (card) a.concordiumCard = card; else delete a.concordiumCard;
+        await store.putAgent(a);
+        return publicAgent(a);
+      });
+    },
     // When the owner's Concordium ID is removed or proven again from another account: the badges that no longer belong
     // to it go (account null: all of them).
     async dropAgentBadges(account = null, network = null) {
