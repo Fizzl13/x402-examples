@@ -53,3 +53,18 @@ test("phone format: refuses a transaction without the sponsor's signature", () =
   assert.throws(() => sdk.forPhone({ ...tx, signatures: { sender: {} } }), /sponsor/);
   assert.throws(() => sdk.forPhone({ ...tx, header: { ...tx.header, sponsor: undefined } }), /sponsor/);
 });
+
+test("the approve page checks the prepared transaction's memo is this purchase's receipt (CCD and a token alike)", () => {
+  const rx = JSON.parse(readFileSync(new URL("./fixtures-concordium-receipt.json", import.meta.url), "utf8"));
+  const html = readFileSync(new URL("../public/approve.html", import.meta.url), "utf8");
+  const src = html.slice(html.indexOf("function transferProblem"), html.indexOf("// Two ways to the owner's Concordium wallet"));
+  const short = (a) => `${String(a).slice(0, 6)}…`;
+  const transferProblem = new Function("short", `${src}; return transferProblem;`)(short);
+  for (const asset of ["CCD", "USDR"]) {
+    const tx = sdk.Transaction.signableFromJSON(rx[asset].transaction);
+    const expect = { payTo: rx.payTo, amount: "50000", asset, feePayer: rx.feePayer, memo: rx[asset].memo };
+    assert.equal(transferProblem(sdk, tx, expect, rx.buyer), null, `${asset}: the memo is the receipt's`);
+    assert.match(transferProblem(sdk, tx, { ...expect, memo: `x402r:${"0".repeat(64)}` }, rx.buyer), /memo isn't this purchase's receipt/, asset);
+    assert.equal(transferProblem(sdk, tx, { ...expect, memo: undefined }, rx.buyer), null, `${asset}: no receipt asked (an older facilitator): not checked`);
+  }
+});

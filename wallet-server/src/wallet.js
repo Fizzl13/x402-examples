@@ -14,6 +14,7 @@ import { hostOf } from "./usage.js";
 import { cleanRule, ruleOutcome } from "./jev-rule.js";
 import { cleanTerms, mandateCheck, signedMandate, publicTerms } from "./mandate.js";
 import { acceptsFor } from "./concordium-badge.js";
+import { receiptProblem } from "./concordium-receipt.js";
 
 export const DEFAULT_POLICY = { tokens: { USDC: { perTx: "5", perDay: "20" } }, unknownTokens: "ask", window: "24h" };
 export const APPROVAL_TTL_MS = 10 * 60_000;
@@ -560,7 +561,9 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     // src/connector.js): the signature is the owner's OK, so no limits or rules stand in between. Booked so the
     // day's totals include it, with a receipt; the outcome and the answer check follow through annotate().
     // amount is in the token's own units (USDC: 6 decimals); the wallet counts in SCALE decimals.
-    async ownerSigned(agent, { chainId, to, amount, decimals = 6, budget = "USDC", purchase, from, method = "signTypedData" }) {
+    // proof: a Concordium payment's provable receipt ({ kind: "concordium-receipt", receipt, tx }), kept on the purchase.
+    async ownerSigned(agent, { chainId, to, amount, decimals = 6, budget = "USDC", purchase, from, method = "signTypedData", proof = null }) {
+      const keep = proof?.kind === "concordium-receipt" && !receiptProblem(proof.receipt) && /^[0-9a-f]{64}$/.test(String(proof.tx)) ? { kind: proof.kind, receipt: proof.receipt, tx: proof.tx } : null;
       const scaled = (BigInt(amount) * 10n ** BigInt(SCALE - decimals)).toString();
       return locked(async () => {
         const info = { method, chainId, to };
@@ -568,7 +571,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
         const clean = cleanPurchase(purchase);
         const short = typeof from === "string" ? `${from.slice(0, 6)}…${from.slice(-4)}` : "your wallet";
         const p = await openPurchase(agent, { ...info, entries, verdict: null, purchase: clean, approval: { by: "your wallet", summary: `You signed this payment in your own wallet (${short}).`, at: now() } });
-        const signed = await updatePurchase(agent, p.id, { status: "signed" });
+        const signed = await updatePurchase(agent, p.id, { status: "signed", ...(keep ? { proof: keep } : {}) });
         await log("signed", { agent: agent.name, method: info.method, amounts: p.amounts, to, verdict: null, purchase: p.id, what: clean?.description ?? clean?.url ?? null });
         safeTrack("purchase", { usd: usdcOf([{ budget, amount: scaled }]), input: { host: bought(info.method, clean), method: info.method }, result: { outcome: "ok", verdict: "owner" } });
         return { purchaseId: (signed ?? p).id };

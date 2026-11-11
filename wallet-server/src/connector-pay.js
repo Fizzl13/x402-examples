@@ -498,7 +498,9 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   function concordiumPayment(r, hash) {
     const ext = { ...(extensions(r).extensions ?? {}), ...(r.ccdTx.proof ? { [BUYER_PROOF_EXTENSION]: r.ccdTx.proof } : {}) };
     const value = b64({ x402Version: 2, ...(r.ccd.resource ? { resource: r.ccd.resource } : {}), accepted: r.ccd.accepted, payload: { submittedTransaction: { hash, ticket: r.ccdTx.ticket } }, ...(Object.keys(ext).length ? { extensions: ext } : {}) });
-    return { name: "payment-signature", value, network: r.ccd.network, token: r.ccd.asset, payTo: r.ccd.payTo, sent: hash, receipt: { chainId: r.ccd.network, to: r.ccd.payTo, amount: r.ccd.amount, decimals: Number.isInteger(r.ccd.accepted.extra?.decimals) ? r.ccd.accepted.extra.decimals : 6, budget: r.ccd.testnet ? `${r.ccd.asset}-testnet` : r.ccd.asset, from: r.ccdTx.from, method: "concordiumTransfer" }, landed: async () => true };
+    // The provable receipt (src/concordium-receipt.js), kept with the purchase: the transfer's memo is its fingerprint.
+    const proof = r.ccdTx.receipt ? { kind: "concordium-receipt", receipt: r.ccdTx.receipt, tx: hash } : null;
+    return { name: "payment-signature", value, network: r.ccd.network, token: r.ccd.asset, payTo: r.ccd.payTo, sent: hash, receipt: { chainId: r.ccd.network, to: r.ccd.payTo, amount: r.ccd.amount, decimals: Number.isInteger(r.ccd.accepted.extra?.decimals) ? r.ccd.accepted.extra.decimals : 6, budget: r.ccd.testnet ? `${r.ccd.asset}-testnet` : r.ccd.asset, from: r.ccdTx.from, method: "concordiumTransfer", ...(proof ? { proof } : {}) }, landed: async () => true };
   }
 
   // The paid request, with the owner's signature as the x402 payment; sent once more with the same payment when the
@@ -768,8 +770,8 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     const bad = preparedProblem(p.transaction, r.ccd, from, Math.floor(now() / 1000));
     if (bad) return res.status(400).json({ error: "bad_transaction", message: bad });
     if (proof && req.body?.proof) await store.putOnce("ccd-proof", `${r.account}:${from}`, proof, 30 * 86_400).catch(() => {});
-    await putReq({ ...r, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry } });
-    res.json({ from, transaction: p.transaction, expect: { payTo: r.ccd.payTo, amount: r.ccd.amount, asset: r.ccd.asset, feePayer: r.ccd.feePayer } });
+    await putReq({ ...r, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry, receipt: p.receipt ?? null } });
+    res.json({ from, transaction: p.transaction, expect: { payTo: r.ccd.payTo, amount: r.ccd.amount, asset: r.ccd.asset, feePayer: r.ccd.feePayer, ...(p.memo ? { memo: p.memo } : {}) } });
   });
   router.post("/connector/payments/:id/concordium/sent", async (req, res) => {
     res.set("cache-control", "no-store");

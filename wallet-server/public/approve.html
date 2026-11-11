@@ -254,6 +254,14 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     } else return "it isn't a transfer";
     if (to !== expect.payTo) return `it pays ${short(to)}, not ${short(expect.payTo)}`;
     if (amount !== String(expect.amount) || (String(expect.asset).toUpperCase() === "CCD" ? asset !== "CCD" : asset !== expect.asset)) return "it is for another amount";
+    // The memo: this purchase's receipt fingerprint ("x402r:" + its SHA-256), so the receipt kept with the purchase
+    // proves it later. The memo's bytes are CBOR around that text, for CCD and for a token alike.
+    if (expect.memo) {
+      const m = p.memo ?? (p.tokenId ? sdk.parseTokenUpdatePayload(p).operations[0]?.transfer?.memo : null);
+      const bytes = m?.data ?? m?.content;
+      const text = bytes ? Array.from(bytes, (c) => String.fromCharCode(c)).join("") : "";
+      if ((text.match(/x402r?:[0-9a-f]{64}/) || [])[0] !== expect.memo) return "its memo isn't this purchase's receipt";
+    }
     return null;
   }
   // Two ways to the owner's Concordium wallet: Concordium Wallet for Web in this browser (window.concordium), or the

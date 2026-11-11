@@ -12,6 +12,8 @@ import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
 import { createAccounts } from "../src/accounts.js";
 import { memoryStore } from "../src/store.js";
+import { receiptOf, receiptMemo } from "../src/concordium-receipt.js";
+import { readFileSync } from "node:fs";
 import { concordiumOffer, askedFacts, buyerChallenge, proofProblem, preparedProblem, CONCORDIUM_MAINNET, CONCORDIUM_TESTNET } from "../src/connector-concordium.js";
 
 const PASSWORD = "correct horse battery staple";
@@ -21,8 +23,11 @@ const account = () => Array.from(randomBytes(50), (b) => ALPHA[b % 58]).join("")
 const PAY_TO = account(), SPONSOR = account(), OWNER = account();
 
 // The seller's facilitator: /prepare answers with a sponsored transaction as Transaction.toJSON shapes it.
-function facilitator({ change = null } = {}) {
+// receipts: true answers with a receipt as the facilitator does since receipts (its memo), "tampered" with one for
+// another amount.
+function facilitator({ change = null, receipts = false } = {}) {
   const asked = [];
+  const made = [];
   const tickets = new Set();
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -35,9 +40,12 @@ function facilitator({ change = null } = {}) {
     tickets.add(ticket);
     let tx = { version: 1, signatures: { sender: {}, sponsor: { 0: { 0: "ab".repeat(64) } } }, header: { sender: body.sender, nonce: 4, expiry: Math.floor(Date.now() / 1000) + 120, executionEnergyAmount: 400, numSignatures: 1, sponsor: { account: SPONSOR, numSignatures: 1 } }, payload: { type: "tokenUpdate", tokenId: "USDR", operations: "81a1" } };
     if (change) tx = change(tx);
-    res.end(JSON.stringify({ transaction: tx, ticket, expiry: tx.header.expiry, memo: "x402:…" }));
+    const r = body.paymentRequirements ?? {};
+    const receipt = receipts ? receiptOf({ network: r.network, asset: r.asset, amount: receipts === "tampered" ? "1" : r.amount, payTo: r.payTo, resource: body.resource ?? null, ticket }) : null;
+    if (receipt) made.push(receipt);
+    res.end(JSON.stringify({ transaction: tx, ticket, expiry: tx.header.expiry, memo: receipt ? receiptMemo(receipt) : "x402:…", ...(receipt ? { receipt } : {}) }));
   });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}`, asked, tickets })));
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}`, asked, tickets, made })));
 }
 // A seller asking USDR on Concordium, paid sponsor-first; `refuse` makes it refuse a payment that was sent.
 function seller(fac, { facts = null, refuse = false } = {}) {
@@ -268,4 +276,43 @@ test("concordium: with a WalletConnect project id the page can also pay with the
       await client.close();
     } finally { s.server.close(); fac.server.close(); shop.server.close(); }
   }
+});
+
+test("concordium: a provable receipt: the page checks the memo is its fingerprint, the purchase keeps it; another payment's receipt is refused", async () => {
+  const s = await boot();
+  const fac = await facilitator({ receipts: true });
+  const shop = await seller(fac);
+  try {
+    const client = await connect(s.base);
+    const id = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } })).structuredContent.payment_id;
+    const t = await (await fetch(`${s.base}/connector/payments/${id}/concordium`, json({ from: OWNER }))).json();
+    const receipt = fac.made.at(-1);
+    assert.equal(fac.asked.at(-1).resource ?? null, receipt.resource, "the resource the wallet buys is the receipt's");
+    assert.equal(t.expect.memo, receiptMemo(receipt), "the page checks the transaction's memo against this");
+    assert.equal(JSON.stringify(t).includes(receipt.ticket), false, "the page never sees the ticket, not even in a receipt");
+    const hash = randomBytes(32).toString("hex");
+    await (await fetch(`${s.base}/connector/payments/${id}/concordium/sent`, json({ hash }))).json();
+    const w = s.accounts.walletFor("admin");
+    const [row] = await w.purchases();
+    const p = await w.purchase(row.id);
+    assert.deepEqual(p.proof, { kind: "concordium-receipt", receipt, tx: hash });
+    await client.close();
+  } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+
+  const s2 = await boot();
+  const bad = await facilitator({ receipts: "tampered" });
+  const shop2 = await seller(bad);
+  try {
+    const client = await connect(s2.base);
+    const id = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop2.url}/fix` } })).structuredContent.payment_id;
+    const r = await fetch(`${s2.base}/connector/payments/${id}/concordium`, json({ from: OWNER }));
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).message, /receipt that isn't this payment's/);
+    await client.close();
+  } finally { s2.server.close(); bad.server.close(); shop2.server.close(); }
+});
+
+test("the wallet's receipt module is the facilitator's (one definition of a receipt)", () => {
+  const body = (f) => readFileSync(new URL(f, import.meta.url), "utf8").split("\n").filter((l) => !l.startsWith("// The same file as")).join("\n");
+  assert.equal(body("../src/concordium-receipt.js"), body("../../concordium-facilitator/src/receipt.js"));
 });

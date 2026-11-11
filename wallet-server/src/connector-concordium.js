@@ -14,6 +14,7 @@
 // zero-knowledge proof, for the challenge tied to the paying account; it rides along to /prepare and to the seller,
 // and is kept for the owner's next payment from that account (30 days), so the wallet asks once.
 import { createHash } from "node:crypto";
+import { receiptOf, canonicalReceipt, receiptMemo, receiptProblem } from "./concordium-receipt.js";
 
 export const CONCORDIUM_MAINNET = "ccd:9dd9ca4d19e9393877d2c44b70f89acb";
 export const CONCORDIUM_TESTNET = "ccd:4221332d34e1694168c2a0c0b3fd0f27";
@@ -77,7 +78,10 @@ export function proofProblem(file, offer, account) {
   return null;
 }
 
-// Ask the seller's facilitator for the sponsored transaction. Returns { transaction, ticket, expiry } or { error }.
+// Ask the seller's facilitator for the sponsored transaction. Returns { transaction, ticket, expiry, receipt, memo } or
+// { error }. receipt: what the transfer's memo commits to (src/concordium-receipt.js), built here from the offer and the
+// ticket and taken only when the facilitator's is the same; memo: the text the page checks in the transaction. A
+// facilitator from before receipts gives none: then both are null.
 export async function prepareAt(offer, sender, proof, { fetch: fetchImpl, ua, timeoutMs = 20_000 }) {
   let res, j;
   try {
@@ -93,7 +97,14 @@ export async function prepareAt(offer, sender, proof, { fetch: fetchImpl, ua, ti
     return { error: `The seller's facilitator didn't prepare the payment: ${String(why).slice(0, 300)}` };
   }
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(j.ticket) || JSON.stringify(j.transaction).length > 16_000) return { error: "The seller's facilitator answered with something that isn't a payment." };
-  return { transaction: j.transaction, ticket: j.ticket, expiry: Number(j.expiry) || null };
+  let receipt = null;
+  if (j.receipt !== undefined && j.receipt !== null) {
+    const a = offer.accepted ?? {};
+    const mine = receiptOf({ network: a.network, asset: a.asset, amount: a.amount, payTo: a.payTo, resource: offer.resource?.url ?? null, ticket: j.ticket });
+    if (receiptProblem(j.receipt) || canonicalReceipt(j.receipt) !== canonicalReceipt(mine)) return { error: "The seller's facilitator gave a receipt that isn't this payment's." };
+    receipt = mine;
+  }
+  return { transaction: j.transaction, ticket: j.ticket, expiry: Number(j.expiry) || null, receipt, memo: receipt ? receiptMemo(receipt) : null };
 }
 
 // Checks on the prepared transaction (Transaction.toJSON) that need no SDK: who sends it, who sponsors it, that the

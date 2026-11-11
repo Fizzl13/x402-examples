@@ -3003,6 +3003,13 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const txUrl = solTx ?? otherTx ?? (!p.demo && st?.transaction && isTx(st.transaction) && stChain ? `${stChain[1]}/tx/${st.transaction}` : null);
     const proofUrl = !p.demo && st?.transaction && st?.network ? `https://x402-doctor.fizzl.eu/settlement?tx=${encodeURIComponent(st.transaction)}&network=${encodeURIComponent(st.network)}` : null;
     const onchain = txUrl || proofUrl ? `<p class="note onchain" style="margin:10px 0 0">On the blockchain: ${[txUrl ? ext(txUrl, "view the transaction") : "", proofUrl ? ext(proofUrl, "check the proof") : ""].filter(Boolean).join(" · ")}</p>` : "";
+    // A Concordium payment's provable receipt: the transfer's memo is its fingerprint, so the receipt and the transaction
+    // prove what was bought, for how much and from whom, against the chain alone (x402 Doctor, or any Concordium node).
+    const ccdProof = !p.demo && p.proof?.kind === "concordium-receipt" ? (() => {
+      const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(p.proof.receipt)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const check = `https://x402-doctor.fizzl.eu/api/v1/concordium/receipt?tx=${encodeURIComponent(p.proof.tx)}&receipt=${b64}`;
+      return `The payment's memo is this receipt's fingerprint, so with the receipt anyone can check what you paid for, against the chain. The chain itself shows nothing of what you bought.<br><button class="link" type="button" data-act="proof-download">Download the receipt</button> · ${ext(check, "check it on x402 Doctor")}`;
+    })() : null;
     const statusText = { signed: "signed", signing: "signing", failed: "failed" }[p.status] ?? p.status;
     // The seller's own site (its home page, or Fizzl's page for a Fizzl service), to see who you bought from.
     const site = siteOf(p);
@@ -3051,6 +3058,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <div class="sep"></div>
       ${row("Signed", result)}
       ${row("Settled", settled ? settled + (proofUrl ? `<br>${ext(proofUrl, "Check the proof on x402 Doctor")}` : "") : null)}
+      ${row("Receipt", ccdProof)}
       ${row("Answer", p.outcome?.httpStatus ? `HTTP ${esc(p.outcome.httpStatus)}` : null)}
       ${p.demo ? `<div class="sep"></div><dd style="grid-column:1/-1" class="note">Demo receipt: example data, made-up hashes.</dd>` : ""}
       ${row("Problem", p.outcome?.error ? `<span style="color:var(--rose)">${esc(p.outcome.error)}</span>${p.status === "failed" ? `<br><span class="note">nothing was paid; the spending was given back</span>` : ""}` : null)}
@@ -3127,12 +3135,23 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const clean = text.replace(/\n{3,}/g, "\n\n").trim();
     return `<div class="textans">${esc(clean.length > 1500 ? clean.slice(0, 1500) + "…" : clean)}</div>${clean.length > 1500 || /html/i.test(c.contentType ?? "") ? raw : ""}`;
   }
+  // The receipt on screen, for its "Download the receipt" button (a Concordium payment's provable receipt).
+  let rcShown = null;
+  $("#rcBody").addEventListener("click", (e) => {
+    if (!e.target.closest('button[data-act="proof-download"]') || !rcShown?.proof) return;
+    const file = { ...rcShown.proof, how: "The transaction's memo is \"x402r:\" + the SHA-256 of the receipt's fields in this order: kind, v, network, asset, amount, payTo, resource, ticket (JSON). Check: GET https://x402-doctor.fizzl.eu/api/v1/concordium/receipt?tx=<tx>&receipt=<the receipt as base64url JSON>, or POST /receipt { receipt, tx } at the seller's Concordium facilitator." };
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
+    a.download = `receipt-${String(rcShown.proof.tx).slice(0, 12)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
   async function openReceipt(id, opener) {
     const dlg = $("#receipt");
     $("#rcBody").innerHTML = `<div class="head"><div class="top"><span class="tag">RECEIPT</span><button type="button" class="close" data-close>Close</button></div><p class="note" id="rcTitle">Loading…</p></div>`;
     dlg.returnTo = opener;
     if (!dlg.open) dlg.showModal();
-    try { const { purchase } = await api("GET", `/api/purchases/${encodeURIComponent(id)}`); $("#rcBody").innerHTML = receiptHtml(purchase); }
+    try { const { purchase } = await api("GET", `/api/purchases/${encodeURIComponent(id)}`); rcShown = purchase; $("#rcBody").innerHTML = receiptHtml(purchase); }
     catch (err) { if (err.message !== "login") $("#rcBody").querySelector("#rcTitle").textContent = err.message; }
     dlg.querySelector("[data-close]")?.focus();
   }
