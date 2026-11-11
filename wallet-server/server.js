@@ -194,12 +194,17 @@ const concordiumId = createConcordiumId({
   walletProxy: { mainnet: env.CONCORDIUM_WALLET_PROXY_MAINNET?.trim() || WALLET_PROXY.mainnet, testnet: env.CONCORDIUM_WALLET_PROXY_TESTNET?.trim() || WALLET_PROXY.testnet },
 });
 // An agent's own Concordium badge (src/concordium-agent-badge.js): Agent Cards hosted at PUBLIC_URL/a/<id>/agent-card.json,
-// transactions built by Concordium's Agent Registry service (CONCORDIUM_REGISTRY_URL for a local run).
+// transactions built by Concordium's Agent Registry service (CONCORDIUM_REGISTRY_URL for a local run), the fees paid by
+// Concordium's registry sponsor service (CONCORDIUM_SPONSOR_URL for a local run; CONCORDIUM_SPONSOR=off: the owner pays).
 const agentBadges = createAgentBadges({
   store: store.global,
   publicUrl: /^https?:\/\//.test(env.PUBLIC_URL ?? "") ? env.PUBLIC_URL : null,
   registryUrl: env.CONCORDIUM_REGISTRY_URL?.trim() || undefined,
+  sponsorUrl: env.CONCORDIUM_SPONSOR_URL?.trim() || undefined,
+  walletProxy: { mainnet: env.CONCORDIUM_WALLET_PROXY_MAINNET?.trim() || WALLET_PROXY.mainnet, testnet: env.CONCORDIUM_WALLET_PROXY_TESTNET?.trim() || WALLET_PROXY.testnet },
   enabled: env.CONCORDIUM_ID !== "off",
+  sponsored: env.CONCORDIUM_SPONSOR !== "off",
+  sponsorNetworks: (env.CONCORDIUM_SPONSOR_NETWORKS?.trim() || "mainnet").split(",").map((n) => n.trim()).filter(Boolean),
 });
 const app = createApp({ agentBadges, concordiumId, sellerBadges, errorReporter, passJwks: passKey ? publicJwks(passKey) : null, accounts, auth, telegram, whatsapp, catalog, usage, stats, outreach, allowance, likes: store.global, oauthStore: store.global, connector: { internalKey: env.FIZZL_INTERNAL_KEY?.trim() || null, xaman: env.XAMAN_API_KEY?.trim() && env.XAMAN_API_SECRET?.trim() ? { apiKey: env.XAMAN_API_KEY.trim(), apiSecret: env.XAMAN_API_SECRET.trim() } : null, xrplRpc: env.XRPL_RPC_URL || undefined, solanaRpc: env.SOLANA_RPC_URL || undefined, walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null }, publicUrl: env.PUBLIC_URL?.startsWith("https://") ? env.PUBLIC_URL : null, outreachKey: env.OUTREACH_KEY?.trim() || null, draftKey: env.DRAFT_KEY?.trim() || null, passSaleKey: env.PASS_SALE_KEY?.trim() || null, onramp: env.ONRAMP_KEY?.trim() ? createOnramp({ key: env.ONRAMP_KEY.trim() }) : null, ownerChatId: env.TELEGRAM_CHAT_ID?.trim() || null, signInWithWallet: env.WALLET_SIGNIN !== "off", operator: { name: env.OPERATOR_NAME?.trim() || null, email: env.CONTACT_EMAIL?.trim() || null, address: env.OPERATOR_ADDRESS?.trim() || null } });
 const port = Number(env.PORT ?? 3000);

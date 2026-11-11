@@ -1,0 +1,34 @@
+{
+  "register": {
+    "version": 1,
+    "signatures": {
+      "sender": {},
+      "sponsor": {
+        "0": {
+          "0": "c257cbeeaec1e12b0e694f6b56848d6fad24bbafc7502dad020e5cd191b6db32e1ab95b8ef1e17bcdf01a9d685c774bb7dfc2cf0e49f50bec73b505bad5b130f"
+        }
+      }
+    },
+    "header": {
+      "sender": "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J",
+      "nonce": 9,
+      "expiry": 2000000000,
+      "executionEnergyAmount": 30000,
+      "numSignatures": 1,
+      "sponsor": {
+        "account": "3dt3UMPzRASZndjmKpSWgCP2HhmoxZrgs8FDPtZjNHZzj13hhB",
+        "numSignatures": 1
+      }
+    },
+    "payload": {
+      "type": "update",
+      "amount": "0",
+      "address": {
+        "index": 10082,
+        "subindex": 0
+      },
+      "receiveName": "CIS-8004.register",
+      "message": "7b226167656e745f757269223a7b22536f6d65223a5b2268747470733a2f2f77616c6c65742e746573742f612f414141414141414141414141414141412f6167656e742d636172642e6a736f6e225d7d2c226d657461646174615f68617368223a2261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162227d"
+    }
+  }
+}

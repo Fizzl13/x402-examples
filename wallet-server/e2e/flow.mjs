@@ -8,7 +8,7 @@
 import "./guard.mjs";
 import { createServer as httpServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -30,13 +30,18 @@ const SELLER_URL = "https://weather.e2e-fizzl.test";
 // A second seller that shows someone else's Concordium badge (its payout address isn't that agent's).
 const BORROWED_URL = "https://cheap-weather.e2e-fizzl.test";
 // The owner's Concordium account (its identity credential), and someone else's: for the Concordium ID step.
-const CCD_ACCOUNT = "45R4qE7Tz3jMvQwbu8Pa1fnBn5tWcfXGgeUhZhVZt9yhYyFP7J";
+const CCD_ACCOUNT = "4AeYNCAQ42XkuuBa724Pmtp14jBrc37TAyg8qrDHyC65Th9fuQ"; // a valid address (Base58Check), nobody's
 const CCD_OTHER = "3dt3UMPzRASZndjmKpSWgCP2HhmoxZrgs8FDPtZjNHZzj13hhB";
 const CCD_CRED = "a".repeat(96);
 const BADGE_MINE = "Mf22oVsbu3vf4Jb1cga49", BADGE_THEIRS = "JyP9TtQC3HCNrTYR3sc2T";
 let agentAddress = null; // the linked agent's wallet, once known (the badge binds it)
 // Concordium's Agent Registry service, as the stand-in has it "on chain": agents minted by the stand-in wallet below.
 const registryChain = [];
+// What the stand-in sponsor service co-signed, per sender (the stand-in wallet "sends" the last one).
+const sponsoredFor = new Map();
+let sponsoredSent = 0;
+// A real sponsored CIS-8004 update (Transaction.toJSON, made with a throwaway sponsor key): what the stand-in sponsor gives.
+const SPONSORED_FIXTURE = JSON.parse(readFileSync(new URL("../test/fixtures-concordium-sponsored-update.json", import.meta.url), "utf8")).register;
 const presignKey = privateKeyToAccount(generatePrivateKey());
 const owner = privateKeyToAccount(generatePrivateKey());
 const log = (...a) => console.log("[e2e]", ...a);
@@ -142,11 +147,11 @@ const catalog = await listen(async (req, res) => {
     const card = (tokenAddress) => JSON.stringify({ name: a.name, description: a.description, url: a.agent_uri, provider: a.provider, capabilities: { extensions: [{ uri: "https://docs.concordium.com/a2a-extensions/concordium-badge/v1", params: { tokenAddress, owner: { account: `ccd:9dd9ca4d19e9393877d2c44b70f89acb:${a.owner_account}` } } }] } }, null, 2);
     const out = {
       build_agent_card: () => ({ network: "mainnet", agent_card_json: card(null) }),
-      build_register: () => ({ contract_address: { index: 10082, subindex: 0 }, receive_name: "CIS-8004.register", parameter_json: { agent_uri: { Some: [a.agent_uri] }, metadata_hash: a.metadata_hash_hex }, suggested_energy: 30000 }),
+      build_register: () => { const parameter_json = { agent_uri: { Some: [a.agent_uri] }, metadata_hash: a.metadata_hash_hex }; return { contract_address: { index: 10082, subindex: 0 }, receive_name: "CIS-8004.register", parameter_json, parameter_hex: Buffer.from(JSON.stringify(parameter_json)).toString("hex"), suggested_energy: 30000 }; },
       agents_by_owner: () => ({ agents: registryChain.filter((x) => x.owner_account === a.owner_account) }),
       build_agent_badge: () => { const c = JSON.parse(a.card_json); c.capabilities.extensions[0].params.tokenAddress = `ccd:9dd9ca4d19e9393877d2c44b70f89acb/cis-2:BADGE${a.token_id}`; return { agent_card_json: JSON.stringify(c, null, 2), token_address: `BADGE${a.token_id}` }; },
       agent_of: () => registryChain.find((x) => String(x.token_id) === String(a.token_id)) ?? null,
-      build_set_agent_uri: () => ({ contract_address: { index: 10082, subindex: 0 }, receive_name: "CIS-8004.setAgentURI", parameter_json: { token_id: a.token_id, metadata_hash: a.metadata_hash_hex }, suggested_energy: 30000 }),
+      build_set_agent_uri: () => { const parameter_json = { token_id: a.token_id, metadata_hash: a.metadata_hash_hex }; return { contract_address: { index: 10082, subindex: 0 }, receive_name: "CIS-8004.setAgentURI", parameter_json, parameter_hex: Buffer.from(JSON.stringify(parameter_json)).toString("hex"), suggested_energy: 30000 }; },
     }[params.name]?.();
     return json(res, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(out ?? null) }] } });
   }
@@ -156,6 +161,14 @@ const catalog = await listen(async (req, res) => {
     const vp = JSON.parse(await body(req) || "{}");
     const subj = vp.verifiableCredential?.[0]?.credentialSubject;
     return json(res, { block: "e2e-block", blockTime: new Date().toISOString(), challenge: vp.presentationContext, credentialStatements: [{ id: subj?.id, statement: subj?.statement }] });
+  }
+  if (u.pathname.startsWith("/v0/accNonce/")) return json(res, { nonce: 9 + sponsoredSent, allFinal: true });
+  if (u.pathname === "/sponsor" && req.method === "POST") {
+    const r = JSON.parse(await body(req) || "{}");
+    if (r.genesisHash !== "9dd9ca4d19e9393877d2c44b70f89acbfc0883c2243e5eeaecc0d1cd0503f478" || r.payload?.payload?.type !== "update" || r.payload.payload.amount !== "0") return json(res, { error: "bad request" }, 422);
+    sponsoredFor.set(r.sender, r.payload.payload);
+    // The real service's answer, for this request (the stand-in sponsor's signature isn't checked by the stand-in wallet).
+    return json(res, { ...SPONSORED_FIXTURE, header: { ...SPONSORED_FIXTURE.header, sender: r.sender, nonce: r.nonce, executionEnergyAmount: r.payload.header.executionEnergyAmount }, payload: r.payload.payload });
   }
   if (u.pathname.startsWith("/v0/accEncryptionKey/")) return json(res, { accountEncryptionKey: u.pathname.endsWith(CCD_ACCOUNT) ? `b0${CCD_CRED}` : "b0" + "c".repeat(96) });
   json(res, { error: "not found" }, 404);
@@ -169,7 +182,7 @@ const srv = spawn(process.execPath, ["--import", join(here, "guard.mjs"), join(h
   cwd: join(here, ".."),
   env: { PATH: process.env.PATH, HOME: mkdtempSync(join(tmpdir(), "wallet-e2e-server-")), NODE_ENV: "development", PORT: String(port), ADMIN_PASSWORD: "e2e correct horse battery", PUBLIC_URL: W,
     EXTRA_SIGNERS: presignKey.address, BASE_RPC_URL: rpc.url, X402_DISCOVERY_URL: `${catalog.url}/discovery/resources`, X402_TRUST_INDEX_URL: `${catalog.url}/trust.json`, DOCTOR_URL: catalog.url, PG1_DISABLED: "1",
-    CONCORDIUM_VERIFIER_MAINNET: `${catalog.url}/v0/verify`, CONCORDIUM_WALLET_PROXY_MAINNET: catalog.url, CONCORDIUM_REGISTRY_URL: catalog.url },
+    CONCORDIUM_VERIFIER_MAINNET: `${catalog.url}/v0/verify`, CONCORDIUM_WALLET_PROXY_MAINNET: catalog.url, CONCORDIUM_REGISTRY_URL: catalog.url, CONCORDIUM_SPONSOR_URL: catalog.url },
   stdio: ["ignore", "pipe", "pipe"],
 });
 srv.stdout.on("data", (d) => serverLog.push(String(d)));
@@ -334,13 +347,25 @@ try {
       },
     };
     window.concordium.sendTransaction = async (account, type, payload, parameter) => window.e2eSent(account, String(payload.receiveName?.value ?? payload.receiveName), JSON.stringify(parameter));
+    window.concordium.sendSponsoredTransaction = async (account, signable, schema) => {
+      if (!signable?.header?.sponsor || schema?.type !== "ModuleSchema" || typeof schema.value?.toString !== "function" || schema.value.toString("base64").length < 100) throw new Error("stand-in wallet: not a sponsored update with its module schema");
+      return window.e2eSentSponsored(account);
+    };
   }, { account: CCD_ACCOUNT, cred: CCD_CRED });
-  await ctx.exposeFunction("e2eSent", (account, receiveName, parameter) => {
+  // What the sponsor co-signed for this account goes "on chain", as a direct send would.
+  await ctx.exposeFunction("e2eSentSponsored", (account) => {
+    const p = sponsoredFor.get(account);
+    if (!p) throw new Error("nothing sponsored for this account");
+    sponsoredFor.delete(account); sponsoredSent++;
+    return sentOnChain(account, p.receiveName, Buffer.from(p.message, "hex").toString("utf8"));
+  });
+  await ctx.exposeFunction("e2eSent", (account, receiveName, parameter) => sentOnChain(account, receiveName, parameter));
+  const sentOnChain = (account, receiveName, parameter) => {
     const p = JSON.parse(parameter);
     if (receiveName === "CIS-8004.register") registryChain.push({ token_id: 9000 + registryChain.length + 1, token_address: `BADGE${9000 + registryChain.length + 1}`, owner_account: account, agent_uri: p.agent_uri.Some[0], metadata_hash_hex: p.metadata_hash, status: "Active" });
     if (receiveName === "CIS-8004.setAgentURI") { const a = registryChain.find((x) => String(x.token_id) === String(p.token_id)); if (a) a.metadata_hash_hex = p.metadata_hash; }
     return `${receiveName === "CIS-8004.register" ? "aa" : "bb"}${"0".repeat(62)}`;
-  });
+  };
   agentAddress = (await api("GET", "/api/state")).body.agents[0]?.address ?? null;
   await pg.goto(`${W}/#/account`); await pg.waitForTimeout(1200);
   await shot("account-concordium-id-card");
@@ -367,7 +392,7 @@ try {
   log("someone else's badge:", said.at(-1));
   // The refusal is a 403, which the browser logs as a failed load: expected here, not a page error.
   for (let i = pageErrors.length - 1; i >= 0; i--) if (/status of 403/.test(pageErrors[i])) pageErrors.splice(i, 1);
-  if (!/not to 45R4qE…FP7J/.test(said.at(-1) ?? "")) note("another person's Concordium badge was not refused");
+  if (!said.at(-1)?.includes(`not to ${CCD_ACCOUNT.slice(0, 6)}…${CCD_ACCOUNT.slice(-4)}`)) note("another person's Concordium badge was not refused");
   answer = BADGE_MINE;
   await pg.click('button[data-act="badge"]');
   await pg.waitForTimeout(1800);
@@ -389,6 +414,8 @@ try {
   const made = (await api("GET", "/api/state")).body.agents[0];
   log("own badge:", JSON.stringify(made.concordium ?? null), "| card stage:", made.concordiumCard?.stage, "|", (await pg.textContent("#msg")).trim());
   if (!made.concordium || made.concordium.owner !== CCD_ACCOUNT || !/^BADGE9/.test(made.concordium.badge)) note("the agent didn't get its own Concordium badge");
+  log("own badge, free (sponsored) transactions:", sponsoredSent);
+  if (sponsoredSent !== 2) note(`the own badge took ${sponsoredSent} sponsored transactions, not 2 (register, setAgentURI)`);
   const served = made.concordiumCard?.id ? await (await fetch(`${W}/a/${made.concordiumCard.id}/agent-card.json`)).text() : "";
   if (!served.includes(`cis-2:${made.concordium?.badge}`)) note("the served Agent Card doesn't carry the agent's badge");
   await pg.goto(`${W}/#/agents`); await pg.waitForTimeout(1500);

@@ -102,7 +102,7 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
     res.json({ ok: true, memory: { rss_mb: mb(rss), heap_mb: mb(heapUsed), heap_total_mb: mb(heapTotal), heap_limit_mb: mb(getHeapStatistics().heap_size_limit), external_mb: mb(external) }, uptime_s: Math.round(process.uptime()) });
   });
   // What the sign-in page offers.
-  app.get("/api/config", (_req, res) => res.json({ wallet: signInWithWallet, solana: signInWithWallet && !!accounts.solanaEnabled, xaman: signInWithWallet && !!accounts.xamanEnabled, algorand: signInWithWallet && !!accounts.algorandEnabled, xrpl: !!accounts.xrplEnabled, email: signInWithWallet && !!accounts.emailEnabled, password: auth.hasPassword, telegram: !!telegram?.username, whatsapp: !!whatsapp?.enabled, onramp: !!onramp?.enabled, concordiumId: !!concordiumId?.enabled, agentBadges: !!agentBadges?.enabled }));
+  app.get("/api/config", (_req, res) => res.json({ wallet: signInWithWallet, solana: signInWithWallet && !!accounts.solanaEnabled, xaman: signInWithWallet && !!accounts.xamanEnabled, algorand: signInWithWallet && !!accounts.algorandEnabled, xrpl: !!accounts.xrplEnabled, email: signInWithWallet && !!accounts.emailEnabled, password: auth.hasPassword, telegram: !!telegram?.username, whatsapp: !!whatsapp?.enabled, onramp: !!onramp?.enabled, concordiumId: !!concordiumId?.enabled, agentBadges: !!agentBadges?.enabled, agentBadgesFree: agentBadges?.freeNetworks ?? [] }));
 
   // ---------- feedback ----------
   // POST /feedback (anyone) and POST /v1/feedback (an agent, with its key; the connector's MCP tool feedback uses the
@@ -589,6 +589,13 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
     if (!out) return res.set("cache-control", "no-store").json({ pending: true });
     await req.wallet.setAgentCard(agent.id, out.card);
     res.set("cache-control", "no-store").json({ tx: out.tx, badge: out.card.badge, tokenId: out.card.tokenId, owner: out.card.owner, network: out.card.network });
+  }));
+  // The current step's transaction, co-signed by Concordium's registry sponsor service (it pays the fee).
+  owner.post("/agents/:id/concordium/sponsor", wrap(async (req, res) => {
+    if (!agentBadges?.sponsored) return noBadges(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (!agent.concordiumCard || !["register", "pin"].includes(agent.concordiumCard.stage)) return res.status(409).json({ error: "not_started", message: "Start again." });
+    res.set("cache-control", "no-store").json(await agentBadges.sponsor({ card: agent.concordiumCard }));
   }));
   owner.post("/agents/:id/concordium/pinned", wrap(async (req, res) => {
     if (!agentBadges?.enabled) return noBadges(res);

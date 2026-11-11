@@ -5,7 +5,8 @@
     "build": "esbuild entry.js --bundle --minify --format=iife --platform=browser --target=es2020 --define:global=window --legal-comments=eof --outfile=../../public/app/concordium.js"
   },
   "dependencies": {
-    "@concordium/web-sdk": "12.0.2"
+    "@concordium/web-sdk": "12.0.2",
+    "buffer": "6.0.3"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
