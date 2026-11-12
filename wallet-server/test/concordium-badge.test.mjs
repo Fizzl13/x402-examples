@@ -7,7 +7,7 @@ import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { canonicalJson, inputHash } from "x402-safe-fetch";
 import { memoryStore } from "../src/store.js";
 import { createWallet } from "../src/wallet.js";
-import { createSellerBadges, acceptsFor } from "../src/concordium-badge.js";
+import { createSellerBadges, acceptsFor, FIND_NETWORKS } from "../src/concordium-badge.js";
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const SHOP = "0x1111111111111111111111111111111111111111";
@@ -72,6 +72,19 @@ test("createSellerBadges: Doctor's answer kept a while, asked once at a time, a 
   assert.equal(d.calls[1].url, "https://seller.test/x");
   assert.equal(await badges.check("http://plain.test/x"), null, "only https sellers");
   assert.equal(badges.known("https://seller.test/x").verdict, "verified");
+});
+
+test("Find asks Doctor about the payTos on the chains this wallet pays on, kept apart from other answers", async () => {
+  const d = doctor((url, accepts) => (accepts ? borrowed : verified));
+  const badges = createSellerBadges({ doctorUrl: "https://doctor.example", fetch: d.fetch });
+  assert.deepEqual(FIND_NETWORKS, ["eip155", "ccd"]);
+  assert.equal((await badges.check("https://shop.example/x", null, FIND_NETWORKS)).verdict, "verified");
+  assert.deepEqual(d.calls.at(-1).networks, ["eip155", "ccd"]);
+  assert.equal(d.calls.at(-1).accepts, undefined);
+  await badges.check("https://shop.example/x");
+  assert.equal(d.calls.length, 2, "without networks it is another question");
+  assert.equal(d.calls.at(-1).networks, undefined);
+  assert.equal(badges.known("https://shop.example/x", null, FIND_NETWORKS).verdict, "verified");
 });
 
 test("a seller whose badge doesn't hold up for this payTo is stopped; Doctor is asked about the payTo being paid", async () => {

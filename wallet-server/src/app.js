@@ -16,6 +16,7 @@ import { WALLET_MCP, WALLET_MCPB, WALLET_MCP_VERSION } from "./mcp-package.js";
 import { createConnector } from "./connector.js";
 import feedbackModule from "./feedback.cjs";
 import { receiptsCsv } from "./receipts.js";
+import { FIND_NETWORKS } from "./concordium-badge.js";
 
 const DASHBOARD = fileURLToPath(new URL("../public/index.html", import.meta.url));
 // A dated comparison with Coinbase for Agents (Coinbase MCP and Coinbase Wallet MCP), with its sources.
@@ -471,7 +472,7 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
   owner.post("/seller-badges", wrap(async (req, res) => {
     const urls = Array.isArray(req.body?.urls) ? [...new Set(req.body.urls.filter((u) => typeof u === "string" && /^https:\/\//i.test(u) && u.length <= 500))].slice(0, 10) : [];
     if (!sellerBadges?.enabled || !urls.length) return res.json({ badges: {} });
-    const found = await Promise.all(urls.map(async (u) => [u, await sellerBadges.check(u)]));
+    const found = await Promise.all(urls.map(async (u) => [u, await sellerBadges.check(u, null, FIND_NETWORKS)]));
     res.set("cache-control", "no-store").json({ badges: Object.fromEntries(found.filter(([, b]) => b).map(([u, b]) => [u, { verdict: b.verdict, network: b.network, tokenId: b.tokenId, facts: b.facts }])) });
   }));
   owner.get("/purchases", wrap(async (req, res) => res.json({ purchases: await req.wallet.purchases({ agent: typeof req.query.agent === "string" ? req.query.agent : null, limit: req.query.limit }) })));

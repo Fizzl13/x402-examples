@@ -2096,9 +2096,9 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   const CCD_FACTS = { adult: "18+", "eu-residence": "lives in the EU", "eu-nationality": "EU national", "id-document-valid": "valid ID" };
   const ccdFacts = (b) => (b?.facts ?? []).map((f) => CCD_FACTS[f] ?? f).join(", ");
   const ccdTag = (b) => !b ? "" : b.verdict === "verified"
-    ? `<span class="ccdtag ok" title="Verified by Concordium: agent #${esc(b.tokenId ?? "?")} in Concordium's Agent Registry${b.network ? ` (${esc(b.network)})` : ""}, owned by an identity-verified account; the payout address is the agent's${ccdFacts(b) ? `. Proven: ${esc(ccdFacts(b))}` : ""}">✓ Concordium</span>`
+    ? `<span class="ccdtag ok" title="Verified by Concordium: agent #${esc(b.tokenId ?? "?")} in Concordium's Agent Registry${b.network ? ` (${esc(b.network)})` : ""}, owned by an identity-verified account; its payout addresses on the chains this wallet pays on (EVM chains, Concordium) are the agent's${ccdFacts(b) ? `. Proven: ${esc(ccdFacts(b))}` : ""}">✓ Concordium</span>`
     : b.verdict === "problem" ? `<span class="ccdtag bad" title="${esc(b.summary ?? "This seller shows a Concordium badge that doesn't hold up")}">⚠ Badge doesn't hold</span>`
-    : `<span class="ccdtag mid" title="A Concordium badge, but not every payout address could be tied to it">Concordium badge</span>`;
+    : `<span class="ccdtag mid" title="A Concordium badge, but not every payout address on the chains this wallet pays on could be tied to it">Concordium badge</span>`;
   const ccdStep = (b) => b.verdict === "verified"
     ? ["ok", "Seller verified by Concordium", `agent #${esc(b.tokenId ?? "?")} in Concordium's Agent Registry${b.network ? ` (${esc(b.network)})` : ""}: its owner has a verified identity, and this payout address is the agent's${ccdFacts(b) ? `. Proven with a zero-knowledge proof: ${esc(ccdFacts(b))}` : ""}`]
     : b.verdict === "problem" ? ["bad", "Seller's Concordium badge doesn't hold up", esc(b.summary ?? "")]
