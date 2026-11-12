@@ -14,7 +14,7 @@ import { createAccounts, paymentLines } from "../src/accounts.js";
 import { memoryStore } from "../src/store.js";
 import { receiptOf, receiptMemo } from "../src/concordium-receipt.js";
 import { readFileSync } from "node:fs";
-import { concordiumOffer, askedFacts, buyerChallenge, proofProblem, preparedProblem, CONCORDIUM_MAINNET, CONCORDIUM_TESTNET } from "../src/connector-concordium.js";
+import { concordiumOffer, concordiumOffers, label, askedFacts, buyerChallenge, proofProblem, preparedProblem, CONCORDIUM_MAINNET, CONCORDIUM_TESTNET } from "../src/connector-concordium.js";
 
 const PASSWORD = "correct horse battery staple";
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
@@ -25,7 +25,7 @@ const PAY_TO = account(), SPONSOR = account(), OWNER = account();
 // The seller's facilitator: /prepare answers with a sponsored transaction as Transaction.toJSON shapes it.
 // receipts: true answers with a receipt as the facilitator does since receipts (its memo), "tampered" with one for
 // another amount.
-function facilitator({ change = null, receipts = false } = {}) {
+function facilitator({ change = null, receipts = false, poor = [] } = {}) {
   const asked = [];
   const made = [];
   const tickets = new Set();
@@ -40,6 +40,7 @@ function facilitator({ change = null, receipts = false } = {}) {
       return res.end(JSON.stringify(ok ? { valid: true, payer: OWNER } : { valid: false, reason: "the transaction's memo is not this receipt's" }));
     }
     asked.push(body);
+    if (poor.includes(body.paymentRequirements?.asset)) { res.statusCode = 400; return res.end(JSON.stringify({ error: "insufficient_funds" })); }
     if (body.paymentRequirements?.extra?.buyerProof && !body.extensions?.["concordium-buyer-proof"]) { res.statusCode = 403; return res.end(JSON.stringify({ error: "buyer_proof_required", message: "prove adult" })); }
     const ticket = randomBytes(24).toString("base64url");
     tickets.add(ticket);
@@ -53,9 +54,9 @@ function facilitator({ change = null, receipts = false } = {}) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}`, asked, tickets, made, landed })));
 }
 // A seller asking USDR on Concordium, paid sponsor-first; `refuse` makes it refuse a payment that was sent.
-function seller(fac, { facts = null, refuse = false } = {}) {
+function seller(fac, { facts = null, refuse = false, assets = [["USDR", "50000"]] } = {}) {
   const seen = [];
-  const accept = { scheme: "exact", network: CONCORDIUM_MAINNET, amount: "50000", asset: "USDR", payTo: PAY_TO, maxTimeoutSeconds: 120, extra: { feePayer: SPONSOR, decimals: 6, prepare: `${fac.url}/prepare`, ...(facts ? { buyerProof: facts } : {}) } };
+  const accepts = assets.map(([asset, amount]) => ({ scheme: "exact", network: CONCORDIUM_MAINNET, amount, asset, payTo: PAY_TO, maxTimeoutSeconds: 120, extra: { feePayer: SPONSOR, decimals: 6, prepare: `${fac.url}/prepare`, ...(facts ? { buyerProof: facts } : {}) } }));
   const server = http.createServer(async (req, res) => {
     for await (const _ of req) { /* drain */ }
     const header = req.headers["payment-signature"];
@@ -72,7 +73,7 @@ function seller(fac, { facts = null, refuse = false } = {}) {
       res.setHeader("payment-response", Buffer.from(JSON.stringify({ success: false, errorReason: "invalid_payload" })).toString("base64"));
     }
     res.statusCode = 402;
-    res.setHeader("payment-required", Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: `http://${req.headers.host}${req.url}` }, accepts: [accept] })).toString("base64"));
+    res.setHeader("payment-required", Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: `http://${req.headers.host}${req.url}` }, accepts })).toString("base64"));
     res.end("{}");
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}`, seen })));
@@ -85,6 +86,8 @@ async function boot(extra = {}) {
     if (u.startsWith("https://doctor.test/api/trust")) return Response.json({ days_checked: 30, days_payable: 30, last_scan: { verdict: u.includes("nogo") ? "no_go" : "go" } });
     // Concordium's wallet proxy: the paying account's recent transactions (extra.chain, newest first).
     if (u.startsWith("https://wp.test/v3/accTransactions/")) return Response.json({ transactions: extra.chain?.() ?? [] });
+    // Its chain parameters: the CCD/euro rate the chain prices fees with (12 Nov 2026: about 352.5 CCD per euro).
+    if (u === "https://wp.test/v0/chainParameters") return extra.rateDown ? new Response("{}", { status: 503 }) : Response.json({ microGTUPerEuro: { denominator: 35769558433, numerator: 12608753779068010496 } });
     throw new Error(`unexpected ${u}`);
   };
   const store = memoryStore();
@@ -394,4 +397,57 @@ test("findSent: a CCD payment by its memo on the wallet proxy; older transaction
 test("the wallet's receipt module is the facilitator's (one definition of a receipt)", () => {
   const body = (f) => readFileSync(new URL(f, import.meta.url), "utf8").split("\n").filter((l) => !l.startsWith("// The same file as")).join("\n");
   assert.equal(body("../src/concordium-receipt.js"), body("../../concordium-facilitator/src/receipt.js"));
+});
+
+test("concordium offers: CCD on mainnet at the chain's rate, after USDR in the seller's order; none without a rate", () => {
+  const usdr = { scheme: "exact", network: CONCORDIUM_MAINNET, amount: "50000", asset: "USDR", payTo: PAY_TO, extra: { feePayer: SPONSOR, prepare: "https://ccd.example/prepare" } };
+  const ccd = { ...usdr, asset: "CCD", amount: "16000000" };
+  const usdPerCcd = 1e6 / (352.5e6 * 0.9); // the chain's rate on 12 Nov 2026, 0.90 euro per dollar
+  const both = concordiumOffers({ x402Version: 2, accepts: [usdr, ccd] }, { usdPerCcd });
+  assert.deepEqual(both.map((o) => [o.asset, o.amount]), [["USDR", "50000"], ["CCD", "16000000"]]);
+  assert.ok(both[1].price > 0.05 && both[1].price < 0.051, String(both[1].price));
+  assert.deepEqual(concordiumOffers({ x402Version: 2, accepts: [usdr, ccd] }).map((o) => o.asset), ["USDR"], "no rate: no CCD on mainnet");
+  assert.equal(concordiumOffer({ x402Version: 2, accepts: [ccd] }), null);
+  assert.equal(label(both[0], both.slice(1)), "USDR or CCD on Concordium (Concordium Wallet)");
+  assert.equal(label(both[0]), "USDR on Concordium (Concordium Wallet)");
+});
+
+test("concordium: a seller asks USDR or CCD, the owner's account holds no USDR: the wallet pays CCD", async () => {
+  const s = await boot();
+  const fac = await facilitator({ receipts: true, poor: ["USDR"] });
+  const shop = await seller(fac, { assets: [["USDR", "50000"], ["CCD", "16000000"]] });
+  try {
+    const client = await connect(s.base);
+    const a = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } })).structuredContent;
+    assert.deepEqual([a.status, a.price_usd, a.pay_with], ["waiting_for_owner", 0.05, ["USDR or CCD on Concordium (Concordium Wallet)"]]);
+    const id = a.payment_id;
+    const v = await (await fetch(`${s.base}/connector/payments/${id}`)).json();
+    assert.deepEqual([v.token, v.options.concordium.assets], ["USDR", ["USDR", "CCD"]]);
+    const t = await (await fetch(`${s.base}/connector/payments/${id}/concordium`, json({ from: OWNER }))).json();
+    assert.deepEqual(fac.asked.map((b) => b.paymentRequirements.asset), ["USDR", "CCD"], "USDR first, then CCD");
+    assert.deepEqual([t.expect.asset, t.expect.amount, t.expect.payTo], ["CCD", "16000000", PAY_TO]);
+    const w = await (await fetch(`${s.base}/connector/payments/${id}`)).json();
+    assert.equal(w.token, "CCD", "the page now shows CCD");
+    assert.ok(w.price > 0.05 && w.price < 0.051, String(w.price));
+    const hash = randomBytes(32).toString("hex");
+    const paid = await (await fetch(`${s.base}/connector/payments/${id}/concordium/sent`, json({ hash }))).json();
+    assert.equal(paid.status, "done");
+    assert.deepEqual([shop.seen[0].accepted.asset, shop.seen[0].accepted.amount], ["CCD", "16000000"], "the seller is paid for its CCD option");
+    const [receipt] = await s.accounts.walletFor("admin").purchases();
+    assert.deepEqual(receipt.amounts, ["16 CCD"]);
+    await client.close();
+  } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+});
+
+test("concordium: a seller that asks only CCD while the chain's rate can't be read is not paid on Concordium", async () => {
+  const s = await boot({ rateDown: true });
+  const fac = await facilitator();
+  const shop = await seller(fac, { assets: [["CCD", "16000000"]] });
+  try {
+    const client = await connect(s.base);
+    const r = await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } });
+    assert.match(JSON.stringify(r), /doesn't take/);
+    assert.equal(fac.asked.length, 0);
+    await client.close();
+  } finally { s.server.close(); fac.server.close(); shop.server.close(); }
 });

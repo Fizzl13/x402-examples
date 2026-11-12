@@ -19,8 +19,10 @@ import { receiptOf, canonicalReceipt, receiptMemo, receiptProblem } from "./conc
 export const CONCORDIUM_MAINNET = "ccd:9dd9ca4d19e9393877d2c44b70f89acb";
 export const CONCORDIUM_TESTNET = "ccd:4221332d34e1694168c2a0c0b3fd0f27";
 const NETWORKS = { [CONCORDIUM_MAINNET]: { name: "Concordium", key: "mainnet" }, [CONCORDIUM_TESTNET]: { name: "Concordium testnet", key: "testnet" } };
-// Mainnet: the dollar stablecoins x402 sellers ask for, priced 1:1. Testnet: anything, worth nothing.
+// Mainnet: the dollar stablecoins x402 sellers ask for, priced 1:1, and CCD at the chain's own rate (usdPerCcd, from
+// src/ccd-rate.js). Testnet: anything, worth nothing.
 const MAINNET_DOLLARS = { USDR: 6 };
+const isCcd = (asset) => String(asset).toUpperCase() === "CCD";
 export const BUYER_PROOF_EXTENSION = "concordium-buyer-proof";
 export const FACTS = ["adult", "eu-residence", "eu-nationality", "id-document-valid"];
 const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
@@ -35,10 +37,12 @@ export function askedFacts(extra) {
   return [...new Set(list)];
 }
 
-// The Concordium "exact" offer in an x402 v2 challenge that this wallet can pay sponsor-first. null: none.
-// allowHttp: a plain-http prepare endpoint too (tests and local runs, with allowPrivate).
-export function concordiumOffer(challenge, { allowHttp = false } = {}) {
-  if (!challenge || Number(challenge.x402Version) !== 2 || !Array.isArray(challenge.accepts)) return null;
+// The Concordium "exact" offers in an x402 v2 challenge that this wallet can pay sponsor-first, in the seller's order
+// (x402 Doctor: USDR, then CCD). allowHttp: a plain-http prepare endpoint too (tests and local runs, with allowPrivate).
+// usdPerCcd: dollars per CCD; without it a CCD offer on mainnet is left out.
+export function concordiumOffers(challenge, { allowHttp = false, usdPerCcd = null } = {}) {
+  const offers = [];
+  if (!challenge || Number(challenge.x402Version) !== 2 || !Array.isArray(challenge.accepts)) return offers;
   for (const a of challenge.accepts) {
     const net = NETWORKS[a?.network];
     if (a?.scheme !== "exact" || !net) continue;
@@ -50,17 +54,22 @@ export function concordiumOffer(challenge, { allowHttp = false } = {}) {
     try { prepare = new URL(String(extra.prepare ?? "")); } catch { continue; }
     if (!(prepare.protocol === "https:" || (allowHttp && prepare.protocol === "http:")) || prepare.username || prepare.password) continue;
     const testnet = net.key === "testnet";
-    const decimals = MAINNET_DOLLARS[a.asset];
-    if (!testnet && decimals === undefined) continue;
+    const ccd = isCcd(a.asset);
+    const decimals = ccd ? 6 : MAINNET_DOLLARS[a.asset];
+    if (!testnet && (decimals === undefined || (ccd && !(usdPerCcd > 0)))) continue;
     const facts = askedFacts(extra);
     if (facts === null) continue;
-    return {
+    const price = testnet ? 0 : ccd ? Number(((Number(amount) / 1e6) * usdPerCcd).toFixed(6)) : Number(amount) / 10 ** decimals;
+    offers.push({
       network: a.network, networkName: net.name, networkKey: net.key, testnet, accepted: a, resource: challenge.resource ?? null, amount, asset: a.asset,
-      price: testnet ? 0 : Number(amount) / 10 ** decimals, payTo: a.payTo, feePayer: extra.feePayer, prepare: prepare.href, facts,
-    };
+      price, payTo: a.payTo, feePayer: extra.feePayer, prepare: prepare.href, facts,
+    });
   }
-  return null;
+  return offers;
 }
+
+// The first of those offers, or null.
+export const concordiumOffer = (challenge, opts) => concordiumOffers(challenge, opts)[0] ?? null;
 
 // The challenge a buyer proof is made for: tied to one network and the account that pays (the facilitator recomputes it).
 export const buyerChallenge = (networkKey, account) => createHash("sha256").update(`concordium-x402-buyer-proof:v1|${networkKey}|${account}`).digest("hex");
@@ -93,8 +102,9 @@ export async function prepareAt(offer, sender, proof, { fetch: fetchImpl, ua, ti
     j = await res.json();
   } catch { return { error: "The seller's Concordium facilitator can't be reached right now. Try again in a minute." }; }
   if (res.status !== 200 || !j?.transaction || typeof j.ticket !== "string") {
-    const why = j?.error === "insufficient_funds" ? "That account has too little to pay this." : j?.message || j?.error || `HTTP ${res.status}`;
-    return { error: `The seller's facilitator didn't prepare the payment: ${String(why).slice(0, 300)}` };
+    const insufficient = j?.error === "insufficient_funds";
+    const why = insufficient ? "That account has too little to pay this." : j?.message || j?.error || `HTTP ${res.status}`;
+    return { error: `The seller's facilitator didn't prepare the payment: ${String(why).slice(0, 300)}`, ...(insufficient ? { insufficient } : {}) };
   }
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(j.ticket) || JSON.stringify(j.transaction).length > 16_000) return { error: "The seller's facilitator answered with something that isn't a payment." };
   let receipt = null;
@@ -124,4 +134,8 @@ export function preparedProblem(tx, offer, sender, nowS) {
 }
 
 // What the agent and page call this way to pay.
-export const label = (offer) => (offer.testnet ? `${offer.asset} on Concordium testnet (Concordium Wallet)` : `${offer.asset} on Concordium (Concordium Wallet)`);
+// more: the seller's other Concordium offers this wallet pays when the account holds too little of the first.
+export const label = (offer, more = []) => {
+  const assets = [...new Set([offer.asset, ...more.map((o) => o.asset)])].join(" or ");
+  return offer.testnet ? `${assets} on Concordium testnet (Concordium Wallet)` : `${assets} on Concordium (Concordium Wallet)`;
+};

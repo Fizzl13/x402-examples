@@ -33,9 +33,10 @@ import { isPrivateAddress } from "./catalog.js";
 import { xrplOffer, signWindow, paymentTx, checkSigned, createXaman, createXrplReader, XRPL_MAINNET } from "./connector-xaman.js";
 import { solanaOffer, paymentMessage, unsignedTransaction, checkSigned as checkSolana, createSolanaReader, signatureOf, SOLANA_MAINNET } from "./connector-solana.js";
 import { isSolanaAddress } from "./solana.js";
-import { concordiumOffer, isConcordiumAccount, buyerChallenge, proofProblem, prepareAt, preparedProblem, label as concordiumLabel, BUYER_PROOF_EXTENSION } from "./connector-concordium.js";
+import { CONCORDIUM_MAINNET, concordiumOffers, isConcordiumAccount, buyerChallenge, proofProblem, prepareAt, preparedProblem, label as concordiumLabel, BUYER_PROOF_EXTENSION } from "./connector-concordium.js";
 import { findSent } from "./concordium-find.js";
 import { WALLET_PROXY } from "./concordium-id.js";
+import { createCcdRate } from "./ccd-rate.js";
 import { AuthCaptureEvmScheme } from "@x402/evm/auth-capture/client";
 
 export const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -195,7 +196,9 @@ async function readText(res, limit) {
   return text;
 }
 
-export function createPayments({ accounts, store, usage, csp, approveHtml, presignUrl, doctorUrl = "https://x402-doctor.fizzl.eu", baseRpc = "https://mainnet.base.org", xaman = null, xrplRpc, solanaRpc, fetch: fetchImpl = globalThis.fetch, sellerFetch = globalThis.fetch, lookup = (h) => dnsLookup(h, { all: true }), allowPrivate = false, statusWaitMs = STATUS_WAIT_MS, paidTimeoutMs = PAID_TIMEOUT_MS, retryPauseMs = RETRY_PAUSE_MS, walletProxy = WALLET_PROXY, version = "0", now = () => Date.now(), refusals = undefined, cardBuy = false, walletConnectProjectId = null }) {
+export function createPayments({ accounts, store, usage, csp, approveHtml, presignUrl, doctorUrl = "https://x402-doctor.fizzl.eu", baseRpc = "https://mainnet.base.org", xaman = null, xrplRpc, solanaRpc, fetch: fetchImpl = globalThis.fetch, sellerFetch = globalThis.fetch, lookup = (h) => dnsLookup(h, { all: true }), allowPrivate = false, statusWaitMs = STATUS_WAIT_MS, paidTimeoutMs = PAID_TIMEOUT_MS, retryPauseMs = RETRY_PAUSE_MS, walletProxy = WALLET_PROXY, ccdRate = undefined, version = "0", now = () => Date.now(), refusals = undefined, cardBuy = false, walletConnectProjectId = null }) {
+  // CCD on Concordium mainnet in dollars (src/ccd-rate.js), read only when a seller asks CCD.
+  const ccdUsd = ccdRate === undefined ? createCcdRate({ walletProxy: walletProxy?.mainnet, eurPerUsd: process.env.CONCORDIUM_EUR_PER_USD, fetch: fetchImpl, now }) : ccdRate;
   // With Coinbase Onramp on (ONRAMP_KEY), a wallet without enough USDC can be topped up with a card from the dashboard.
   const cardHint = (origin) => (cardBuy ? ` No crypto yet? Buy USDC with a card at ${origin}/?fund=1 (Coinbase sends it straight to the wallet on Base; Fizzl never holds the money).` : "");
   // The seller hears why the connector didn't ask the owner to pay, when its 402 names a refusal url on its own site
@@ -349,15 +352,21 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     const base = baseOffer(challenge) ?? escrowOffer(challenge);
     const sol = solanaOffer(challenge);
     const xrpl = xm ? xrplOffer(challenge) : null;
-    const ccd = concordiumOffer(challenge, { allowHttp: allowPrivate });
-    if (!base && !sol && !xrpl && !ccd) tellSeller(account, challenge, url, "network_unsupported", "Fizzl Agent Wallet pays USDC on Base or Solana, RLUSD on the XRP Ledger, or USDR on Concordium").catch(() => {});
+    // CCD on mainnet is valued at the chain's own rate (src/ccd-rate.js), asked only when the seller offers CCD there.
+    const asksCcd = Array.isArray(challenge?.accepts) && challenge.accepts.some((a) => a?.network === CONCORDIUM_MAINNET && String(a?.asset).toUpperCase() === "CCD");
+    const ccds = concordiumOffers(challenge, { allowHttp: allowPrivate, usdPerCcd: asksCcd && ccdUsd ? await ccdUsd.usdPerCcd() : null });
+    const ccd = ccds[0] ?? null;
+    if (!base && !sol && !xrpl && !ccd) tellSeller(account, challenge, url, "network_unsupported", "Fizzl Agent Wallet pays USDC on Base or Solana, RLUSD on the XRP Ledger, or USDR or CCD on Concordium").catch(() => {});
     if (!base && !sol && !xrpl && !ccd) return { error: `This API doesn't take USDC on Base or Solana${xm ? " or RLUSD on the XRP Ledger" : ""}, which is what the connector pays with for now. It offers: ${offered(challenge).join(", ") || "nothing readable"}. Need it? Tell Fizzl with the feedback tool (free).` };
     // An escrowed offer may cost up to MAX_ESCROW_USD; everything else up to MAX_PRICE_USD.
     const within = (price, escrowed = false) => price <= Math.min(cap, escrowed ? MAX_ESCROW_USD : MAX_PRICE_USD);
     let offer = base && within(usd(base.amount), !!base.escrow) ? base : null;
     const onSol = sol && within(sol.price) ? sol : null;
     const onXrpl = xrpl && within(xrpl.price) ? xrpl : null;
-    const onCcd = ccd && within(ccd.price) ? ccd : null;
+    // Every Concordium offer within the limits, in the seller's order: the first is asked first, the others when the
+    // owner's account holds too little of it (the prepare step below).
+    const ccdOk = ccds.filter((o) => within(o.price));
+    const onCcd = ccdOk[0] ?? null;
     if (!offer && !onSol && !onXrpl && !onCcd) {
       const asked = Math.min(...[base && usd(base.amount), sol?.price, xrpl?.price, ccd?.price].filter(Boolean));
       const most = base?.escrow ? MAX_ESCROW_USD : MAX_PRICE_USD;
@@ -392,7 +401,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     let r = {
       id: randomBytes(24).toString("base64url"), account, agentId: agent.id, agentName: agent.name, status: "waiting", origin,
       url, method, headers: h, body: sendBody ?? null, reason: typeof reason === "string" ? reason.trim().slice(0, 300) || null : null,
-      offer, sol: onSol, xrpl: onXrpl, ccd: onCcd, idExt: paymentIdDeclaration(challenge), previous: previous ?? null, price, from: owner && offer ? getAddress(owner) : null, pick: !owner, screened: listed.every((x) => x === false), record, checks, createdAt: now(), expiresAt: now() + WAIT_MS,
+      offer, sol: onSol, xrpl: onXrpl, ccd: onCcd, ccdMore: ccdOk.slice(1), idExt: paymentIdDeclaration(challenge), previous: previous ?? null, price, from: owner && offer ? getAddress(owner) : null, pick: !owner, screened: listed.every((x) => x === false), record, checks, createdAt: now(), expiresAt: now() + WAIT_MS,
     };
     await putReq(r);
     const host = new URL(url).host;
@@ -422,7 +431,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   }
   function agentView(r, origin) {
     const base = { payment_id: r.id, price_usd: r.price, seller: new URL(r.url).host };
-    if (OPEN.has(r.status)) return { status: "waiting_for_owner", ...base, approve_url: `${origin}/approve/${r.id}`, expires_in_s: Math.max(0, Math.round((r.expiresAt - now()) / 1000)), pay_with: [...(r.offer ? ["USDC on Base"] : []), ...(r.sol ? ["USDC on Solana (Phantom)"] : []), ...(r.xrpl ? ["RLUSD on the XRP Ledger (Xaman)"] : []), ...(r.ccd ? [concordiumLabel(r.ccd)] : [])], ...(r.checks ? { checks: r.checks } : {}), ...(r.xaman?.pushed ? { note: "The payment is also in your user's Xaman app." } : {}), ...(r.previous ? { warning: `${again(r.previous)} Tell your user before they sign this one.`, previous_payment_id: r.previous.id } : {}) };
+    if (OPEN.has(r.status)) return { status: "waiting_for_owner", ...base, approve_url: `${origin}/approve/${r.id}`, expires_in_s: Math.max(0, Math.round((r.expiresAt - now()) / 1000)), pay_with: [...(r.offer ? ["USDC on Base"] : []), ...(r.sol ? ["USDC on Solana (Phantom)"] : []), ...(r.xrpl ? ["RLUSD on the XRP Ledger (Xaman)"] : []), ...(r.ccd ? [concordiumLabel(r.ccd, r.ccdMore ?? [])] : [])], ...(r.checks ? { checks: r.checks } : {}), ...(r.xaman?.pushed ? { note: "The payment is also in your user's Xaman app." } : {}), ...(r.previous ? { warning: `${again(r.previous)} Tell your user before they sign this one.`, previous_payment_id: r.previous.id } : {}) };
     if (r.status === "paying") return { status: "paying", ...base };
     if (r.status === "expired") return { status: "expired", ...base, note: "Your user didn't sign within 15 minutes. Nothing was paid; ask again if it's still needed." };
     if (r.status === "denied") return { status: "denied", ...base, note: "Your user said no. Nothing was paid." };
@@ -452,7 +461,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   const ownerView = (r) => ({
     status: r.status, agent: r.agentName, seller: new URL(r.url).host, url: r.url, method: r.method, reason: r.reason,
     price: r.price, ...VIA[via(r)](r), from: r.from, pick: !!r.pick, screened: r.screened, record: r.record,
-    options: { base: r.offer ? { price: usd(r.offer.amount), payTo: r.offer.payTo, ...(r.offer.escrow ? { escrow: r.offer.escrow } : {}) } : null, solana: r.sol ? { price: r.sol.price, payTo: r.sol.payTo } : null, xrpl: r.xrpl ? { price: r.xrpl.price, payTo: r.xrpl.payTo, seconds: signWindow(r.xrpl).seconds } : null, concordium: r.ccd ? { price: r.ccd.price, payTo: r.ccd.payTo, asset: r.ccd.asset, amount: r.ccd.amount, network: r.ccd.networkName, testnet: r.ccd.testnet, feePayer: r.ccd.feePayer, facts: r.ccd.facts, walletConnect: wcId } : null },
+    options: { base: r.offer ? { price: usd(r.offer.amount), payTo: r.offer.payTo, ...(r.offer.escrow ? { escrow: r.offer.escrow } : {}) } : null, solana: r.sol ? { price: r.sol.price, payTo: r.sol.payTo } : null, xrpl: r.xrpl ? { price: r.xrpl.price, payTo: r.xrpl.payTo, seconds: signWindow(r.xrpl).seconds } : null, concordium: r.ccd ? { price: r.ccd.price, payTo: r.ccd.payTo, asset: r.ccd.asset, assets: [r.ccd.asset, ...(r.ccdMore ?? []).map((o) => o.asset)], amount: r.ccd.amount, network: r.ccd.networkName, testnet: r.ccd.testnet, feePayer: r.ccd.feePayer, facts: r.ccd.facts, walletConnect: wcId } : null },
     xaman: r.xaman && OPEN.has(r.status) ? { url: r.xaman.url, qr: r.xaman.qr, pushed: r.xaman.pushed, until: r.xaman.until } : null,
     paidWith: r.paidWith ?? null, note: r.note ?? null, expiresAt: r.expiresAt, error: r.error ?? null, warning: r.previous && OPEN.has(r.status) ? again(r.previous) : null,
     result: r.result ? { httpStatus: r.result.httpStatus, settlement: r.result.settlement ?? null, receipt: !!r.result.purchaseId, injection: !!r.result.check?.injection, delivered: r.result.check?.delivered ?? null } : null,
@@ -763,18 +772,30 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     }
     const problem = await urlProblem(r.ccd.prepare);
     if (problem) return res.status(400).json({ error: "bad_facilitator", message: `The seller's facilitator: ${problem}` });
-    const p = await prepareAt(r.ccd, from, proof, { fetch: sellerFetch, ua: UA });
+    let offer = r.ccd;
+    let p = await prepareAt(offer, from, proof, { fetch: sellerFetch, ua: UA });
+    // That account holds too little of the first thing the seller asks (USDR at x402 Doctor): its other Concordium
+    // options in its own order (CCD), on the same network and asking no more proof than this one.
+    for (const alt of p.insufficient ? r.ccdMore ?? [] : []) {
+      if (alt.networkKey !== offer.networkKey || alt.facts.some((f) => !r.ccd.facts.includes(f)) || from === alt.payTo || from === alt.feePayer || (await urlProblem(alt.prepare))) continue;
+      const q = await prepareAt(alt, from, proof, { fetch: sellerFetch, ua: UA });
+      if (q.error && q.insufficient) continue;
+      p = q;
+      offer = alt;
+      break;
+    }
     if (p.error) {
       // A remembered proof the facilitator refuses is dropped, so the page asks for a new one.
       if (proof && !req.body?.proof && /buyer_proof|prove/i.test(p.error)) await store.putOnce("ccd-proof", `${r.account}:${from}`, null, 1).catch(() => {});
       return res.status(400).json({ error: "prepare", message: p.error });
     }
-    const bad = preparedProblem(p.transaction, r.ccd, from, Math.floor(now() / 1000));
+    const bad = preparedProblem(p.transaction, offer, from, Math.floor(now() / 1000));
     if (bad) return res.status(400).json({ error: "bad_transaction", message: bad });
     if (proof && req.body?.proof) await store.putOnce("ccd-proof", `${r.account}:${from}`, proof, 30 * 86_400).catch(() => {});
     // memo and at: to find the payment on chain if the page never reports it (/concordium/find, src/concordium-find.js).
-    await putReq({ ...r, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry, receipt: p.receipt ?? null, memo: typeof p.memo === "string" && /^x402r?:[0-9a-f]{64}$/.test(p.memo) ? p.memo : null, at: now() } });
-    res.json({ from, transaction: p.transaction, expect: { payTo: r.ccd.payTo, amount: r.ccd.amount, asset: r.ccd.asset, feePayer: r.ccd.feePayer, ...(p.memo ? { memo: p.memo } : {}) } });
+    const switched = offer !== r.ccd ? { ccd: offer, ccdMore: (r.ccdMore ?? []).filter((o) => o !== offer && o.asset !== offer.asset), price: offer.price } : {};
+    await putReq({ ...r, ...switched, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry, receipt: p.receipt ?? null, memo: typeof p.memo === "string" && /^x402r?:[0-9a-f]{64}$/.test(p.memo) ? p.memo : null, at: now() } });
+    res.json({ from, transaction: p.transaction, expect: { payTo: offer.payTo, amount: offer.amount, asset: offer.asset, feePayer: offer.feePayer, ...(p.memo ? { memo: p.memo } : {}) } });
   });
   // The hash of the transaction the owner's wallet sent: the seller is paid with it and the ticket. Once per request.
   async function sentWith(r, hash, res, { found = false } = {}) {
