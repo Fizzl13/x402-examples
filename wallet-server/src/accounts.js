@@ -65,6 +65,8 @@ export function txLink(network, chainId, tx) {
   return tx;
 }
 const STATUS_WORD = { signed: "paid", signing: "not finished", failed: "failed" };
+// x402 Doctor's check of a Concordium receipt against the chain (the same link as the receipt screen's).
+const concordiumCheck = ({ receipt, tx }) => `https://x402-doctor.fizzl.eu/api/v1/concordium/receipt?tx=${encodeURIComponent(tx)}&receipt=${Buffer.from(JSON.stringify(receipt)).toString("base64url")}`;
 // The payment an agent's feedback names: its own receipt for it (src/wallet.js paymentFor), or a note that it has none.
 export function paymentLines(found, named) {
   if (!named) return [];
@@ -78,6 +80,7 @@ export function paymentLines(found, named) {
   return [
     "", `About this purchase (receipt ${found.receipt}): ${found.amounts.join(" + ") || "a payment"} to ${host ?? "an API"} on ${found.at.slice(0, 16).replace("T", " ")} UTC; ${how}.`,
     ...(found.tx ? [`Transaction: ${txLink(found.network, found.chainId, found.tx)}`] : []),
+    ...(found.concordium ? [`Proof: the memo of this Concordium payment is the fingerprint of its receipt, so what was paid for can be checked against the chain: ${concordiumCheck(found.concordium)}`] : []),
   ];
 }
 

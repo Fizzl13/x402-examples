@@ -52,18 +52,23 @@ function cleanOutcome(o) {
   }
   return Object.keys(out).length ? out : null;
 }
-// A receipt's payment transaction (the x402 settlement the agent reported), for finding it by its hash.
-const txOf = (p) => p.outcome?.settlement?.transaction ?? null;
-// Two hashes are the same payment: EVM hex in any letter case, anything else (base58 signatures) exactly.
-const sameTx = (a, b) => typeof a === "string" && typeof b === "string" && (a === b || (/^0x[0-9a-f]+$/i.test(a) && a.toLowerCase() === b.toLowerCase()));
+// A receipt's payment transaction (the x402 settlement the agent reported, or a Concordium payment's own
+// transaction), for finding it by its hash.
+const txOf = (p) => p.outcome?.settlement?.transaction ?? p.proof?.tx ?? null;
+// Two hashes are the same payment: hex (EVM 0x…, Concordium's 64 characters) in any letter case, anything else
+// (base58 signatures) exactly.
+const sameTx = (a, b) => typeof a === "string" && typeof b === "string" && (a === b || (/^(0x)?[0-9a-f]+$/i.test(a) && a.toLowerCase() === b.toLowerCase()));
 // How many of the newest receipts a feedback report's transaction hash is looked for in.
 const PAYMENT_LOOKUP = 1000;
 // What the owner sees of the receipt an agent's feedback is about (src/accounts.js agentFeedback).
 function paymentView(p) {
   return {
     receipt: p.id, at: new Date(p.createdAt).toISOString(), url: p.what?.url ?? null, amounts: p.amounts ?? [],
-    chainId: p.chainId ?? null, network: p.outcome?.settlement?.network ?? null, tx: txOf(p), status: p.status,
+    chainId: p.chainId ?? null, network: p.outcome?.settlement?.network ?? (/^ccd:/.test(String(p.chainId)) ? p.chainId : null), tx: txOf(p), status: p.status,
     httpStatus: p.outcome?.httpStatus ?? null, error: p.outcome?.error ?? null, delivered: p.outcome?.check?.delivered?.verdict ?? null,
+    // A Concordium payment's provable receipt (its memo is the receipt's fingerprint): anyone with it and the
+    // transaction can check what was paid for, against the chain. Its ticket bought this one request and buys nothing now.
+    ...(p.proof?.kind === "concordium-receipt" ? { concordium: { receipt: p.proof.receipt, tx: p.proof.tx } } : {}),
   };
 }
 

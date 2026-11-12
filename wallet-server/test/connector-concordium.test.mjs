@@ -10,7 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
-import { createAccounts } from "../src/accounts.js";
+import { createAccounts, paymentLines } from "../src/accounts.js";
 import { memoryStore } from "../src/store.js";
 import { receiptOf, receiptMemo } from "../src/concordium-receipt.js";
 import { readFileSync } from "node:fs";
@@ -303,6 +303,23 @@ test("concordium: a provable receipt: the page checks the memo is its fingerprin
     const [row] = await w.purchases();
     const p = await w.purchase(row.id);
     assert.deepEqual(p.proof, { kind: "concordium-receipt", receipt, tx: hash });
+
+    // A feedback report about this payment (by its Concordium transaction): the owner's message carries the receipt
+    // and x402 Doctor's check of it against the chain.
+    const reports = [];
+    const passOn = s.accounts.agentFeedback;
+    s.accounts.agentFeedback = async (...a) => { reports.push(a[2]); return passOn(...a); };
+    const fb = (await client.callTool({ name: "feedback", arguments: { type: "bug", message: "Paid USDR, got nothing back", payment: { tx: hash.toUpperCase(), network: receipt.network } } })).structuredContent;
+    assert.deepEqual(fb.payment, { found: true, receipt: row.id, note: "Your receipt for this payment goes with the report." });
+    const found = reports[0].purchase;
+    assert.deepEqual(found.concordium, { receipt, tx: hash });
+    assert.equal(found.network, receipt.network);
+    const lines = paymentLines(found, reports[0].payment).join("\n");
+    assert.match(lines, /About this purchase \(receipt pu_[\w-]+\): /);
+    const link = /Proof: the memo of this Concordium payment is the fingerprint of its receipt[^\n]*: https:\/\/x402-doctor\.fizzl\.eu\/api\/v1\/concordium\/receipt\?tx=([0-9a-f]{64})&receipt=([\w-]+)$/m.exec(lines);
+    assert.ok(link, lines);
+    assert.equal(link[1], hash);
+    assert.deepEqual(JSON.parse(Buffer.from(link[2], "base64url").toString("utf8")), receipt);
     await client.close();
   } finally { s.server.close(); fac.server.close(); shop.server.close(); }
 
