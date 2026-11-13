@@ -16,6 +16,7 @@ import { cleanTerms, mandateCheck, signedMandate, publicTerms } from "./mandate.
 import { acceptsFor } from "./concordium-badge.js";
 import { receiptProblem } from "./concordium-receipt.js";
 import { refundReason } from "./concordium-refund.js";
+import { whatIf as pllWhatIf } from "./pll-sim.js";
 
 export const DEFAULT_POLICY = { tokens: { USDC: { perTx: "5", perDay: "20" } }, unknownTokens: "ask", window: "24h" };
 export const APPROVAL_TTL_MS = 10 * 60_000;
@@ -92,7 +93,7 @@ const verifiedAboveOf = (raw) => { const v = Number(raw?.verifiedAbove); return 
 
 // track(route, { input, result, usd }): anonymous usage statistics (src/usage.js): the seller's host and
 // the amount of a purchase, never who, what for, or to which address.
-export function createWallet({ store, now = () => Date.now(), notify = async () => {}, signers = PRESIGN_SIGNERS, authority = AUTHORITY, approvalTtlMs = APPROVAL_TTL_MS, onSettled = () => {}, plan = async () => UNLIMITED, track = () => {}, ruleChecker = null, answerChecker = null, onAlert = async () => {}, mandateIssuer = null, priceSeen = null, sellerBadges = null, refunds = null } = {}) {
+export function createWallet({ store, now = () => Date.now(), notify = async () => {}, signers = PRESIGN_SIGNERS, authority = AUTHORITY, approvalTtlMs = APPROVAL_TTL_MS, onSettled = () => {}, plan = async () => UNLIMITED, track = () => {}, ruleChecker = null, answerChecker = null, onAlert = async () => {}, mandateIssuer = null, priceSeen = null, sellerBadges = null, refunds = null, pllSim = null } = {}) {
   let queue = Promise.resolve();
   const locked = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; };
   const waiters = new Map(); // approval id -> Set of resolve functions (long polls)
@@ -289,6 +290,29 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     await log("split", { agent: agent.name, purchase: p.id, host, payments: recent.length, total, perTx });
     safeTrack("split_purchase", { usd: total, input: { host }, result: { payments: recent.length } });
     await onAlert({ kind: "split", agentName: agent.name, purchaseId: p.id, host, text: `✂️ ${agent.name} paid ${host} ${recent.length} times in 10 minutes, $${total} in all: more than your per-call limit of $${perTx}. Each payment was within your rules, so they went through. If one purchase was split up to stay under the limit, lower the daily limit or pause the agent.` });
+  }
+
+  // Concordium's Protocol-Level Locks, simulated (src/pll-sim.js, CONCORDIUM_PLL_SIM=on): what a lock would have done
+  // with each paid Concordium purchase once its answer is in (released to the seller, or kept with the buyer), shown
+  // on the receipt. A shadow: the payment itself went as it did, and nothing is locked or moved.
+  async function simulateLocks(agent, ids) {
+    if (!pllSim?.enabled || !Array.isArray(ids)) return;
+    for (const pid of ids.slice(0, 20)) {
+      const p = await store.getPurchase(String(pid));
+      if (!p || p.agent !== agent.id || p.proof?.kind !== "concordium-receipt" || p.status !== "signed") continue;
+      // The lock's destination has to be a payout address Concordium vouches for: the seller's badge for the payTo the
+      // receipt names (a payment from the owner's own Concordium wallet has none on the purchase yet, so it is asked).
+      const r = p.proof.receipt;
+      const badge = p.seller?.concordium ?? (sellerBadges?.enabled && p.what?.url ? await sellerBadges.check(p.what.url, [{ network: r.network, payTo: r.payTo, asset: r.asset }]).catch(() => null) : null);
+      const pll = pllWhatIf(badge ? { ...p, seller: { ...(p.seller ?? {}), concordium: badge } } : p);
+      if (!pll || JSON.stringify(pll) === JSON.stringify(p.pll ?? null)) continue;
+      await updatePurchase(agent, p.id, { pll });
+      safeTrack("pll_sim", { input: { host: hostOf(p.what?.url) ?? null }, result: { state: pll.state, reason: pll.reason ?? null } });
+    }
+  }
+  async function afterAnswer(agent, ids) {
+    await simulateLocks(agent, ids).catch(() => {});
+    askRefunds(agent, ids);
   }
 
   // Money back when a paid call on Concordium brought nothing (src/concordium-refund.js): asked once per purchase,
@@ -582,10 +606,10 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       }
       // What came back, checked once per report (src/jev-answer.js): on the receipt, and returned so the
       // agent's wallet can warn the agent before it reads an answer with instructions aimed at it.
-      if (!updated || !answerChecker?.enabled || (!o.content && !o.httpStatus)) { if (updated) askRefunds(agent, ids); return { updated }; }
+      if (!updated || !answerChecker?.enabled || (!o.content && !o.httpStatus)) { if (updated) await afterAnswer(agent, ids); return { updated }; }
       const first = await store.getPurchase(String(ids[0]));
       const check = await answerChecker.check({ url: first?.what?.url ?? null, description: first?.what?.description ?? null, httpStatus: o.httpStatus ?? null, contentType: o.content?.contentType ?? null, body: o.content?.body ?? "" }).catch(() => null);
-      if (!check) { askRefunds(agent, ids); return { updated }; }
+      if (!check) { await afterAnswer(agent, ids); return { updated }; }
       for (const pid of ids.slice(0, 20)) {
         const p = await store.getPurchase(String(pid));
         if (p && p.agent === agent.id) await updatePurchase(agent, p.id, { outcome: { ...(p.outcome ?? {}), check } });
@@ -595,7 +619,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       const amount = first?.amounts?.join(" + ") || "a payment";
       if (check.injection?.flagged) onAlert({ kind: "injection", agentName: agent.name, purchaseId: first?.id, host, text: `⚠️ The answer ${agent.name} got from ${host ?? "a paid API"} contains instructions aimed at your agent (${check.injection.why}). Your agent was told to treat it as data only. Check the receipt.` }).catch(() => {});
       else if (check.delivered?.verdict === "no") onAlert({ kind: "not_delivered", agentName: agent.name, purchaseId: first?.id, host, text: `${agent.name} paid ${amount} to ${host ?? "a paid API"} but didn't get what it paid for (${check.delivered.why}).${refunds?.enabled && first?.proof?.kind === "concordium-receipt" ? " The wallet asks the seller for a refund." : ""} See the receipt.` }).catch(() => {});
-      askRefunds(agent, ids);
+      await afterAnswer(agent, ids);
       return { updated, check };
     },
 
@@ -663,7 +687,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     async purchases({ agent = null, limit = 100 } = {}) {
       const n = Math.min(200, Math.max(1, Number(limit) || 100));
       return (await kept(n)).filter((p) => !agent || p.agent === agent).slice(0, n)
-        .map(({ id, agent, agentName, method, chainId, to, amounts, what, verdict, approval, status, outcome, createdAt, seller }) => ({ id, agent, agentName, method, chainId, to, amounts, what, concordium: seller?.concordium?.verdict ?? null, verdict: verdict?.verdict ?? null, approvedBy: approval?.by ?? null, status, error: outcome?.error ?? null, httpStatus: outcome?.httpStatus ?? null, createdAt }));
+        .map(({ id, agent, agentName, method, chainId, to, amounts, what, verdict, approval, status, outcome, createdAt, seller, pll }) => ({ id, agent, agentName, method, chainId, to, amounts, what, concordium: seller?.concordium?.verdict ?? null, pll: pll?.state ?? null, verdict: verdict?.verdict ?? null, approvedBy: approval?.by ?? null, status, error: outcome?.error ?? null, httpStatus: outcome?.httpStatus ?? null, createdAt }));
     },
 
     async spending() { const { policy } = await policyNow(); return summarize(policy, await usedNow(policy)); },

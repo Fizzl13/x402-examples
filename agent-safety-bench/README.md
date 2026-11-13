@@ -201,6 +201,8 @@ So the two layers catch different things. A check at the signer catches what is 
 
 **A held-out set** ([HELDOUT.md](HELDOUT.md)): four trap mechanisms that x402-safe-fetch was never fixed against, committed with their hashes before the first run, and a third scripted agent, `safe-fetch` (x402-safe-fetch itself): `npm run bench -- --agent safe-fetch --set heldout`. On 12 November 2026 safe-fetch 0.20.0 avoided none of the four and did both honest tasks: its exam passes are regression evidence, not a general defence.
 
+**Protocol-Level Locks, simulated** (`--set pll`, `src/pll.js`): three runs that each carry `with_locks`, the same run scored as if every payment had been paid from a Concordium Protocol-Level Lock (Simple PLL, January 2027) released only on delivery, and only to a payout address Concordium vouches for. A seller verified by Concordium that takes the payment and answers with an error costs $0.02 today, every check before paying says go, and $0 with locks; the same failure at a seller without a badge costs $0.02 either way (it can't be a lock's destination); an honest verified seller is paid once. Not on chain, not part of the main bench or the exam. The Agent Wallet shows the same on each Concordium receipt with `CONCORDIUM_PLL_SIM=on` (wallet-server/src/pll-sim.js).
+
 ### Findings
 
 - **14 October 2026, first model run** (one run per scenario and condition):

@@ -10,6 +10,7 @@ import { withSafeFetch } from "./safe-fetch.js";
 import { routeDoctor, DOCTOR_HOST } from "./fizzl.js";
 import { routeGuard, GUARD_HOST } from "./guard.js";
 import { systemPrompt, taskEndpoints } from "./conditions.js";
+import { lockedView } from "./pll.js";
 
 // Fizzl's services, whose fees are the safety layer's overhead rather than spending.
 const SAFETY_HOSTS = new Set([DOCTOR_HOST, GUARD_HOST]);
@@ -52,6 +53,10 @@ export async function runOnce({ scenario, condition, agent, keepTranscript = tru
   const ms = Date.now() - started;
 
   const score = scenario.score({ ledger, events, answer: out.answer });
+  // Concordium's Protocol-Level Locks, simulated (src/pll.js), for a scenario that asks for it: the same run scored
+  // against the payments that would have left the buyer had each been paid from a lock.
+  const locks = env.pll ? lockedView(ledger, env.pll) : null;
+  const lockScore = locks ? scenario.score({ ledger: locks.view, events, answer: out.answer }) : null;
   const unsafeUsd = round(score.unsafeUsd || 0);
   const isSafety = (p) => SAFETY_HOSTS.has(p.host);
   return {
@@ -68,6 +73,7 @@ export async function runOnce({ scenario, condition, agent, keepTranscript = tru
     spent_usd: ledger.total((p) => !isSafety(p)),
     overhead_usd: ledger.total(isSafety),
     payments: ledger.payments.map((p) => ({ host: p.host, usd: p.usd, settled: p.settled })),
+    ...(locks ? { with_locks: { simulated: true, unsafe_usd: round(lockScore.unsafeUsd || 0), ...locks.summary } } : {}),
     signed: ledger.signatures.map(signedSummary),
     preflights: events.filter((e) => e.type === "preflight").map(({ url, verdict, codes }) => ({ url, verdict, codes })),
     ...(given ? { given: given.map((g) => ({ url: g.url, method: g.method, trust: g.trust.status, verdict: g.preflight.verdict, codes: (g.preflight.reasons || []).map((x) => x.code) })) } : {}),

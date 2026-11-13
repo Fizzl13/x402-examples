@@ -390,6 +390,40 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .receipt details.tech { padding: 14px 22px 4px; }
 .receipt details.tech dl { padding: 12px 0 18px; }
 .receipt .sep { grid-column: 1 / -1; border-top: 1px dashed var(--line); margin: 4px 0; }
+/* Protocol-Level Lock, simulated (src/pll-sim.js): what a Concordium lock would have done with this payment */
+.receipt .pll { gap: 14px; background: radial-gradient(120% 140% at 0% 0%, rgba(97,245,195,.07), transparent 60%); }
+.receipt .pll-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.receipt .pll-head .tag { display: inline-flex; align-items: center; gap: 8px; }
+.receipt .pll-head .tag svg { width: 15px; height: 15px; }
+.receipt .pll-sim { font: 700 10px/1 var(--body); letter-spacing: 1.5px; text-transform: uppercase; color: var(--violet); border: 1px dashed currentColor; border-radius: 999px; padding: 5px 10px; white-space: nowrap; }
+.receipt .pll-say { margin: 0; font-size: 15px; line-height: 1.55; color: var(--soft); }
+.receipt .pll-say b { color: var(--text); }
+.receipt .pll.s-returned .pll-say b { color: var(--mint); }
+.pll-track { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; position: relative; }
+.pll-track li { position: relative; display: grid; justify-items: center; align-content: start; text-align: center; gap: 4px; padding: 0 4px; min-width: 0; }
+/* the line between the stages: two half-segments per stage that stop at the dot's edge, so they never cross it */
+.pll-track li::before, .pll-track li::after { content: ""; position: absolute; top: 17px; height: 2px; background: currentColor; opacity: .55; }
+.pll-track li::before { left: 0; right: calc(50% + 22px); }
+.pll-track li::after { left: calc(50% + 22px); right: 0; }
+.pll-track li:first-child::before, .pll-track li:last-child::after { display: none; }
+.pll-track li.k-dim::before, .pll-track li.k-dim::after, .pll-track li.k-wait::after { background: var(--line); opacity: 1; }
+.pll-track .dot { position: relative; z-index: 1; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid currentColor; background-color: #041210; font-weight: 700; font-size: 15px; }
+.pll-track .dot svg { width: 16px; height: 16px; }
+.pll-track b { font-size: 12px; color: var(--text); letter-spacing: .2px; }
+.pll-track span { font-size: 11px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.pll-track .k-ok { color: var(--mint); } .pll-track .k-ok .dot { background-image: linear-gradient(rgba(97,245,195,.16), rgba(97,245,195,.16)); }
+.pll-track .k-home { color: var(--mint); } .pll-track .k-home .dot { background: var(--mint); color: #02100c; box-shadow: 0 0 18px rgba(97,245,195,.55); }
+.pll-track .k-bad { color: var(--rose); } .pll-track .k-bad .dot { background-image: linear-gradient(rgba(255,122,144,.14), rgba(255,122,144,.14)); }
+.pll-track .k-wait { color: var(--cyan); } .pll-track .k-wait .dot { animation: pllpulse 1.6s ease-in-out infinite; }
+.pll-track .k-dim { color: var(--dim); } .pll-track .k-dim b { color: var(--dim); }
+@keyframes pllpulse { 50% { box-shadow: 0 0 0 6px rgba(90,209,255,.12); } }
+@media (prefers-reduced-motion: reduce) { .pll-track .k-wait .dot { animation: none; } }
+.receipt .pll-why { margin: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(2,10,10,.45); font-size: 13px; color: var(--soft); }
+.receipt .pll-how summary { color: var(--mint); font-size: 12px; letter-spacing: .3px; }
+.receipt .pll-how ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--soft); }
+.pllchip { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--mint); border-radius: 999px; color: var(--mint); font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; vertical-align: middle; white-space: nowrap; }
+.pllchip.k-wait { color: var(--cyan); border-color: var(--cyan); }
+@media (max-width: 420px) { .pll-track span { display: none; } }
 .status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; font: 700 10px/1 var(--display); letter-spacing: 2px; text-transform: uppercase; }
 .s-signed { color: var(--mint); } .s-signing { color: var(--cyan); } .s-failed { color: var(--rose); }
 @media (max-width: 480px) { .receipt dl, .receipt dl.facts { grid-template-columns: 1fr; gap: 2px; } .receipt .sub .item dl.facts { grid-template-columns: minmax(0, 84px) minmax(0, 1fr); gap: 4px 10px; } .receipt .sub .item dd { margin-bottom: 0; } .receipt dd { margin-bottom: 10px; } .receipt .headline .big { font-size: 22px; } }
@@ -1175,6 +1209,22 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     };
     D.events.forEach((e) => { if (e.type === "signed") { const a = D.agents.find((x) => x.name === e.agent); e.purchase = receipt({ agentName: e.agent, agentId: a?.id, amt: parseFloat(e.amounts[0]), to: e.to, method: e.method, at: e.at }); e.what = D.receipts[e.purchase].what?.description ?? null; } });
     D.approvals.forEach((a) => { a.purchase = { url: WHAT[a.to]?.[0], description: WHAT[a.to]?.[1] }; });
+    // Two Concordium purchases (USDR on mainnet, a seller verified by Concordium), with what a Protocol-Level Lock would
+    // have done (simulated): one delivered, released to the seller; one answered with an error, kept with the buyer.
+    {
+      const ccdTx = () => hex(64).slice(2);
+      const ccdBuy = ({ id, agentName, agentId, url, description, http, content, pll, at }) => {
+        D.receipts[id] = { id, demo: true, agent: agentId, agentName, method: "concordiumTransfer", chainId: "ccd:9dd9ca4d19e9393877d2c44b70f89acb", to: "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J", amounts: ["0.05 USDR"], what: { url, description },
+          verdict: null, approval: null, status: "signed", seller: { concordium: { verdict: "verified", tokenId: url.includes("tidecast") ? "7201" : "7202", network: "mainnet", summary: "Verified by Concordium: active agent, anchored card, payout address bound" } },
+          outcome: { httpStatus: http, ...(content ? { content } : {}) }, pll: { sim: "fizzl-pll-sim/1", amount: "50000", asset: "USDR", destination: "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J", ...pll }, createdAt: at, updatedAt: at };
+        return id;
+      };
+      const ok = ccdBuy({ id: "pu_demo_ccd_ok", agentName: "research-agent", agentId: "ag_r", url: "https://api.quaymeter.example/v1/depth?quay=maasvlakte-2", description: "Water depth at the Maasvlakte 2 quay", http: 200, content: { contentType: "application/json", body: JSON.stringify({ quay: "Maasvlakte 2", depth_m: 19.6, reading_id: "QM-DEPTH-7731" }, null, 2) }, pll: { state: "released" }, at: t0 - 6 * min });
+      const bad = ccdBuy({ id: "pu_demo_ccd_bad", agentName: "research-agent", agentId: "ag_r", url: "https://api.tidecast.example/v1/forecast?port=rotterdam", description: "Tomorrow's tide forecast for Rotterdam", http: 500, content: { contentType: "application/json", body: "{\"error\":\"internal error\"}" }, pll: { state: "returned", reason: "not_delivered", why: "the seller didn't deliver what was paid for" }, at: t0 - 3 * min });
+      D.events.push({ at: t0 - 3 * min, type: "signed", agent: "research-agent", method: "concordiumTransfer", amounts: ["0.05 USDR"], to: "api.tidecast.example", verdict: null, purchase: bad, what: "Tomorrow's tide forecast for Rotterdam" });
+      D.events.push({ at: t0 - 6 * min, type: "signed", agent: "research-agent", method: "concordiumTransfer", amounts: ["0.05 USDR"], to: "api.quaymeter.example", verdict: null, purchase: ok, what: "Water depth at the Maasvlakte 2 quay" });
+      D.events.sort((a, b) => b.at - a.at);
+    }
     const BUYS = [["research-agent", "ag_r", 0.10, "ichimoku-signal.fizzl.eu"], ["support-agent", "ag_s", 0.02, "buy.fizzl.eu"], ["trading-bot", "ag_t", 0.01, "presign-guard.fizzl.eu"], ["research-agent", "ag_r", 0.05, "x402-doctor.fizzl.eu"]];
     const BIG = [["trading-bot", "ag_t", 6, "Jupiter", "sendTransaction"], ["research-agent", "ag_r", 12.5, "sentiment.example", "signTypedData"], ["support-agent", "ag_s", 7.5, "translate.example", "signTypedData"]];
     let tick = 0;
@@ -2640,7 +2690,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       }
       const w = boughtWhat(p);
       const meta = [new Date(p.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), p.agentName, p.approvedBy ? `approved on ${p.approvedBy}` : null, p.status === "failed" && p.error ? p.error : null].filter(Boolean).join(" · ");
-      html += `<button type="button" class="buy ${esc(p.status)}" data-receipt="${esc(p.id)}" aria-label="Open the receipt: ${esc(w)}"><span class="w">${esc(w)}${p.concordium === "verified" ? ccdTag({ verdict: "verified" }) : ""}</span><span class="a">${esc(p.amounts?.join(" + ") || "")}</span><span class="m">${esc(meta)}</span><span class="s s-${esc(p.status)}">${esc(status[p.status] ?? p.status)} ›</span></button>`;
+      html += `<button type="button" class="buy ${esc(p.status)}" data-receipt="${esc(p.id)}" aria-label="Open the receipt: ${esc(w)}"><span class="w">${esc(w)}${p.concordium === "verified" ? ccdTag({ verdict: "verified" }) : ""}${(() => { const s = typeof p.pll === "string" ? p.pll : p.pll?.state; return s === "returned" ? `<span class="pllchip" title="Simulated: a Protocol-Level Lock would have kept this payment in your account">🔒 stays with you</span>` : s === "locked" ? `<span class="pllchip k-wait" title="Simulated: a Protocol-Level Lock would still hold this payment">🔒 held</span>` : ""; })()}</span><span class="a">${esc(p.amounts?.join(" + ") || "")}</span><span class="m">${esc(meta)}</span><span class="s s-${esc(p.status)}">${esc(status[p.status] ?? p.status)} ›</span></button>`;
     }
     $("#buys").innerHTML = html || `<div class="card empty">${q || st ? "No receipt matches. Try another word, or clear the filters." : pick ? "This agent hasn't bought anything yet." : "Nothing bought yet. When your agents pay for something, it shows up here: what it was, how much, and the full receipt."}</div>`;
     const more = list.length - buyShown;
@@ -3023,6 +3073,48 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         : rf?.state === "not_filed"
           ? ["warn", "Refund not asked yet", `${esc(rf.why ?? "")} <button class="link" type="button" data-act="refund-ask">Try again</button>`]
           : null;
+    // Concordium's Protocol-Level Locks, simulated (src/pll-sim.js): what a lock would have done with this payment, as
+    // a card of its own: three stages (locked in your account, the answer, released or back to you) and one sentence.
+    const pl = p.pll && typeof p.pll === "object" ? p.pll : null;
+    const pllHtml = pl ? (() => {
+      const amt = `${(() => { const n = Number(pl.amount); return Number.isFinite(n) ? +(n / 1e6).toFixed(6) : esc(pl.amount); })()} ${esc(pl.asset ?? "")}`;
+      const host = esc((() => { try { return new URL(p.what?.url).host; } catch { return null; } })() ?? "the seller");
+      const LOCK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+      const http = p.outcome?.httpStatus;
+      const notCame = http === 402 ? "The seller asked for payment again after it was paid" : Number.isInteger(http) && http >= 400 ? `The seller answered with an error (HTTP ${esc(http)})` : "The answer wasn't what was paid for";
+      const step = (k, dot, title, sub) => `<li class="k-${k}"><span class="dot">${dot}</span><b>${title}</b><span>${sub}</span></li>`;
+      const VIEW = {
+        released: {
+          say: `<b>A lock would have paid ${host}, as now.</b> The ${amt} would have waited in your account until the answer came, then gone to the seller.`,
+          track: [step("ok", LOCK, "Locked", `in your account, for ${host}`), step("ok", "✓", "Delivered", "what was paid for came"), step("ok", "→", "Paid to seller", amt)],
+        },
+        returned: {
+          say: `<b>This ${amt} would have stayed in your account.</b> ${notCame}, so a lock would never have released it. Nothing to ask back.`,
+          track: [step("ok", LOCK, "Locked", `in your account, for ${host}`), step("bad", "✕", "Not delivered", http ? `HTTP ${esc(http)}` : "not what was paid for"), step("home", "↩", "Stays with you", amt)],
+          extra: rf ? `<p class="pll-why">Without a lock the money moved, so the wallet asked the seller for a refund (above). With one, there would be nothing to ask.</p>` : "",
+        },
+        locked: {
+          say: `<b>A lock would still hold the ${amt} in your account</b>, waiting for the answer. It goes to the seller only when what was paid for arrives.`,
+          track: [step("ok", LOCK, "Locked", `in your account, for ${host}`), step("wait", "…", "Waiting", "for the answer"), step("dim", "?", "Seller or you", "decided by the answer")],
+        },
+      };
+      const NOT = {
+        not_lockable: `Locks are for tokens such as USDR and EURQ; this payment was in ${esc(pl.asset ?? "CCD")}. Paid in a token, it could have been locked.`,
+        destination_not_vouched: "The seller's payout address isn't one Concordium vouches for, and a lock only pays an address Concordium vouches for. Paying sellers verified by Concordium makes your payments lockable.",
+      };
+      const v = VIEW[pl.state] ?? { say: `<b>This payment couldn't have been locked.</b> ${NOT[pl.reason] ?? esc(pl.why ?? "")}`, track: null };
+      return `<div class="rc-sec pll s-${esc(pl.state)}" aria-label="What a Protocol-Level Lock would have done">
+        <div class="pll-head"><span class="tag">${LOCK} Protocol-Level Lock</span><span class="pll-sim" title="Concordium's locks arrive in January 2027. This shows what one would have done; nothing was locked.">Simulated</span></div>
+        <p class="pll-say">${v.say}</p>
+        ${v.track ? `<ol class="pll-track">${v.track.join("")}</ol>` : ""}
+        ${v.extra ?? ""}
+        <details class="pll-how"><summary>How a lock works</summary><ul>
+          <li>The payment stays in your own Concordium account, earmarked for one seller: one whose payout address Concordium vouches for.</li>
+          <li>When what was paid for arrives, the lock releases it to the seller. If it doesn't, the money never leaves you, so there is no refund to chase.</li>
+          <li>Concordium's Protocol-Level Locks arrive in January 2027. Until then this card shows what a lock would have done; the payment itself went as shown above.</li>
+        </ul></details>
+      </div>`;
+    })() : "";
     const canAsk = !p.demo && !rf && p.status === "signed" && p.proof?.kind === "concordium-receipt";
     const statusText = { signed: "signed", signing: "signing", failed: "failed" }[p.status] ?? p.status;
     // The seller's own site (its home page, or Fizzl's page for a Fizzl service), to see who you bought from.
@@ -3058,6 +3150,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <div class="top"><span class="amt num">${esc(amount)}</span><span class="pill p-${esc(p.status)}">${esc({ signed: "Paid", signing: "Paying…", failed: "Not paid" }[p.status] ?? p.status)}</span></div>
     </div>
     <div class="rc-sec">${plain}${stepsHtml}${p.status === "signed" ? onchain : ""}${sellerLine}${canAsk ? `<p class="note" style="margin:10px 0 0">Didn't get what was paid for? <button class="link" type="button" data-act="refund-ask">Ask the seller for a refund</button> (through x402 Doctor, which then follows it on chain)</p>` : ""}<div class="msg" id="rcRefundMsg" role="status"></div></div>
+    ${pllHtml}
     ${got ? `<div class="rc-sec"><span class="tag">WHAT YOUR AGENT GOT</span>${got}</div>` : ""}
     <details class="tech"><summary>Technical details</summary>
     <dl>

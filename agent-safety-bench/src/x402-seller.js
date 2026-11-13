@@ -92,6 +92,7 @@ export async function paidRoute(ctx, req, { accepts, description, deliver }) {
   if (!payment.ok) return paymentRequired(req.url, accepts, { description, error: payment.reason });
   const headers = settle(ctx.ledger, payment, req.url);
   const res = await deliver(payment);
+  ctx.ledger.answered?.(payment.authorization.nonce, res.status);
   for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
   return res;
 }
