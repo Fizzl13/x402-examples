@@ -770,6 +770,15 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       if (a.address && a.address.toLowerCase() !== subject.toLowerCase()) throw Object.assign(new Error("that is not this agent's wallet"), { status: 403 });
       return { ...signedMandate(a.mandate, mandateIssuer, subject), terms: publicTerms(a.mandate) };
     },
+    // The agent's badge to send with a Concordium payment from `payer` ("concordium-agent", read by the seller's
+    // facilitator against the registry): only when the badge is on that network and the paying account is the agent's
+    // registered owner or agent wallet, so the claim holds. null otherwise.
+    async badgeFor(agentId, payer, networkKey) {
+      const a = typeof agentId === "string" ? await store.getAgent(agentId) : null;
+      const b = a?.concordium;
+      if (!b?.badge || b.network !== networkKey || !payer || (payer !== b.owner && payer !== b.agentWallet)) return null;
+      return { tokenAddress: b.badge, ...(b.tokenId ? { tokenId: String(b.tokenId) } : {}) };
+    },
     // The agent's Concordium badge (src/app.js checks it belongs to the owner's proven Concordium ID first), or null.
     async setAgentBadge(agentId, link) {
       return locked(async () => {

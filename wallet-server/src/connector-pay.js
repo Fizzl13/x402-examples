@@ -507,7 +507,9 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   // Sponsor first: the owner's wallet already sent the transaction; the seller is paid with its hash and the ticket the
   // facilitator gave this server (never the page), and the buyer proof when the seller asks for one.
   function concordiumPayment(r, hash) {
-    const ext = { ...(extensions(r).extensions ?? {}), ...(r.ccdTx.proof ? { [BUYER_PROOF_EXTENSION]: r.ccdTx.proof } : {}) };
+    // The agent's own badge, when the paying account is its owner or agent wallet (wallet.badgeFor): the seller's
+    // facilitator holds it against the registry and the account that signed ("concordium-agent").
+    const ext = { ...(extensions(r).extensions ?? {}), ...(r.ccdTx.proof ? { [BUYER_PROOF_EXTENSION]: r.ccdTx.proof } : {}), ...(r.ccdTx.badge ? { "concordium-agent": { ...r.ccdTx.badge, network: r.ccd.network } } : {}) };
     const value = b64({ x402Version: 2, ...(r.ccd.resource ? { resource: r.ccd.resource } : {}), accepted: r.ccd.accepted, payload: { submittedTransaction: { hash, ticket: r.ccdTx.ticket } }, ...(Object.keys(ext).length ? { extensions: ext } : {}) });
     // The provable receipt (src/concordium-receipt.js), kept with the purchase: the transfer's memo is its fingerprint.
     const proof = r.ccdTx.receipt ? { kind: "concordium-receipt", receipt: r.ccdTx.receipt, tx: hash } : null;
@@ -794,7 +796,8 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     if (proof && req.body?.proof) await store.putOnce("ccd-proof", `${r.account}:${from}`, proof, 30 * 86_400).catch(() => {});
     // memo and at: to find the payment on chain if the page never reports it (/concordium/find, src/concordium-find.js).
     const switched = offer !== r.ccd ? { ccd: offer, ccdMore: (r.ccdMore ?? []).filter((o) => o !== offer && o.asset !== offer.asset), price: offer.price } : {};
-    await putReq({ ...r, ...switched, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry, receipt: p.receipt ?? null, memo: typeof p.memo === "string" && /^x402r?:[0-9a-f]{64}$/.test(p.memo) ? p.memo : null, at: now() } });
+    const badge = await accounts.walletFor(r.account).badgeFor(r.agentId, from, (switched.ccd ?? r.ccd).networkKey).catch(() => null);
+    await putReq({ ...r, ...switched, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry, receipt: p.receipt ?? null, memo: typeof p.memo === "string" && /^x402r?:[0-9a-f]{64}$/.test(p.memo) ? p.memo : null, ...(badge ? { badge } : {}), at: now() } });
     res.json({ from, transaction: p.transaction, expect: { payTo: offer.payTo, amount: offer.amount, asset: offer.asset, feePayer: offer.feePayer, ...(p.memo ? { memo: p.memo } : {}) } });
   });
   // The hash of the transaction the owner's wallet sent: the seller is paid with it and the ticket. Once per request.

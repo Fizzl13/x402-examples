@@ -245,6 +245,38 @@ test('a refund: from the account paid back to the account that paid, read agains
   } finally { await s.close(); }
 });
 
+test('the buyer\'s badge rides along: checked once the payment holds, never a reason to refuse', async () => {
+  const node = chain();
+  const asked = [];
+  const identity = {
+    check: async () => ({ outcome: 'identity-backed' }),
+    buyerAgent: async (file, payer) => { asked.push({ file, payer }); return { tokenAddress: file.tokenAddress, tokenId: '5133', card: 'https://wallet.example/a/card.json', outcome: payer === buyer.address ? 'owner' : 'mismatch' }; },
+  };
+  const s = await serve({ node, sellers: [seller.address], identity, identityMode: 'report' });
+  try {
+    const r = req();
+    const p = await s.call('/prepare', { paymentRequirements: r, sender: buyer.address, resource: RESOURCE });
+    const { hash } = await node.walletSends(p.transaction);
+    const ext = { 'concordium-agent': { tokenAddress: 'Mf22oVsbu3vf4Jb1cga49', tokenId: '5133', network: MAINNET } };
+    const v = await s.call('/verify', x402(r, { submittedTransaction: { hash, ticket: p.ticket, resource: RESOURCE } }, ext));
+    assert.equal(v.isValid, true);
+    assert.deepEqual(v.extensions['concordium-agent'], { tokenAddress: 'Mf22oVsbu3vf4Jb1cga49', tokenId: '5133', card: 'https://wallet.example/a/card.json', outcome: 'owner' });
+    assert.equal(asked[0].payer, buyer.address, 'held against the account that signed the transfer');
+    const st = await s.call('/settle', x402(r, { submittedTransaction: { hash, ticket: p.ticket, resource: RESOURCE } }, ext));
+    assert.equal(st.success, true);
+    assert.equal(st.extensions['concordium-agent'].outcome, 'owner');
+    // without the extension nothing is asked
+    const p2 = await s.call('/prepare', { paymentRequirements: r, sender: buyer.address, resource: RESOURCE });
+    const sent2 = await node.walletSends(p2.transaction);
+    const n = asked.length;
+    const v2 = await s.call('/verify', x402(r, { submittedTransaction: { hash: sent2.hash, ticket: p2.ticket, resource: RESOURCE } }));
+    assert.equal(v2.isValid, true);
+    assert.equal(v2.extensions?.['concordium-agent'], undefined);
+    assert.equal(asked.length, n);
+    assert.ok((await s.call('/supported')).extensions.includes('concordium-agent'));
+  } finally { await s.close(); }
+});
+
 test('receipts: one canonical form; transactions prepared before receipts still pay', async () => {
   const a = receiptOf({ network: MAINNET, asset: 'CCD', amount: 1000, payTo: seller.address, resource: RESOURCE, ticket: 't'.repeat(32) });
   const b = JSON.parse(JSON.stringify({ ticket: a.ticket, resource: a.resource, payTo: a.payTo, amount: a.amount, asset: a.asset, network: a.network, v: 1, kind: a.kind }));

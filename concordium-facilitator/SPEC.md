@@ -148,6 +148,23 @@ A verified file is checked against the chain once per account and file for ten m
 The demo seller's `/demo/adult` (testnet) asks for `["adult"]` and also says so in the 402's top-level
 `extensions["concordium-buyer-proof"].info` (the facts, the challenge, where to make the proof).
 
+## Which agent is paying (beyond the spec): the buyer's badge
+
+An agent with its own badge in Concordium's Agent Registry can say so with the payment. The buyer's wallet (the Fizzl
+Agent Wallet does it when the paying account is the agent's owner or agent wallet) sends
+
+```json
+"extensions": { "concordium-agent": { "tokenAddress": "<the agent's CIS-8004 token address>", "tokenId": "5133", "network": "ccd:…" } }
+```
+
+Once the payment verifies, this facilitator (src/identity.js `buyerAgent`) asks the registry for that agent and holds it
+against the account that signed the transfer, so the claim can't be borrowed: `owner` (the paying account owns the
+agent), `agent-wallet` (it is the agent's registered wallet), `mismatch` (the badge is someone else's), `revoked`,
+`other-network` or `not-read`. The answer rides along in `/verify` and `/settle` as `extensions["concordium-agent"]`:
+`{ outcome, tokenAddress, tokenId, card, reason? }`, with the agent's anchored card URL. It never refuses a payment: the
+seller decides what a verified agent gets (a discount, a higher limit, or nothing). `/supported` lists it with
+`concordium-identity`.
+
 ## An agent's statement (beyond the spec)
 
 `GET /statement?account=<paying account>` answers what an agent paid through this facilitator: every transfer that

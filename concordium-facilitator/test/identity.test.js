@@ -91,3 +91,24 @@ test('the careful GET: https only, public hosts only, no redirects followed', as
   const redirected = createSafeGet({ fetch: async () => ({ status: 302, text: async () => '' }), lookup: async () => [{ address: '93.184.216.34' }] });
   await assert.rejects(redirected('https://public.example/x'), /302/);
 });
+
+test('the buying agent: the badge the buyer sent, held against the registry and the account that signed', async () => {
+  const payer = OTHER;
+  const w = world({ agent: { owner_account: payer, agent_wallet: WALLET } });
+  assert.deepEqual(await w.identity.buyerAgent({ tokenAddress: BADGE }, payer), { tokenAddress: BADGE, tokenId: '5120', card: AGENT_URI, outcome: 'owner' });
+  assert.equal((await w.identity.buyerAgent({ tokenAddress: `${MAINNET}/cis-2:${BADGE}` }, payer)).outcome, 'owner', 'the long form too');
+  assert.equal((await world().identity.buyerAgent({ tokenAddress: BADGE }, WALLET)).outcome, 'owner');
+  assert.equal((await world({ agent: { owner_account: OTHER } }).identity.buyerAgent({ tokenAddress: BADGE }, WALLET)).outcome, 'agent-wallet');
+  const borrowed = await world().identity.buyerAgent({ tokenAddress: BADGE }, OTHER);
+  assert.equal(borrowed.outcome, 'mismatch', 'someone else\'s badge');
+  assert.match(borrowed.reason, /another owner/);
+  assert.equal((await world({ agent: { status: 'Revoked' } }).identity.buyerAgent({ tokenAddress: BADGE }, WALLET)).outcome, 'revoked');
+  assert.equal((await world().identity.buyerAgent({ tokenAddress: 'Zz9zZz9zZz9zZz9zZz9zZ' }, WALLET)).outcome, 'not-read', 'no such agent');
+  assert.equal(await world().identity.buyerAgent({ tokenAddress: 'not a badge!' }, WALLET), null);
+  assert.equal(await world().identity.buyerAgent(null, WALLET), null);
+  // asked once per badge and payer for ten minutes
+  const { identity, calls } = world();
+  await identity.buyerAgent({ tokenAddress: BADGE }, WALLET);
+  await identity.buyerAgent({ tokenAddress: BADGE }, WALLET);
+  assert.equal(calls.filter((c) => c === 'agent_by_token_address').length, 1);
+});

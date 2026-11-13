@@ -190,6 +190,33 @@ test("concordium: the app asks, the facilitator signs first, the owner's wallet 
   } finally { s.server.close(); fac.server.close(); shop.server.close(); }
 });
 
+test("concordium: the agent's own badge rides along, only when the paying account is the agent's owner or agent wallet", async () => {
+  const s = await boot();
+  const fac = await facilitator();
+  const shop = await seller(fac);
+  try {
+    const client = await connect(s.base);
+    const pay = async (from) => {
+      const a = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } })).structuredContent;
+      await fetch(`${s.base}/connector/payments/${a.payment_id}/concordium`, json({ from }));
+      await fetch(`${s.base}/connector/payments/${a.payment_id}/concordium/sent`, json({ hash: randomBytes(32).toString("hex") }));
+      return shop.seen.at(-1);
+    };
+    // no badge linked yet: nothing sent
+    assert.equal((await pay(OWNER)).extensions?.["concordium-agent"], undefined);
+    const wallet = s.accounts.walletFor("admin");
+    const [first] = await wallet.purchases();
+    await wallet.setAgentBadge(first.agent, { badge: "Mf22oVsbu3vf4Jb1cga49", tokenId: "5133", network: "mainnet", owner: OWNER, agentWallet: null });
+    assert.deepEqual((await pay(OWNER)).extensions["concordium-agent"], { tokenAddress: "Mf22oVsbu3vf4Jb1cga49", tokenId: "5133", network: CONCORDIUM_MAINNET });
+    // another account of the owner's pays: the badge isn't that account's, so it isn't claimed
+    assert.equal((await pay(account())).extensions?.["concordium-agent"], undefined);
+    // a badge on testnet doesn't ride along a mainnet payment
+    await wallet.setAgentBadge(first.agent, { badge: "Mf22oVsbu3vf4Jb1cga49", tokenId: "5133", network: "testnet", owner: OWNER, agentWallet: null });
+    assert.equal((await pay(OWNER)).extensions?.["concordium-agent"], undefined);
+    await client.close();
+  } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+});
+
 test("concordium: a seller that asks a buyer proof gets it (asked once, then remembered); a mismatching transaction is refused", async () => {
   const s = await boot();
   const fac = await facilitator();
