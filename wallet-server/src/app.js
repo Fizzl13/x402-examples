@@ -17,6 +17,7 @@ import { createConnector } from "./connector.js";
 import feedbackModule from "./feedback.cjs";
 import { receiptsCsv } from "./receipts.js";
 import { FIND_NETWORKS } from "./concordium-badge.js";
+import { rulesParams } from "./concordium-mandate.js";
 
 const DASHBOARD = fileURLToPath(new URL("../public/index.html", import.meta.url));
 // A dated comparison with Coinbase for Agents (Coinbase MCP and Coinbase Wallet MCP), with its sources.
@@ -572,13 +573,14 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
   // builds each transaction with Concordium's Agent Registry service, the owner signs it in Concordium Wallet for Web
   // with the account they proved their identity with.
   const noBadges = (res) => res.status(503).json({ error: "unavailable", message: "Making Concordium badges isn't turned on on this server." });
+  const rulesNow = async (req, agentId) => { const r = await req.wallet.rulesFor(agentId); return r ? rulesParams(r) : null; };
   owner.post("/agents/:id/concordium/start", wrap(async (req, res) => {
     if (!agentBadges?.enabled || !concordiumId?.enabled) return noBadges(res);
     const me = await accounts.concordiumIdOf(req.account);
     if (!me) return res.status(409).json({ error: "no_concordium_id", message: "Link your Concordium ID first (Account): the badge will belong to the account you prove your identity with." });
     const agent = await ownAgent(req, res); if (!agent) return;
     if (agent.concordium) return res.status(409).json({ error: "has_badge", message: "This agent already has a Concordium badge." });
-    const out = await agentBadges.start({ account: req.account, agent, owner: me.account, network: me.network });
+    const out = await agentBadges.start({ account: req.account, agent, owner: me.account, network: me.network, rules: await rulesNow(req, agent.id) });
     await req.wallet.setAgentCard(agent.id, out.card);
     res.set("cache-control", "no-store").json({ cardUrl: out.cardUrl, tx: out.tx, owner: me.account, network: me.network });
   }));
@@ -586,7 +588,7 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
     if (!agentBadges?.enabled) return noBadges(res);
     const agent = await ownAgent(req, res); if (!agent) return;
     if (!agent.concordiumCard || !["register", "pin"].includes(agent.concordiumCard.stage)) return res.status(409).json({ error: "not_started", message: "Start again." });
-    const out = await agentBadges.minted({ card: agent.concordiumCard });
+    const out = await agentBadges.minted({ card: agent.concordiumCard, rules: await rulesNow(req, agent.id) });
     if (!out) return res.set("cache-control", "no-store").json({ pending: true });
     await req.wallet.setAgentCard(agent.id, out.card);
     res.set("cache-control", "no-store").json({ tx: out.tx, badge: out.card.badge, tokenId: out.card.tokenId, owner: out.card.owner, network: out.card.network });
@@ -598,6 +600,22 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
     if (!agent.concordiumCard || !["register", "pin"].includes(agent.concordiumCard.stage)) return res.status(409).json({ error: "not_started", message: "Start again." });
     res.set("cache-control", "no-store").json(await agentBadges.sponsor({ card: agent.concordiumCard }));
   }));
+  // The owner's spending rules in the agent's card (src/concordium-mandate.js): what is on chain, what they are now,
+  // and a setAgentURI to pin the new ones (signed by the owner like the pin; then /pinned as for the first card).
+  owner.get("/agents/:id/concordium/rules", wrap(async (req, res) => {
+    if (!agentBadges?.enabled) return noBadges(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (!agent.concordiumCard?.id) return res.status(409).json({ error: "no_card", message: "This agent has no card of its own yet." });
+    res.set("cache-control", "no-store").json(await agentBadges.rulesPinned(agent.concordiumCard.id, await rulesNow(req, agent.id)));
+  }));
+  owner.post("/agents/:id/concordium/rules", wrap(async (req, res) => {
+    if (!agentBadges?.enabled) return noBadges(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (!agent.concordium || agent.concordiumCard?.stage !== "done" || !agent.concordiumCard?.tokenId) return res.status(409).json({ error: "no_badge", message: "Give the agent its own badge first; its rules go in that card." });
+    const out = await agentBadges.update({ card: agent.concordiumCard, rules: await rulesNow(req, agent.id) });
+    await req.wallet.setAgentCard(agent.id, out.card);
+    res.set("cache-control", "no-store").json({ tx: out.tx, tokenId: out.card.tokenId, owner: out.card.owner, network: out.card.network });
+  }));
   owner.post("/agents/:id/concordium/pinned", wrap(async (req, res) => {
     if (!agentBadges?.enabled) return noBadges(res);
     const agent = await ownAgent(req, res); if (!agent) return;
@@ -605,6 +623,7 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
     const out = await agentBadges.pinned({ card: agent.concordiumCard });
     if (!out) return res.set("cache-control", "no-store").json({ pending: true });
     await req.wallet.setAgentCard(agent.id, out.card);
+    if (out.update) return res.json({ agent: (await req.wallet.state()).agents?.find?.((a) => a.id === agent.id) ?? null, badge: out.badge, rules: true });
     const [status, body] = await linkBadge(req, agent, out.badge);
     res.status(status).json(status === 200 ? { agent: body, badge: out.badge } : { ...body, badge: out.badge });
   }));

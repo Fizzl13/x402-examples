@@ -87,6 +87,7 @@ code { overflow-wrap: anywhere; }
     <div id="links" class="note"></div>
   </div>
   <div class="card" id="done" hidden></div>
+  <div class="card" id="rules" hidden></div>
   <p class="note"><a href="/#/agents">Back to your agents</a></p>
 </main>
 <footer><div class="wrap">FIZZL AGENT WALLET · never holds keys or funds · <a href="/privacy">privacy</a></div></footer>
@@ -124,6 +125,56 @@ code { overflow-wrap: anywhere; }
       <p style="margin:6px 0 0">Badge <code>${esc(badge)}</code> in Concordium's Agent Registry (${esc(network)}), owned by your account <code>${esc(short(me.concordiumId.account))}</code>, the one you proved your identity with.</p>
       <p class="note">Its Agent Card: <a href="${esc(agent?.concordiumCard?.id ? `/a/${agent.concordiumCard.id}/agent-card.json` : "#")}" target="_blank" rel="noopener">agent-card.json</a></p>
       <div class="row"><a class="btn pri" href="/#/agents">To your agents</a></div>`;
+    showRules();
+  }
+
+  // The owner's spending rules in the agent's card (src/concordium-mandate.js): pinned on chain with the card, so any
+  // seller can check them. When they changed here, one more signature pins the new card (free, like the badge).
+  const rulesText = (r) => {
+    if (!r) return "";
+    const lines = Object.entries(r.limits?.tokens ?? {}).map(([tok, l]) => `${esc(tok)}: ${l.perTx ? `${esc(l.perTx)} per payment` : "no limit per payment"}, ${l.perDay ? `${esc(l.perDay)} per ${esc(r.limits.window)}` : "no daily limit"}`);
+    const m = r.mandate ? `Mandate: ${esc(r.mandate.cap)} USDC in all${r.mandate.perPayment ? `, ${esc(r.mandate.perPayment)} per payment` : ""}, until ${esc(String(r.mandate.notAfter).slice(0, 10))}, for "${esc(r.mandate.purpose)}"` : "No mandate";
+    return `<ul class="note" style="margin:6px 0 0;padding-left:18px">${lines.map((l) => `<li>${l}</li>`).join("")}<li>Above these: you approve or deny; no answer means not paid.</li><li>${m}</li>${r.issuer ? `<li>Mandates signed with key <code>${esc(short(r.issuer))}</code></li>` : ""}</ul>`;
+  };
+  async function showRules() {
+    const box = $("rules");
+    try {
+      const r = await api("GET", `/api/agents/${encodeURIComponent(agentId)}/concordium/rules`);
+      box.hidden = false;
+      if (r.pending) { box.innerHTML = `<b>Spending rules</b><p class="note" style="margin:6px 0 0">New rules are on their way to the chain.</p><div class="row"><button class="btn pri" type="button" id="pinRules">Continue: pin the rules</button></div><div class="msg" id="rulesMsg" role="status"></div>`; }
+      else if (!r.changed && r.onChain) { box.innerHTML = `<b>Spending rules on chain ✓</b><p class="note" style="margin:6px 0 0">Pinned with the agent's card by your account, so sellers can check them:</p>${rulesText(r.onChain)}`; return; }
+      else if (!r.now) { box.hidden = true; return; }
+      else box.innerHTML = `<b>Spending rules</b><p class="note" style="margin:6px 0 0">${r.onChain ? "Your rules changed since they were pinned. Pin the new ones so sellers see what holds now:" : "Pin your spending rules with the agent's card, so any seller can check them:"}</p>${rulesText(r.now)}<p class="note">${free() ? "Free: Concordium's registry sponsor service pays the fee." : "Your wallet shows the fee before you approve."}</p><div class="row"><button class="btn pri" type="button" id="pinRules">Pin the rules</button></div><div class="msg" id="rulesMsg" role="status"></div>`;
+      $("pinRules").addEventListener("click", pinRules);
+    } catch { box.hidden = true; }
+  }
+  async function pinRules() {
+    const b = $("pinRules"); b.disabled = true;
+    const say = (text, kind) => { const m = $("rulesMsg"); m.textContent = text; m.className = `msg ${kind ?? ""}`; };
+    const base = `/api/agents/${encodeURIComponent(agentId)}/concordium`;
+    const network = me.concordiumId.network;
+    try {
+      const sdk = await loadScript("/app/concordium.js?v=15", "ConcordiumSdk");
+      const schema = (await (await fetch("/app/cis8004-schema.b64")).text()).trim();
+      const { w, account } = await connect(network);
+      agent = (await api("GET", "/api/state")).agents.find((a) => a.id === agentId) ?? agent;
+      if (agent?.concordiumCard?.stage !== "pin") {
+        const u = await api("POST", `${base}/rules`, {});
+        say("Approve pinning the rules in your wallet…");
+        txLink(network, await sign(w, account, sdk, schema, u.tx, base));
+      }
+      for (let i = 0; i < 60; i++) {
+        const r = await api("POST", `${base}/pinned`, {});
+        if (!r.pending) break;
+        say("Waiting for the rules on chain…"); await sleep(4000);
+      }
+      say("");
+      await showRules();
+    } catch (e) {
+      const said = String(e?.message ?? e);
+      say(e instanceof Stop ? said : /reject|denied|cancel|closed/i.test(said) ? "You didn't approve it. Nothing was sent." : `Your wallet said: ${said}`, "warn");
+      b.disabled = false;
+    }
   }
 
   // Concordium Wallet for Web: a contract update the server built with Concordium's Agent Registry service.

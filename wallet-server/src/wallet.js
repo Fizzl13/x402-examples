@@ -700,6 +700,13 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
         return publicAgent(a);
       });
     },
+    // What the agent's Concordium card anchors (src/concordium-mandate.js): the key that signs its mandates, the
+    // account's limits and the agent's mandate terms as kept (never the spent amount: rulesParams leaves it out).
+    async rulesFor(agentId) {
+      const a = await store.getAgent(agentId);
+      if (!a) return null;
+      return { issuer: mandateIssuer?.publicKey ?? null, policy: (await policyNow()).raw, terms: a.mandate ?? null };
+    },
     // For the agent (GET /v1/mandate): its signed mandate, for the wallet that pays (its own address).
     async mandateFor(agent, address) {
       const a = (await store.getAgent(agent.id)) ?? agent;

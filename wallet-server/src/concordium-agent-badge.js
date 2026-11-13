@@ -19,6 +19,7 @@
 // owner pays in test CCD.
 import { createHash, randomBytes } from "node:crypto";
 import { WALLET_PROXY } from "./concordium-id.js";
+import { withRules, rulesOf, sameRules } from "./concordium-mandate.js";
 
 export const REGISTRY_URL = "https://agent-registry-mcp.concordium.com";
 export const SPONSOR_URL = "https://registry-sponsor-service.concordium.com";
@@ -80,15 +81,17 @@ export function createAgentBadges({ store, fetch: fetchImpl = globalThis.fetch, 
 
     // Step 1: the first card and the register transaction, for the agent `agent` of account `account`, owned by the
     // proven Concordium account `owner` on `network`.
-    async start({ account, agent, owner, network }) {
+    // rules: the owner's spending rules for the agent (src/concordium-mandate.js), put in the card; null leaves them out.
+    async start({ account, agent, owner, network, rules = null }) {
       const id = agent.concordiumCard?.id && agent.concordiumCard.network === network && agent.concordiumCard.owner === owner && !agent.concordiumCard.tokenId ? agent.concordiumCard.id : newCardId();
       const built = await tool("build_agent_card", {
         name: agent.name,
         description: "An AI agent with a Fizzl Agent Wallet: it pays for APIs within its owner's limits, every payment checked before it signs.",
         agent_uri: cardUrl(id), owner_account: owner, provider: { organization: "Fizzl Agent Wallet", url: publicUrl }, network,
       });
-      const card = String(built?.agent_card_json ?? "");
-      if (!card.startsWith("{")) throw fail("Concordium's Agent Registry didn't build the Agent Card.", 502);
+      const plain = String(built?.agent_card_json ?? "");
+      if (!plain.startsWith("{")) throw fail("Concordium's Agent Registry didn't build the Agent Card.", 502);
+      const card = rules ? withRules(plain, rules) : plain;
       const hash = sha256(card);
       await store.putAgentCard(id, { account, agentId: agent.id, owner, network, served: card, servedHash: hash, createdAt: now() });
       const register = tx(await tool("build_register", { agent_uri: cardUrl(id), metadata_hash_hex: hash, sender: owner, network }), "register");
@@ -98,7 +101,7 @@ export function createAgentBadges({ store, fetch: fetchImpl = globalThis.fetch, 
 
     // Step 2: once the registry shows the agent minted with this card URL, the card gets its badge and the setAgentURI
     // transaction anchors the new hash. null while the registration isn't visible yet.
-    async minted({ card }) {
+    async minted({ card, rules = null }) {
       const rec = await store.getAgentCard(card.id);
       if (!rec) throw fail("Start again: this card is gone.", 409);
       const list = await tool("agents_by_owner", { owner_account: card.owner, limit: 200, network: card.network });
@@ -106,8 +109,10 @@ export function createAgentBadges({ store, fetch: fetchImpl = globalThis.fetch, 
       if (!found) return null;
       const tokenId = String(found.token_id);
       const badged = await tool("build_agent_badge", { card_json: rec.served, owner_account: card.owner, token_id: tokenId, network: card.network });
-      const final = String(badged?.agent_card_json ?? "");
-      if (!final.startsWith("{")) throw fail("Concordium's Agent Registry didn't add the badge to the card.", 502);
+      const badgedCard = String(badged?.agent_card_json ?? "");
+      if (!badgedCard.startsWith("{")) throw fail("Concordium's Agent Registry didn't add the badge to the card.", 502);
+      const keep = rules ?? rulesOf(rec.served);
+      const final = keep ? withRules(badgedCard, keep) : badgedCard;
       const finalHash = sha256(final);
       const badge = String(badged?.token_address ?? "").replace(/^ccd:[0-9a-f]+\/cis-2:/i, "") || null;
       const setUri = tx(await tool("build_set_agent_uri", { token_id: tokenId, agent_uri: cardUrl(card.id), metadata_hash_hex: finalHash, sender: card.owner, network: card.network }), "setAgentURI");
@@ -147,6 +152,27 @@ export function createAgentBadges({ store, fetch: fetchImpl = globalThis.fetch, 
     },
 
     // Step 3: the registry shows the final hash: serve the final card. Returns the badge, or null while it isn't on chain.
+    // The rules in the card on chain (null for a card without them), and whether `rules` (now) differ from them.
+    async rulesPinned(id, rules = null) {
+      const rec = typeof id === "string" ? await store.getAgentCard(id) : null;
+      const onChain = rec ? rulesOf(rec.served) : null;
+      return { onChain, now: rules, changed: !!rules && !sameRules(onChain, rules), pending: !!rec?.next };
+    },
+    // New rules for an agent whose badge is done: the card served now with the new rules, anchored by a setAgentURI
+    // the owner signs (free through the sponsor service, like the pin). The card on chain stays served until the new
+    // hash is on chain (pinned()).
+    async update({ card, rules }) {
+      const rec = await store.getAgentCard(card.id);
+      if (!rec?.served || !card.tokenId) throw fail("This agent has no pinned card to update.", 409);
+      if (!rules) throw fail("Nothing to anchor: this agent has no spending rules here.", 409);
+      const next = withRules(rec.served, rules);
+      const nextHash = sha256(next);
+      if (nextHash === rec.servedHash) throw fail("The rules on chain are already the current ones.", 409);
+      const setUri = tx(await tool("build_set_agent_uri", { token_id: card.tokenId, agent_uri: cardUrl(card.id), metadata_hash_hex: nextHash, sender: card.owner, network: card.network }), "setAgentURI");
+      await store.putAgentCard(card.id, { ...rec, next, nextHash, pendingTx: setUri });
+      return { card: { ...card, stage: "pin", update: true }, tx: setUri };
+    },
+
     async pinned({ card }) {
       const rec = await store.getAgentCard(card.id);
       if (!rec?.next || !card.tokenId) throw fail("Start again: nothing to pin.", 409);
@@ -154,7 +180,8 @@ export function createAgentBadges({ store, fetch: fetchImpl = globalThis.fetch, 
       if (String(onChain?.metadata_hash_hex ?? "").toLowerCase() !== rec.nextHash) return null;
       if (onChain.owner_account !== card.owner) throw fail("In Concordium's registry this agent belongs to another account now.", 409);
       await store.putAgentCard(card.id, { ...rec, served: rec.next, servedHash: rec.nextHash, next: null, nextHash: null, pinnedAt: now() });
-      return { card: { ...card, stage: "done" }, badge: onChain.token_address ?? card.badge };
+      const { update: _was, ...rest } = card;
+      return { card: { ...rest, stage: "done" }, badge: onChain.token_address ?? card.badge, update: !!card.update };
     },
   };
 }

@@ -12,6 +12,8 @@ import { createAuth } from "../src/auth.js";
 import { createAccounts } from "../src/accounts.js";
 import { createConcordiumId } from "../src/concordium-id.js";
 import { createAgentBadges } from "../src/concordium-agent-badge.js";
+import { MANDATE_EXT, rulesOf, rulesParams, withRules, mandateMatchesRules } from "../src/concordium-mandate.js";
+import { cleanTerms, signedMandate, issuerFor } from "../src/mandate.js";
 
 const OWNER = "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J";
 const PUBLIC = "https://wallet.test";
@@ -60,7 +62,7 @@ function registry() {
 async function boot({ sponsored = true } = {}) {
   const r = registry();
   const store = memoryStore();
-  const accounts = createAccounts({ store, publicUrl: PUBLIC, billing: { payTo: "0x6B0F4651eD42893ab58139938175E4a69f175F25", priceUsdc: 5, rpcUrl: "https://rpc.test", fetch: async () => Response.json({}) }, walletOptions: { signers: [], authority: null } });
+  const accounts = createAccounts({ store, publicUrl: PUBLIC, billing: { payTo: "0x6B0F4651eD42893ab58139938175E4a69f175F25", priceUsdc: 5, rpcUrl: "https://rpc.test", fetch: async () => Response.json({}) }, walletOptions: { signers: [], authority: null, mandateSecret: "test-mandate-secret-0123456789" } });
   const concordiumId = createConcordiumId({ once: store.global, fetch: r.fetch, doctorUrl: "https://doctor.test" });
   const agentBadges = createAgentBadges({ store: store.global, fetch: r.fetch, registryUrl: "https://registry.test", sponsorUrl: "https://sponsor.test", walletProxy: { mainnet: "https://proxy.test", testnet: "https://proxy-testnet.test" }, publicUrl: PUBLIC, sponsored });
   const app = createApp({ agentBadges, concordiumId, accounts, auth: createAuth({ password: "correct horse battery staple", secure: false }) });
@@ -216,4 +218,102 @@ test("the page's SDK reads a sponsored contract update and gives the wallet the 
   const value = sdk.Buffer.from(schema, "base64");
   assert.equal(value.toString("base64"), schema, "the wallet calls value.toString('base64')");
   assert.ok(sdk.Buffer.isBuffer(value));
+});
+
+// Badge made up to "done" for agent `name`, for the rules tests below.
+async function badged(r, accounts, call, base, name = "claude") {
+  const { body: { agent, key } } = await call("POST", "/api/agents", { name });
+  const path = `/api/agents/${agent.id}/concordium`;
+  await accounts.setConcordiumId("admin", { network: "mainnet", account: OWNER, credential: "a".repeat(96), firstName: "Frits", facts: ["adult"], provedAt: Date.now() });
+  const start = await call("POST", `${path}/start`, {});
+  const tokenId = 7100 + r.chain.agents.length;
+  r.chain.agents.push({ token_id: tokenId, token_address: `BADGE${tokenId}`, owner_account: OWNER, agent_uri: start.body.cardUrl, metadata_hash_hex: "x", status: "Active" });
+  await call("POST", `${path}/minted`, {});
+  r.chain.agents.at(-1).metadata_hash_hex = r.calls.filter((c) => c.name === "build_set_agent_uri").at(-1).args.metadata_hash_hex;
+  const pinned = await call("POST", `${path}/pinned`, {});
+  assert.equal(pinned.status, 200);
+  return { agent, key, path, cardPath: new URL(start.body.cardUrl).pathname, chainAgent: r.chain.agents.at(-1) };
+}
+
+test("the owner's spending rules go in the agent's card, pinned on chain with it", async () => {
+  const { r, accounts, server, base, call } = await boot();
+  try {
+    await call("PUT", "/api/policy", { policy: { tokens: { USDC: { perTx: "2", perDay: "10" } }, unknownTokens: "ask", window: "24h" } });
+    const { cardPath, path } = await badged(r, accounts, call, base);
+    const served = await (await fetch(base + cardPath)).text();
+    const rules = rulesOf(served);
+    assert.ok(rules, "the card carries the rules extension");
+    assert.equal(JSON.parse(served).capabilities.extensions.filter((e) => e.uri === MANDATE_EXT).length, 1);
+    assert.match(JSON.parse(served).capabilities.extensions[0].params.tokenAddress, /cis-2:BADGE/, "the badge extension stays first");
+    assert.deepEqual(rules.limits.tokens, { USDC: { perTx: "2", perDay: "10" } });
+    assert.match(rules.issuer, /^[A-Za-z0-9_-]{43}$/, "the key that signs the agent's mandates");
+    assert.equal(rules.mandate, null);
+    assert.equal(sha(served), r.chain.agents.at(-1).metadata_hash_hex, "the served card is the one on chain");
+    const st = await call("GET", `${path}/rules`);
+    assert.equal(st.status, 200);
+    assert.equal(st.body.changed, false);
+  } finally { server.close(); }
+});
+
+test("rules changed: the dashboard says so, one setAgentURI pins the new card, the old one is served until then", async () => {
+  const { r, accounts, server, base, call } = await boot();
+  try {
+    const { agent, key, cardPath, path, chainAgent } = await badged(r, accounts, call, base);
+    const before = await (await fetch(base + cardPath)).text();
+    assert.equal((await call("POST", `${path}/rules`, {})).status, 409, "nothing changed: nothing to pin");
+
+    // the owner gives the agent a mandate and lowers the per-payment limit
+    await call("PUT", `/api/agents/${agent.id}/mandate`, { terms: { cap: "3", perPayment: "1.5", recipients: ["*"], days: 7, purpose: "crypto market data" } });
+    await call("PUT", "/api/policy", { policy: { tokens: { USDC: { perTx: "1", perDay: "5" } }, unknownTokens: "ask", window: "24h" } });
+    const st = await call("GET", `${path}/rules`);
+    assert.equal(st.body.changed, true);
+    assert.equal(st.body.now.mandate.cap, "3");
+    assert.equal(st.body.now.mandate.purpose, "crypto market data");
+    assert.equal(st.body.now.mandate.sellers, "any");
+    assert.ok(!JSON.stringify(st.body.now).includes("spent"), "never the spent amount");
+
+    const up = await call("POST", `${path}/rules`, {});
+    assert.equal(up.status, 200);
+    assert.equal(up.body.tx.receiveName, "CIS-8004.setAgentURI");
+    const newHash = r.calls.filter((c) => c.name === "build_set_agent_uri").at(-1).args.metadata_hash_hex;
+    assert.equal(await (await fetch(base + cardPath)).text(), before, "until the new hash is on chain, the pinned card is served");
+    assert.equal((await call("POST", `${path}/pinned`, {})).body.pending, true);
+    assert.equal((await call("GET", `${path}/rules`)).body.pending, true);
+
+    chainAgent.metadata_hash_hex = newHash;
+    const done = await call("POST", `${path}/pinned`, {});
+    assert.equal(done.status, 200);
+    assert.equal(done.body.rules, true);
+    const after = await (await fetch(base + cardPath)).text();
+    assert.equal(sha(after), newHash);
+    assert.deepEqual(rulesOf(after).limits.tokens.USDC, { perTx: "1", perDay: "5" });
+    assert.equal(rulesOf(after).mandate.perPayment, "1.5");
+    assert.equal((await call("GET", `${path}/rules`)).body.changed, false);
+
+    // the mandate the agent shows a seller matches the one anchored: same key, nonce and terms
+    const res = await fetch(`${base}/v1/mandate?address=0x2222222222222222222222222222222222222222`, { headers: { authorization: `Bearer ${key}` } });
+    assert.equal(res.status, 200);
+    const envelope = await res.json();
+    assert.equal(envelope.mandate.issuer, rulesOf(after).issuer);
+    assert.deepEqual(mandateMatchesRules(envelope, rulesOf(after)), { match: true });
+  } finally { server.close(); }
+});
+
+test("rules helpers: replacing the extension, matching a mandate to the anchored rules", () => {
+  const issuer = issuerFor("test-mandate-secret-0123456789", "acct");
+  const terms = cleanTerms({ cap: "3", perPayment: "1.5", recipients: ["*"], days: 7, purpose: "data" });
+  const params = rulesParams({ issuer: issuer.publicKey, policy: { tokens: { USDC: { perTx: "2", perDay: "10" } } }, terms });
+  const card = JSON.stringify({ name: "a", capabilities: { extensions: [{ uri: "https://docs.concordium.com/a2a-extensions/concordium-badge/v1", params: {} }] } });
+  const once = withRules(card, params);
+  const twice = withRules(once, params);
+  assert.equal(JSON.parse(twice).capabilities.extensions.length, 2, "one rules extension, replaced, never duplicated");
+  assert.equal(once, twice);
+  assert.equal(rulesOf("not json"), null);
+  const envelope = signedMandate(terms, issuer, "0x2222222222222222222222222222222222222222");
+  assert.deepEqual(mandateMatchesRules(envelope, params), { match: true });
+  const other = issuerFor("another-secret-0123456789abcdef", "acct");
+  assert.equal(mandateMatchesRules(signedMandate(terms, other, "0x2222222222222222222222222222222222222222"), params).match, false);
+  const newer = cleanTerms({ cap: "3", perPayment: "1.5", recipients: ["*"], days: 7, purpose: "data" });
+  assert.match(mandateMatchesRules(signedMandate(newer, issuer, "0x2222222222222222222222222222222222222222"), params).reason, /another nonce/);
+  assert.match(mandateMatchesRules(envelope, { ...params, mandate: null }).reason, /anchors no mandate/);
 });
