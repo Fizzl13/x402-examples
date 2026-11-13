@@ -10,7 +10,7 @@ import { createApp } from '../src/app.js';
 import { transferOf } from '../src/scheme.js';
 import { memoFor, memoText, preparePayment, verifySubmitted } from '../src/sponsor-first.js';
 import { outcomeOf } from '../src/node.js';
-import { receiptMemo, receiptOf, checkReceipt, canonicalReceipt } from '../src/receipt.js';
+import { receiptMemo, receiptOf, checkReceipt, canonicalReceipt, refundMemo, checkRefund } from '../src/receipt.js';
 
 const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
 const NOW = Date.UTC(2026, 10, 7, 12, 0, 0);
@@ -208,6 +208,40 @@ test('the receipt: the memo commits to what was bought; with it and the hash any
     assert.match((await why(p.receipt, 'ab'.repeat(32))).reason, /does not know/);
     assert.equal((await why({ ...p.receipt, network: 'ccd:4221332d34e1694168c2a0c0b3fd0f27' })).status, 400);
     assert.match((await why({ ...p.receipt, kind: 'x' })).reason, /not an x402-concordium-receipt/);
+  } finally { await s.close(); }
+});
+
+test('a refund: from the account paid back to the account that paid, read against the chain (POST /refund)', async () => {
+  const node = chain();
+  const s = await serve({ node, sellers: [seller.address] });
+  try {
+    const r = req();
+    const p = await s.call('/prepare', { paymentRequirements: r, sender: buyer.address, resource: RESOURCE });
+    const { hash } = await node.walletSends(p.transaction);
+    const back = 'ef'.repeat(32);
+    const refund = (over = {}, t = {}) => node.landed.set(back, { finalized: true, success: true, sender: seller.address, sponsor: sponsor.address, time: NOW + 3600e3, transfers: [{ asset: 'USDR', to: buyer.address, amount: 50000n, memo: refundMemo(p.receipt), ...t }], ...over });
+    refund();
+    const ok = await s.call('/refund', { receipt: p.receipt, tx: hash, refund_tx: back });
+    assert.deepEqual([ok.status, ok.valid, ok.matchedBy, ok.amount, ok.payer], [200, true, 'memo', '50000', buyer.address], JSON.stringify(ok));
+    assert.equal(refundMemo(p.receipt).slice('x402refund:'.length), p.memo.slice('x402r:'.length), 'the same fingerprint as the payment memo');
+    refund({}, { memo: null });
+    assert.equal((await s.call('/refund', { receipt: p.receipt, tx: hash, refund_tx: back })).matchedBy, 'amount');
+    refund({}, { amount: 40000n });
+    assert.match((await s.call('/refund', { receipt: p.receipt, tx: hash, refund_tx: back })).reason, /less than was paid/);
+    refund({ sender: other.address });
+    assert.match((await s.call('/refund', { receipt: p.receipt, tx: hash, refund_tx: back })).reason, /not sent by the account that was paid/);
+    refund({}, { to: other.address });
+    assert.match((await s.call('/refund', { receipt: p.receipt, tx: hash, refund_tx: back })).reason, /another account than the one that paid/);
+    refund({}, { memo: refundMemo({ ...p.receipt, ticket: 'z'.repeat(32) }) });
+    assert.match((await s.call('/refund', { receipt: p.receipt, tx: hash, refund_tx: back })).reason, /another purchase/);
+    assert.match((await s.call('/refund', { receipt: { ...p.receipt, amount: '1' }, tx: hash, refund_tx: back })).reason, /the payment does not hold/);
+    assert.equal((await s.call('/refund', { receipt: p.receipt, tx: hash, refund_tx: hash })).status, 400);
+    assert.equal((await s.call('/refund', { receipt: p.receipt, tx: hash })).status, 400);
+    // the same check as x402 Doctor's (lib/concordium-refund.js): this vector is in its tests too
+    const v = receiptOf({ network: MAINNET, asset: 'CCD', amount: 1000, payTo: seller.address, resource: 'https://x.example/a', ticket: 'abcdefghijklmnop1234' });
+    assert.equal(refundMemo(v), receiptMemo(v).replace('x402r:', 'x402refund:'));
+    assert.equal(checkRefund(v, buyer.address, { finalized: true, success: true, sender: seller.address, transfers: [{ asset: 'CCD', to: buyer.address, amount: 1000n, memo: null }] }).matchedBy, 'amount');
+    assert.match(checkRefund(v, buyer.address, { finalized: true, success: true, sender: seller.address, transfers: [{ asset: 'CCD', to: buyer.address, amount: 1000000000n, memo: null }] }).reason, /more than twice what was paid/, 'a top-up of far more is not this refund');
   } finally { await s.close(); }
 });
 

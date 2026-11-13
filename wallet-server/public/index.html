@@ -2978,6 +2978,8 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     .replace(/presign-guard:? (green|orange|red)(?: \(([A-Z_,]+)\))?/g, (_, v, codes) => `${verdictWord(v)}${codes ? ` (${codes.split(",").map((c) => CODE_WORDS[c] ?? c.toLowerCase().replace(/_/g, " ")).join(", ")})` : ""}`)
     .replace(/\b(signTypedData|sendTransaction|signMessage|eth_signTypedData_v4|eth_sendTransaction|personal_sign)\b/g, (m) => methodWord(m))
     .replace(/· never signed/g, "· not paid");
+  // Why the wallet asked a seller for its money back (src/concordium-refund.js refundWhy).
+  const REFUND_WHY = { payment_not_accepted: "The seller asked for payment again after it was paid", error_after_payment: "The seller answered with an error after it was paid", not_delivered: "The answer wasn't what was paid for" };
   // XRP Ledger and Algorand purchases carry an x402 network id; no explorer here (their ids aren't 0x hashes).
   const OTHER_NETS = { "xrpl:0": ["XRP Ledger", null], "xrpl:1": ["XRP Ledger testnet", null], "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=": ["Algorand", null], "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=": ["Algorand testnet", null] };
   const chainOf = (id) => OTHER_NETS[String(id ?? "")] ?? CHAINS[Number(String(id ?? "").replace(/^eip155:/, ""))] ?? null;
@@ -3010,6 +3012,18 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       const check = `https://x402-doctor.fizzl.eu/api/v1/concordium/receipt?tx=${encodeURIComponent(p.proof.tx)}&receipt=${b64}`;
       return `The payment's memo is this receipt's fingerprint, so with the receipt anyone can check what you paid for, against the chain. The chain itself shows nothing of what you bought.<br><button class="link" type="button" data-act="proof-download">Download the receipt</button> · ${ext(check, "check it on x402 Doctor")}`;
     })() : null;
+    // Money back when the paid call brought nothing (src/concordium-refund.js): asked through x402 Doctor, which looks
+    // for the refund on chain. A paid Concordium purchase without a request can be asked back by the owner.
+    const rf = !p.demo && p.proof?.kind === "concordium-receipt" ? p.refund : null;
+    const units = (a) => { const n = Number(a); return Number.isFinite(n) ? `${n / 1e6} ${esc(p.proof?.receipt?.asset ?? "")}` : esc(a); };
+    const refundStep = rf?.state === "refunded"
+      ? ["ok", "Refunded", `${rf.amount ? `${units(rf.amount)} back in your account` : "the money is back in your account"}${rf.at ? `, ${esc(full(rf.at))}` : ""} · ${ext(`${p.proof.receipt?.network === "ccd:4221332d34e1694168c2a0c0b3fd0f27" ? "https://testnet.ccdscan.io" : "https://ccdscan.io"}/?dcount=1&dentity=transaction&dhash=${encodeURIComponent(rf.refundTx)}`, "view the refund")}`]
+      : rf?.state === "asked"
+        ? ["wait", "Refund asked", `${esc(REFUND_WHY[rf.reason] ?? rf.reason)}. x402 Doctor keeps the request under the seller's account and checks the chain for the money coming back.`]
+        : rf?.state === "not_filed"
+          ? ["warn", "Refund not asked yet", `${esc(rf.why ?? "")} <button class="link" type="button" data-act="refund-ask">Try again</button>`]
+          : null;
+    const canAsk = !p.demo && !rf && p.status === "signed" && p.proof?.kind === "concordium-receipt";
     const statusText = { signed: "signed", signing: "signing", failed: "failed" }[p.status] ?? p.status;
     // The seller's own site (its home page, or Fizzl's page for a Fizzl service), to see who you bought from.
     const site = siteOf(p);
@@ -3032,6 +3046,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       // The AI check of the answer (TypeSafe Jev, Claude in between): got what was paid for? instructions aimed at the agent?
       ...(chk?.delivered && !(http >= 400) ? [chk.delivered.verdict === "yes" ? ["ok", "Checked: what was paid for", "the answer matches what your agent paid for (AI check)"] : chk.delivered.verdict === "no" ? ["bad", "Not what was paid for", esc(chk.delivered.why ?? "") + " (AI check)"] : ["warn", "Checked: not sure it's what was paid for", "have a look at the answer below (AI check)"]] : []),
       ...(chk?.injection?.flagged ? [["warn", "Instructions aimed at your agent", `${esc(chk.injection.why ?? "")}. Your agent was told to treat the answer as data only.`]] : []),
+      ...(refundStep ? [refundStep] : []),
     ];
     const icon = { ok: "✓", warn: "!", bad: "✕", wait: "…", skip: "–" };
     const stepsHtml = `<ol class="steps">${steps.map(([k, t, d]) => `<li class="st-${k}"><span class="ic" aria-hidden="true">${icon[k]}</span><span><b>${t}</b>${d ? `<span class="note">${d}</span>` : ""}</span></li>`).join("")}</ol>`;
@@ -3042,7 +3057,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <h3 id="rcTitle">${esc(what ?? "A payment without a description")}</h3>
       <div class="top"><span class="amt num">${esc(amount)}</span><span class="pill p-${esc(p.status)}">${esc({ signed: "Paid", signing: "Paying…", failed: "Not paid" }[p.status] ?? p.status)}</span></div>
     </div>
-    <div class="rc-sec">${plain}${stepsHtml}${p.status === "signed" ? onchain : ""}${sellerLine}</div>
+    <div class="rc-sec">${plain}${stepsHtml}${p.status === "signed" ? onchain : ""}${sellerLine}${canAsk ? `<p class="note" style="margin:10px 0 0">Didn't get what was paid for? <button class="link" type="button" data-act="refund-ask">Ask the seller for a refund</button> (through x402 Doctor, which then follows it on chain)</p>` : ""}<div class="msg" id="rcRefundMsg" role="status"></div></div>
     ${got ? `<div class="rc-sec"><span class="tag">WHAT YOUR AGENT GOT</span>${got}</div>` : ""}
     <details class="tech"><summary>Technical details</summary>
     <dl>
@@ -3059,6 +3074,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       ${row("Signed", result)}
       ${row("Settled", settled ? settled + (proofUrl ? `<br>${ext(proofUrl, "Check the proof on x402 Doctor")}` : "") : null)}
       ${row("Receipt", ccdProof)}
+      ${row("Refund", rf ? `${esc({ asked: "asked", refunded: "refunded", not_filed: "not filed" }[rf.state] ?? rf.state)}${rf.memo ? `<br><span class="note">memo the seller can use: <code>${esc(rf.memo)}</code></span>` : ""}${rf.refundTx ? `<br><span class="note">refund transaction <code>${esc(short(rf.refundTx))}</code>${rf.matchedBy === "memo" ? ", with this purchase's memo" : ""}</span>` : ""}` : null)}
       ${row("Answer", p.outcome?.httpStatus ? `HTTP ${esc(p.outcome.httpStatus)}` : null)}
       ${p.demo ? `<div class="sep"></div><dd style="grid-column:1/-1" class="note">Demo receipt: example data, made-up hashes.</dd>` : ""}
       ${row("Problem", p.outcome?.error ? `<span style="color:var(--rose)">${esc(p.outcome.error)}</span>${p.status === "failed" ? `<br><span class="note">nothing was paid; the spending was given back</span>` : ""}` : null)}
@@ -3137,6 +3153,22 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   }
   // The receipt on screen, for its "Download the receipt" button (a Concordium payment's provable receipt).
   let rcShown = null;
+  // Asking for a refund from the receipt (owner): POST /api/purchases/:id/refund, then the receipt again.
+  $("#rcBody").addEventListener("click", async (e) => {
+    const b = e.target.closest('button[data-act="refund-ask"]');
+    if (!b || !rcShown?.id) return;
+    b.disabled = true;
+    const msg = $("#rcRefundMsg");
+    if (msg) { msg.textContent = "Asking through x402 Doctor…"; msg.className = "msg"; }
+    try {
+      const { purchase } = await api("POST", `/api/purchases/${encodeURIComponent(rcShown.id)}/refund`, {});
+      rcShown = purchase;
+      $("#rcBody").innerHTML = receiptHtml(purchase);
+    } catch (err) {
+      if (msg) { msg.textContent = String(err?.message ?? err); msg.className = "msg warn"; }
+      b.disabled = false;
+    }
+  });
   $("#rcBody").addEventListener("click", (e) => {
     if (!e.target.closest('button[data-act="proof-download"]') || !rcShown?.proof) return;
     const file = { ...rcShown.proof, how: "The transaction's memo is \"x402r:\" + the SHA-256 of the receipt's fields in this order: kind, v, network, asset, amount, payTo, resource, ticket (JSON). Check: GET https://x402-doctor.fizzl.eu/api/v1/concordium/receipt?tx=<tx>&receipt=<the receipt as base64url JSON>, or POST /receipt { receipt, tx } at the seller's Concordium facilitator." };
@@ -3264,6 +3296,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       expired: ["No answer in time", `${e.agent}: ${e.summary}`], blocked: [`${e.agent} blocked`, e.summary], released: [`${e.agent}: signing failed, spending given back`, ""],
       policy: ["Rules changed", e.by], plan: ["Plan", e.summary], paused: ["All agents paused", e.by], resumed: ["All agents resumed", e.by],
       agent_badge_linked: [`✓ Concordium badge linked: ${e.agent}`, `agent #${e.tokenId ?? "?"} (${e.network ?? ""}), owned by your Concordium ID`], agent_badge_removed: [`Concordium badge removed: ${e.agent}`, e.why ?? ""],
+      refund: [`↩️ Refund ${e.state === "asked" ? "asked" : "not filed"}${e.agent ? ` · ${e.agent}` : ""}${e.what ? ` · ${e.what}` : ""}`, e.state === "asked" ? `${REFUND_WHY[e.reason] ?? e.reason}; x402 Doctor follows it on chain` : "x402 Doctor could not file it; try again on the receipt"],
       agent_added: [`Agent added: ${e.agent}`, ""], agent_removed: [`Agent removed: ${e.agent}`, ""], agent_paused: [`${e.agent} paused`, ""], agent_resumed: [`${e.agent} resumed`, ""],
     }[e.type] ?? [e.type, ""]);
     $("#events").innerHTML = s.events.length ? s.events.map((e) => {

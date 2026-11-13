@@ -15,6 +15,7 @@ import { cleanRule, ruleOutcome } from "./jev-rule.js";
 import { cleanTerms, mandateCheck, signedMandate, publicTerms } from "./mandate.js";
 import { acceptsFor } from "./concordium-badge.js";
 import { receiptProblem } from "./concordium-receipt.js";
+import { refundReason } from "./concordium-refund.js";
 
 export const DEFAULT_POLICY = { tokens: { USDC: { perTx: "5", perDay: "20" } }, unknownTokens: "ask", window: "24h" };
 export const APPROVAL_TTL_MS = 10 * 60_000;
@@ -91,7 +92,7 @@ const verifiedAboveOf = (raw) => { const v = Number(raw?.verifiedAbove); return 
 
 // track(route, { input, result, usd }): anonymous usage statistics (src/usage.js): the seller's host and
 // the amount of a purchase, never who, what for, or to which address.
-export function createWallet({ store, now = () => Date.now(), notify = async () => {}, signers = PRESIGN_SIGNERS, authority = AUTHORITY, approvalTtlMs = APPROVAL_TTL_MS, onSettled = () => {}, plan = async () => UNLIMITED, track = () => {}, ruleChecker = null, answerChecker = null, onAlert = async () => {}, mandateIssuer = null, priceSeen = null, sellerBadges = null } = {}) {
+export function createWallet({ store, now = () => Date.now(), notify = async () => {}, signers = PRESIGN_SIGNERS, authority = AUTHORITY, approvalTtlMs = APPROVAL_TTL_MS, onSettled = () => {}, plan = async () => UNLIMITED, track = () => {}, ruleChecker = null, answerChecker = null, onAlert = async () => {}, mandateIssuer = null, priceSeen = null, sellerBadges = null, refunds = null } = {}) {
   let queue = Promise.resolve();
   const locked = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; };
   const waiters = new Map(); // approval id -> Set of resolve functions (long polls)
@@ -288,6 +289,41 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     await log("split", { agent: agent.name, purchase: p.id, host, payments: recent.length, total, perTx });
     safeTrack("split_purchase", { usd: total, input: { host }, result: { payments: recent.length } });
     await onAlert({ kind: "split", agentName: agent.name, purchaseId: p.id, host, text: `✂️ ${agent.name} paid ${host} ${recent.length} times in 10 minutes, $${total} in all: more than your per-call limit of $${perTx}. Each payment was within your rules, so they went through. If one purchase was split up to stay under the limit, lower the daily limit or pause the agent.` });
+  }
+
+  // Money back when a paid call on Concordium brought nothing (src/concordium-refund.js): asked once per purchase,
+  // through x402 Doctor, after the answer is in. In the background, so the agent's report isn't held up; one at a time.
+  let refundQueue = Promise.resolve();
+  function askRefunds(agent, ids) {
+    if (!refunds?.enabled || !Array.isArray(ids)) return refundQueue;
+    refundQueue = refundQueue.then(async () => {
+      for (const pid of ids.slice(0, 20)) {
+        const p = await store.getPurchase(String(pid));
+        if (!p || p.agent !== agent.id || p.refund) continue;
+        const reason = refundReason(p);
+        if (!reason) continue;
+        const refund = await refunds.ask(p, reason);
+        await updatePurchase(agent, p.id, { refund });
+        await log("refund", { agent: agent.name, purchase: p.id, state: refund.state, reason, what: p.what?.description ?? p.what?.url ?? null });
+        safeTrack("refund", { input: { host: hostOf(p.what?.url) ?? null }, result: { state: refund.state, reason } });
+      }
+    }).catch(() => {});
+    return refundQueue;
+  }
+  // Is the money back? Asked of x402 Doctor when the owner opens the receipt (at most every 10 minutes); the owner is
+  // told once when it is.
+  async function refundNow(p) {
+    if (!refunds?.enabled || p?.refund?.state !== "asked") return p;
+    const r = await refunds.check(p).catch(() => p.refund);
+    if (!r || JSON.stringify(r) === JSON.stringify(p.refund)) return p;
+    const agent = { id: p.agent };
+    const next = (await updatePurchase(agent, p.id, { refund: r })) ?? p;
+    if (r.state === "refunded") {
+      const host = hostOf(p.what?.url) ?? "the seller";
+      onAlert({ kind: "refunded", agentName: p.agentName, purchaseId: p.id, host, text: `💸 ${host} refunded ${p.agentName ?? "your agent"}'s payment (${p.amounts?.join(" + ") || "the amount"}). The money is back in your Concordium account. See the receipt.` }).catch(() => {});
+      safeTrack("refund", { input: { host: hostOf(p.what?.url) ?? null }, result: { state: "refunded", matchedBy: r.matchedBy ?? null } });
+    }
+    return next;
   }
 
   async function updatePurchase(agent, purchaseId, change) {
@@ -546,10 +582,10 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       }
       // What came back, checked once per report (src/jev-answer.js): on the receipt, and returned so the
       // agent's wallet can warn the agent before it reads an answer with instructions aimed at it.
-      if (!updated || !answerChecker?.enabled || (!o.content && !o.httpStatus)) return { updated };
+      if (!updated || !answerChecker?.enabled || (!o.content && !o.httpStatus)) { if (updated) askRefunds(agent, ids); return { updated }; }
       const first = await store.getPurchase(String(ids[0]));
       const check = await answerChecker.check({ url: first?.what?.url ?? null, description: first?.what?.description ?? null, httpStatus: o.httpStatus ?? null, contentType: o.content?.contentType ?? null, body: o.content?.body ?? "" }).catch(() => null);
-      if (!check) return { updated };
+      if (!check) { askRefunds(agent, ids); return { updated }; }
       for (const pid of ids.slice(0, 20)) {
         const p = await store.getPurchase(String(pid));
         if (p && p.agent === agent.id) await updatePurchase(agent, p.id, { outcome: { ...(p.outcome ?? {}), check } });
@@ -558,7 +594,8 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       safeTrack("answer_check", { input: { host }, result: { delivered: check.delivered?.verdict ?? null, injection: check.injection?.flagged ?? null, decidedBy: [check.delivered?.decidedBy, check.injection?.decidedBy].filter(Boolean).join(",") || null } });
       const amount = first?.amounts?.join(" + ") || "a payment";
       if (check.injection?.flagged) onAlert({ kind: "injection", agentName: agent.name, purchaseId: first?.id, host, text: `⚠️ The answer ${agent.name} got from ${host ?? "a paid API"} contains instructions aimed at your agent (${check.injection.why}). Your agent was told to treat it as data only. Check the receipt.` }).catch(() => {});
-      else if (check.delivered?.verdict === "no") onAlert({ kind: "not_delivered", agentName: agent.name, purchaseId: first?.id, host, text: `${agent.name} paid ${amount} to ${host ?? "a paid API"} but didn't get what it paid for (${check.delivered.why}). See the receipt.` }).catch(() => {});
+      else if (check.delivered?.verdict === "no") onAlert({ kind: "not_delivered", agentName: agent.name, purchaseId: first?.id, host, text: `${agent.name} paid ${amount} to ${host ?? "a paid API"} but didn't get what it paid for (${check.delivered.why}).${refunds?.enabled && first?.proof?.kind === "concordium-receipt" ? " The wallet asks the seller for a refund." : ""} See the receipt.` }).catch(() => {});
+      askRefunds(agent, ids);
       return { updated, check };
     },
 
@@ -589,8 +626,25 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     async purchase(purchaseId) {
       const p = typeof purchaseId === "string" ? await store.getPurchase(purchaseId) : null;
       if (!p) throw Object.assign(new Error("no such receipt (receipts are kept 90 days)"), { status: 404 });
-      return p;
+      return refundNow(p);
     },
+
+    // The owner asks for a refund themselves (a Concordium payment the agent didn't get what it paid for, in the
+    // owner's view; or an earlier request that x402 Doctor couldn't file). Through x402 Doctor, like the wallet's own.
+    async askRefund(purchaseId) {
+      const p = typeof purchaseId === "string" ? await store.getPurchase(purchaseId) : null;
+      if (!p) throw Object.assign(new Error("no such receipt (receipts are kept 90 days)"), { status: 404 });
+      if (!refunds?.enabled) throw Object.assign(new Error("refunds are off on this server"), { status: 409 });
+      if (p.proof?.kind !== "concordium-receipt" || p.status !== "signed") throw Object.assign(new Error("only a paid Concordium purchase, with its receipt, can be asked back"), { status: 409 });
+      if (p.refund && p.refund.state !== "not_filed") return p;
+      const reason = refundReason(p) ?? "not_delivered";
+      const refund = await refunds.ask(p, reason);
+      const next = await updatePurchase({ id: p.agent }, p.id, { refund: { ...refund, byOwner: true } });
+      await log("refund", { agent: p.agentName ?? null, purchase: p.id, state: refund.state, reason, by: "owner" });
+      return next ?? p;
+    },
+    // For tests and shutdown: the refund requests started so far are done.
+    refundsIdle: () => refundQueue,
 
     // The receipt a feedback report names (POST /v1/feedback, the connector's feedback tool): by its receipt id or its
     // transaction hash, and only one of this agent's own; null when it has none. Read only: nothing is changed.

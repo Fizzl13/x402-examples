@@ -7,7 +7,7 @@ import { NETWORKS, checkRequirements, paymentKey, settlePayment, verifyPayment }
 import { page } from './page.js';
 import { BUYER_PROOF_EXTENSION, PROOF_PATH, requiredBuyerFacts } from './proof.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
-import { checkReceipt, receiptProblem } from './receipt.js';
+import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
 
 const MAX_BODY = 64 * 1024;
 // The concordium-identity extension's JSON Schema, served at GET /schema/concordium-identity.json.
@@ -188,6 +188,26 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     return { status: 200, body: { ...r, tx, network, ...(r.valid ? { time: r.time ? new Date(r.time).toISOString() : null, payTo: receipt.payTo, asset: receipt.asset, amount: receipt.amount, resource: receipt.resource } : {}) } };
   }
 
+  // A refund against the chain (src/receipt.js checkRefund): did refund_tx send the payment tx made with this receipt
+  // back to the account that paid? Free, read-only; x402 Doctor asks here for token refunds, which its wallet proxy
+  // can't read.
+  async function refundCheck(body) {
+    const receipt = body?.receipt;
+    const tx = String(body?.tx ?? '').toLowerCase();
+    const refundTx = String(body?.refund_tx ?? '').toLowerCase();
+    const problem = receiptProblem(receipt);
+    if (problem) return { status: 400, body: { valid: false, reason: problem } };
+    if (!/^[0-9a-f]{64}$/.test(tx) || !/^[0-9a-f]{64}$/.test(refundTx)) return { status: 400, body: { valid: false, reason: 'give tx (the payment) and refund_tx (the refund): transaction hashes' } };
+    if (tx === refundTx) return { status: 400, body: { valid: false, reason: 'the refund is the payment itself' } };
+    if (receipt.network !== network) return { status: 400, body: { valid: false, reason: `this facilitator reads ${network}, the receipt is for ${receipt.network}` } };
+    let paid, back;
+    try { [paid, back] = await Promise.all([node.outcome(tx), node.outcome(refundTx)]); } catch (err) { return { status: 503, body: { valid: false, reason: `the chain could not be read (${err?.message || err})` } }; }
+    const p = checkReceipt(receipt, paid);
+    if (!p.valid) return { status: 200, body: { valid: false, reason: `the payment does not hold: ${p.reason}`, tx, refund_tx: refundTx, network } };
+    const r = checkRefund(receipt, p.payer, back);
+    return { status: 200, body: { ...r, ...(r.valid && r.time ? { time: new Date(r.time).toISOString() } : {}), payer: p.payer, tx, refund_tx: refundTx, network } };
+  }
+
   return http.createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
@@ -236,6 +256,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       }
       if (req.method === 'POST' && path === '/receipt') {
         const out = await receiptCheck(await readBody(req));
+        return json(res, out.status, out.body, OPEN);
+      }
+      if (req.method === 'POST' && path === '/refund') {
+        const out = await refundCheck(await readBody(req));
         return json(res, out.status, out.body, OPEN);
       }
       if (sponsorFirst && req.method === 'POST' && path === '/prepare') {

@@ -488,6 +488,8 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
     res.type("text/csv; charset=utf-8").send(receiptsCsv(list));
   }));
   owner.get("/purchases/:id", wrap(async (req, res) => res.json({ purchase: await req.wallet.purchase(req.params.id) })));
+  // Ask the seller for the money back (a paid Concordium purchase): through x402 Doctor (src/concordium-refund.js).
+  owner.post("/purchases/:id/refund", wrap(async (req, res) => res.json({ purchase: await req.wallet.askRefund(req.params.id) })));
   owner.put("/policy", wrap(async (req, res) => res.json({ policy: await req.wallet.setPolicy(req.body?.policy) })));
   owner.post("/pause", wrap(async (req, res) => { await req.wallet.setPaused(!!req.body?.paused); res.json({ ok: true }); }));
   owner.post("/agents", wrap(async (req, res) => res.json(await req.wallet.addAgent(req.body?.name, req.body?.site))));
