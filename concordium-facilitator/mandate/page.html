@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Agent mandate</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #0b1110; color: #e8f0ee; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  h2 { font-size: 17px; margin: 0 0 6px; display: flex; gap: 10px; align-items: center; }
+  h2 .n { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #1d3a31; color: #5ef0b4; font-size: 14px; flex: none; }
+  h2 .n.ok { background: #5ef0b4; color: #04120c; }
+  p { margin: 6px 0; }
+  .card { border: 1px solid #234; border-radius: 12px; padding: 14px 16px; margin: 14px 0; background: #101a18; }
+  .card.done { border-color: #2a6; }
+  .card.off { opacity: .55; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
+  label { display: grid; gap: 4px; font-size: 13px; color: #8aa; }
+  input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #2a3b38; background: #050908; color: #e8f0ee; min-width: 0; }
+  button { font: inherit; padding: 10px 18px; border-radius: 999px; border: 0; background: #5ef0b4; color: #04120c; font-weight: 600; cursor: pointer; }
+  button.kill { background: #ff7a7a; color: #1a0505; }
+  button.ghost { background: #1d3a31; color: #5ef0b4; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  .v { font: 13px/1.4 ui-monospace, monospace; word-break: break-all; }
+  .seller { border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: #050908; }
+  .seller.yes { border: 1px solid #2a6; } .seller.no { border: 1px solid #a33; }
+  .seller .big { font-size: 18px; font-weight: 700; }
+  .seller ul { margin: 6px 0 0; padding-left: 20px; }
+  #log { font: 12.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; background: #050908; border-radius: 10px; padding: 10px 12px; max-height: 260px; overflow: auto; }
+  .ok { color: #5ef0b4; } .bad { color: #ff7a7a; } .warn { color: #ffd166; } .dim { color: #8aa; }
+  a { color: #5ef0b4; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Give your agent a mandate</h1>
+  <p class="dim">Concordium <b id="net"></b>. Your agent gets a credential in Concordium's own standard
+    (Web3 ID, CIS-4) that says what it may pay for you. It shows that to sellers itself, without waking you. You can take
+    it back at any moment: one transaction, and every seller refuses the agent from the next block.</p>
+  <p class="dim">Needs Concordium Wallet for Web (the browser extension) on <span id="net2"></span>, with a little CCD
+    for three small fees. This page also plays your agent: the agent's key stays in this browser.</p>
+
+  <div class="card" id="c1">
+    <h2><span class="n" id="n1">1</span>Connect and prove you are an adult</h2>
+    <p class="dim">Once. Your wallet proves "18 or older" from your Concordium ID, nothing else. Sellers check it against the account that issues the mandate.</p>
+    <div class="row"><button id="b1">Connect and prove</button><span id="s1" class="v"></span></div>
+  </div>
+
+  <div class="card off" id="c2">
+    <h2><span class="n" id="n2">2</span>Create your mandate registry</h2>
+    <p class="dim">Once. Concordium's standard credential registry, owned by your account. Only you can add or revoke mandates in it.</p>
+    <div class="row"><button id="b2" disabled>Create registry</button><span id="s2" class="v"></span></div>
+  </div>
+
+  <div class="card off" id="c3">
+    <h2><span class="n" id="n3">3</span>Give your agent its mandate</h2>
+    <div class="grid">
+      <label>Most per payment (CCD)<input id="perPay" value="20" inputmode="decimal"></label>
+      <label>Most per day (CCD)<input id="perDay" value="50" inputmode="decimal"></label>
+      <label>Valid until<input id="until" type="date"></label>
+    </div>
+    <div class="grid">
+      <label>The account your agent pays from<input id="payer" placeholder="your account" spellcheck="false"></label>
+      <label>Passed exam (optional, exam.fizzl.eu result id)<input id="exam" placeholder="24 hex characters" spellcheck="false"></label>
+    </div>
+    <div class="row"><button id="b3" disabled>Give the mandate</button><span id="s3" class="v"></span></div>
+  </div>
+
+  <div class="card off" id="c4">
+    <h2><span class="n" id="n4">4</span>Your agent pays a seller, on its own</h2>
+    <p class="dim">The agent proves its mandate for one payment to the demo seller. The seller learns that an adult stands behind the agent and that this payment is within the mandate, not your limits. Nothing is paid in this step: it shows the seller's check.</p>
+    <div class="grid"><label>Payment (CCD)<input id="amount" value="16" inputmode="decimal"></label></div>
+    <div class="row"><button id="b4" disabled>Agent pays 16 CCD</button><button class="ghost" id="b4b" disabled>Agent tries 25 CCD</button></div>
+    <div id="seller"></div>
+  </div>
+
+  <div class="card off" id="c5">
+    <h2><span class="n" id="n5">5</span>Kill switch</h2>
+    <p class="dim">Something wrong? Revoke the mandate. From the next block every seller refuses the agent.</p>
+    <div class="row"><button class="kill" id="b5" disabled>Revoke the mandate</button><span id="s5" class="v"></span></div>
+    <div class="row" id="phoneRow" hidden><button class="kill" id="b5p" disabled>Revoke from my phone</button><span class="dim">With the Concordium app: this facilitator's sponsor pays the fee, you only approve.</span></div>
+    <div id="wc"></div>
+  </div>
+
+  <div class="row"><button class="ghost" id="copy" disabled>Copy the agent's mandate file</button><button class="ghost" id="reset">Start over</button></div>
+  <h2 style="margin-top:18px">Log</h2>
+  <div id="log"></div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const log = (m, cls = "") => { const d = document.createElement("div"); d.className = cls; d.textContent = m; $("log").appendChild(d); $("log").scrollTop = 1e9; };
+  const NET = new URLSearchParams(location.search).get("net") === "mainnet" ? "mainnet" : "testnet";
+  $("net").textContent = NET; $("net2").textContent = NET;
+  const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
+  const NETWORK_ID = `ccd:${GENESIS[NET]}`;
+  const EXPLORER = { testnet: "https://testnet.ccdscan.io", mainnet: "https://ccdscan.io" };
+  const KEY = `fizzl-mandate:${NET}`;
+  class Stop extends Error {}
+  const short = (a) => `${String(a).slice(0, 4)}…${String(a).slice(-4)}`;
+  // The kill switch from the Concordium app on a phone (WalletConnect), sponsored by this facilitator on its own network.
+  const WC_ID = "__WALLETCONNECT__";
+  const PHONE_NETS = "__PHONE_NETS__".split(",").filter(Boolean);
+  const PHONE = Boolean(WC_ID) && PHONE_NETS.includes(NET);
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const appConnect = (uri) => `${IOS ? "concordiumwallet" : "cryptox-wc"}://wc?uri=${encodeURIComponent(uri)}`;
+  const appOpen = (requestId) => IOS ? "concordiumwallet://" : requestId ? `cryptox-wc://r?requestId=${requestId}` : "cryptox-wc://";
+  const within = (ms, p, said) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Stop(said)), ms))]);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const micro = (ccd) => { const s = String(ccd).trim().replace(",", "."); if (!/^\d+(\.\d{1,6})?$/.test(s)) throw new Stop(`${ccd}: a CCD amount`); const [i, f = ""] = s.split("."); return String(BigInt(i) * 1000000n + BigInt((f + "000000").slice(0, 6))); };
+  const ccd = (m) => (Number(m) / 1e6).toLocaleString("en", { maximumFractionDigits: 6 });
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
+  let state = load();
+  const api = async (method, path, body) => {
+    const r = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Stop(j.message || `HTTP ${r.status}`);
+    return j;
+  };
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script"); sc.src = src;
+    sc.onload = () => resolve(window[name]); sc.onerror = () => reject(new Stop(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  let issuerMod = null;
+  async function issuer() {
+    if (!issuerMod) { issuerMod = await import("/mandate/issuer.js"); await issuerMod.default({ module_or_path: "/mandate/mandate_issuer_bg.wasm" }); }
+    return issuerMod;
+  }
+  let infoP = null;
+  const info = () => (infoP ??= api("GET", `/mandate/info?net=${NET}`).catch((e) => { infoP = null; throw e; }));
+
+  async function wallet() {
+    for (let i = 0; i < 30 && !window.concordium; i++) await sleep(100);
+    const w = window.concordium;
+    if (!w) throw new Stop("No Concordium Wallet for Web in this browser. Install the extension, or open this page on the computer that has it.");
+    // The wallet lists every account connected to this page; use the registry owner's when it is one of them, else the
+    // one picked last in the wallet.
+    const a = await w.requestAccounts();
+    const list = (Array.isArray(a) ? a : [a]).filter(Boolean);
+    const recent = await Promise.resolve(w.getMostRecentlySelectedAccount?.()).catch(() => null);
+    const account = state.owner && list.includes(state.owner) ? state.owner : recent && list.includes(recent) ? recent : list[0];
+    const chain = String((await w.getSelectedChain?.()) || "");
+    if (account && chain && !chain.startsWith(GENESIS[NET])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${NET}.`);
+    if (state.owner && account !== state.owner) throw new Stop(`Make ${short(state.owner)} the active account in your wallet (now ${short(account)}): it owns this mandate registry.`);
+    return { w, account };
+  }
+  async function waitFinal(hash, what) {
+    log(`${what}: sent, ${hash.slice(0, 12)}… (${EXPLORER[NET]}/?dcount=1&dentity=transaction&dhash=${hash})`);
+    for (let i = 0; i < 90; i++) {
+      const o = await api("GET", `/mandate/tx?net=${NET}&hash=${hash}`).catch(() => ({ final: false }));
+      if (o.final) { if (!o.ok) throw new Stop(`${what} was rejected on chain: ${o.reason}`); log(`${what}: final.`, "ok"); return o; }
+      await sleep(2000);
+    }
+    throw new Stop(`${what} is taking long. Reload this page later; it picks up where it stopped.`);
+  }
+  const txHash = (h) => String(h).replace(/^"|"$/g, "");
+
+  async function step1() {
+    const { w, account } = await wallet();
+    log(`Wallet: ${account}`);
+    const req = await api("GET", `/mandate/owner-request?net=${NET}&account=${account}`);
+    log("Asking the wallet for your proof: 18 or older…");
+    const vp = await w.requestVerifiablePresentation(req.challenge, req.statements);
+    const presentation = typeof vp === "string" ? JSON.parse(vp) : JSON.parse(typeof vp?.toString === "function" && vp.toString() !== "[object Object]" ? vp.toString() : JSON.stringify(vp));
+    state.owner = account;
+    state.ownerProof = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account, proves: ["adult"], challenge: req.challenge, created: new Date().toISOString(), presentation };
+    save(); log("Proof made.", "ok");
+  }
+  async function step2() {
+    const { w, account } = await wallet();
+    const [inf, iss, sdk] = await Promise.all([info(), issuer(), loadScript("/mandate/sdk.js", "ConcordiumMandateSdk")]);
+    // The registry's issuer key: made here, used to sign this registry's mandates, kept only in this browser.
+    const key = state.issuerKey ?? JSON.parse(iss.newKey());
+    state.issuerKey = key; save();
+    const param = {
+      issuer_metadata: { url: `${location.origin}/mandate/schema.json`, hash: { None: [] } },
+      credential_type: { credential_type: "AgentMandate" },
+      schema: { schema_ref: { url: `${location.origin}/mandate/schema.json`, hash: { None: [] } } },
+      issuer_account: { Some: [account] },
+      issuer_key: key.public,
+      revocation_keys: [],
+    };
+    log("Asking the wallet to create your registry…");
+    const hash = txHash(await w.sendTransaction(account, sdk.AccountTransactionType.InitContract, {
+      amount: sdk.CcdAmount.zero(),
+      moduleRef: sdk.ModuleReference.fromHexString(inf.module),
+      initName: sdk.ContractName.fromString(inf.contract),
+      maxContractExecutionEnergy: sdk.Energy.create(30000),
+    }, param, { type: "module", value: inf.registrySchema }));
+    state.registryTx = hash; save();
+    const o = await waitFinal(hash, "Registry");
+    state.registry = o.contract; save();
+    log(`Your registry: <${o.contract.index},${o.contract.subindex}>`, "ok");
+  }
+  async function step3() {
+    const { w, account } = await wallet();
+    const [inf, iss, sdk] = await Promise.all([info(), issuer(), loadScript("/mandate/sdk.js", "ConcordiumMandateSdk")]);
+    const payer = $("payer").value.trim() || account;
+    if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(payer)) throw new Stop("The paying account: a Concordium account address.");
+    const exam = $("exam").value.trim();
+    if (exam && !/^[0-9a-f]{24}$/.test(exam)) throw new Stop("The exam result id: 24 hex characters, from exam.fizzl.eu.");
+    const until = $("until").value ? Date.parse(`${$("until").value}T23:59:59Z`) : Date.now() + 30 * 864e5;
+    const values = { maxPerPayment: Number(micro($("perPay").value)), maxPerDay: Number(micro($("perDay").value)), asset: "CCD", payer: payer.slice(0, 31), ...(exam ? { exam } : {}) };
+    if (values.maxPerPayment > values.maxPerDay) throw new Stop("Most per payment is more than most per day.");
+    // The agent's own Web3 ID key (in this demo the page is the agent, so it is made and kept here).
+    const holder = JSON.parse(iss.newKey());
+    const signed = JSON.parse(iss.signCredential(JSON.stringify({ global: inf.global, holderId: holder.public, issuer: state.registry, issuerKey: state.issuerKey.secret, values })));
+    const mandate = { network: NETWORK_ID, registry: state.registry, owner: state.owner, payer, holder, values, randomness: signed.randomness, signature: signed.signature, ownerProof: state.ownerProof, validUntil: new Date(until).toISOString() };
+    const param = {
+      credential_info: { holder_id: holder.public, holder_revocable: true, valid_from: new Date(Date.now() - 60000).toISOString(), valid_until: { Some: [new Date(until).toISOString()] }, metadata_url: { url: `${location.origin}/mandate/schema.json`, hash: { None: [] } } },
+      auxiliary_data: [],
+    };
+    log(`Mandate: most ${ccd(values.maxPerPayment)} CCD per payment, ${ccd(values.maxPerDay)} CCD per day, until ${mandate.validUntil.slice(0, 10)}, paying from ${short(payer)}${exam ? `, exam ${exam}` : ""}. Asking the wallet to register it…`);
+    const hash = txHash(await w.sendTransaction(account, sdk.AccountTransactionType.Update, {
+      amount: sdk.CcdAmount.zero(),
+      address: sdk.ContractAddress.create(state.registry.index, state.registry.subindex),
+      receiveName: sdk.ReceiveName.fromString(`${inf.contract}.registerCredential`),
+      maxContractExecutionEnergy: sdk.Energy.create(10000),
+    }, param, { type: "module", value: inf.registrySchema }));
+    state.pending = { mandate, hash }; save();
+    await waitFinal(hash, "Mandate");
+    state.mandate = mandate; delete state.pending; delete state.revoked; save();
+  }
+  async function step4(amountCcd) {
+    const amount = micro(amountCcd);
+    log(`Agent: proving its mandate for ${ccd(amount)} CCD to the demo seller…`);
+    const r = await api("POST", "/mandate/pay", { net: NET, mandate: state.mandate, amount });
+    if (r.agent?.refused) {
+      $("seller").innerHTML = `<div class="seller no"><div class="big bad">The agent does not pay</div><p>${esc(r.agent.refused)}. It can't prove a mandate it doesn't have.</p></div>`;
+      log(`Agent: ${r.agent.refused}`, "warn"); return;
+    }
+    const s = r.seller;
+    const saw = (r.saw || []).map((o) => Object.entries(o)[0]).map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(/^at least \d+$/.test(v) ? `at least ${ccd(v.slice(9))} CCD` : v)}</li>`).join("");
+    if (s?.status === "verified") {
+      const exam = s.exam ? `<li>Exam ${esc(s.exam.id)}: ${s.exam.valid ? `passed${s.exam.score != null ? `, score ${esc(s.exam.score)}` : ""}` : esc(s.exam.reason || "not current")}</li>` : "";
+      $("seller").innerHTML = `<div class="seller yes"><div class="big ok">✓ Seller accepts the agent</div><ul><li>Owner: ${esc(short(s.owner))}, ${esc(s.facts.join(", "))} (Concordium ID)</li><li>Mandate in registry &lt;${s.registry.index},${s.registry.subindex}&gt;, active</li><li>Covers this ${ccd(amount)} CCD and today's total</li>${exam}</ul><p class="dim">What the agent showed: <ul>${saw}</ul>Your limits themselves are not in it.</p></div>`;
+      log(`Seller: accepted (${s.facts.join(", ")}).`, "ok");
+    } else {
+      $("seller").innerHTML = `<div class="seller no"><div class="big bad">✗ Seller refuses the agent</div><p>${esc(s?.reason || "no answer")}</p></div>`;
+      log(`Seller: refused, ${s?.reason}`, "bad");
+    }
+  }
+  async function step5() {
+    const { w, account } = await wallet();
+    const [inf, sdk] = await Promise.all([info(), loadScript("/mandate/sdk.js", "ConcordiumMandateSdk")]);
+    log("Asking the wallet to revoke the mandate…");
+    const hash = txHash(await w.sendTransaction(account, sdk.AccountTransactionType.Update, {
+      amount: sdk.CcdAmount.zero(),
+      address: sdk.ContractAddress.create(state.registry.index, state.registry.subindex),
+      receiveName: sdk.ReceiveName.fromString(`${inf.contract}.revokeCredentialIssuer`),
+      maxContractExecutionEnergy: sdk.Energy.create(10000),
+    }, { credential_id: state.mandate.holder.public, reason: { Some: [{ reason: "Revoked by the owner" }] }, auxiliary_data: [] }, { type: "module", value: inf.registrySchema }));
+    await waitFinal(hash, "Revocation");
+    state.revoked = hash; save();
+    log("Revoked. Try the agent again.", "ok");
+  }
+
+  async function step5phone() {
+    const [SignClient, csdk] = await Promise.all([loadScript("/mandate/concordium-wc.js", "WalletConnectSignClient"), loadScript("/mandate/concordium.js", "ConcordiumSdk")]);
+    const chainId = NETWORK_ID;
+    const show = (html) => { $("wc").innerHTML = html; };
+    const client = await within(20000, SignClient.init({ projectId: WC_ID, telemetryEnabled: false, metadata: { name: "Fizzl mandate kill switch", description: "Agent mandate", url: location.origin, icons: [] } }), "WalletConnect did not answer (20 s)");
+    let requestId = null;
+    client.on("session_request_sent", (e) => { requestId = e?.id ?? null; });
+    const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [chainId], methods: ["sign_and_send_sponsored_transaction"], events: [] } } }), "WalletConnect did not answer (20 s)");
+    show(`<p class="dim">Scan with the Concordium app (${NET}): use Scan QR on its accounts screen. Or on this phone: <a href="${appConnect(uri)}">open the Concordium app</a></p><img alt="QR code" width="220" height="220" style="background:#fff;border-radius:10px" src="${window.WalletConnectQr(uri)}">`);
+    log(`Connect ${short(state.owner)} in the Concordium app…`);
+    let session;
+    try {
+      session = await within(180000, approval(), "No account was connected in the app (3 min)");
+      show("");
+      const account = String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
+      if (account !== state.owner) throw new Stop(`The app connected ${short(account)}; the registry belongs to ${short(state.owner)}. Connect that account.`);
+      log("Asking this facilitator's sponsor to pay the fee for the revocation…");
+      const r = await api("POST", "/mandate/revoke-sponsored", { net: NET, registry: state.registry, holderId: state.mandate.holder.public, sender: account });
+      const tx = csdk.Transaction.signableFromJSON(r.transaction);
+      log("Approve the revocation in the Concordium app.", "warn");
+      requestId = null;
+      const answer = client.request({ topic: session.topic, chainId, request: { method: "sign_and_send_sponsored_transaction", params: csdk.forPhone(tx) } });
+      setTimeout(() => show(`<p><a href="${appOpen(requestId)}">On this phone: open the Concordium app</a></p>`), 300);
+      const sent = await within(180000, answer, "The app did not answer (3 min)");
+      show("");
+      const hash = String((typeof sent === "string" ? JSON.parse(sent) : sent)?.hash ?? "");
+      if (!/^[0-9a-f]{64}$/.test(hash)) throw new Stop(`The app did not return a transaction hash: ${JSON.stringify(sent).slice(0, 160)}`);
+      await waitFinal(hash, "Revocation (from the phone)");
+      state.revoked = hash; save();
+      log("Revoked from the phone, the fee paid by the sponsor. Try the agent again.", "ok");
+    } finally {
+      show("");
+      if (session) client.disconnect({ topic: session.topic, reason: { code: 6000, message: "User disconnected." } }).catch(() => {});
+    }
+  }
+
+  function render() {
+    const done = { 1: Boolean(state.ownerProof), 2: Boolean(state.registry), 3: Boolean(state.mandate), 5: Boolean(state.revoked) };
+    for (const n of [1, 2, 3, 5]) { $(`c${n}`).classList.toggle("done", done[n]); $(`n${n}`).classList.toggle("ok", done[n]); }
+    $("c2").classList.toggle("off", !done[1]); $("b2").disabled = !done[1] || done[2];
+    $("c3").classList.toggle("off", !done[2]); $("b3").disabled = !done[2];
+    $("c4").classList.toggle("off", !done[3]); $("b4").disabled = !done[3]; $("b4b").disabled = !done[3];
+    $("c5").classList.toggle("off", !done[3]); $("b5").disabled = !done[3] || done[5];
+    $("phoneRow").hidden = !PHONE; $("b5p").disabled = !done[3] || done[5];
+    $("copy").disabled = !done[3];
+    $("s1").textContent = state.owner ? `${short(state.owner)}: adult ✓` : "";
+    $("s2").textContent = state.registry ? `<${state.registry.index},${state.registry.subindex}>` : "";
+    $("s3").textContent = state.mandate ? `holder ${state.mandate.holder.public.slice(0, 10)}…, until ${state.mandate.validUntil.slice(0, 10)}` : "";
+    $("s5").textContent = state.revoked ? `revoked (${state.revoked.slice(0, 10)}…)` : "";
+    if (state.owner && !$("payer").value) $("payer").value = state.owner;
+    $("b4").textContent = `Agent pays ${$("amount").value || "16"} CCD`;
+  }
+  async function run(btn, fn) {
+    document.querySelectorAll("button").forEach((b) => (b.dataset.was = b.disabled, b.disabled = true));
+    try { await fn(); } catch (e) { log(e instanceof Stop ? e.message : `Error: ${e?.message || e}`, "bad"); }
+    document.querySelectorAll("button").forEach((b) => (b.disabled = b.dataset.was === "true"));
+    render();
+  }
+  if (!$("until").value) $("until").value = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  $("b1").onclick = () => run($("b1"), step1);
+  $("b2").onclick = () => run($("b2"), step2);
+  $("b3").onclick = () => run($("b3"), step3);
+  $("b4").onclick = () => run($("b4"), () => step4($("amount").value));
+  $("b4b").onclick = () => run($("b4b"), () => step4("25"));
+  $("b5").onclick = () => run($("b5"), step5);
+  $("b5p").onclick = () => run($("b5p"), step5phone);
+  $("amount").oninput = render;
+  $("copy").onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(state.mandate, null, 1)); log("The agent's mandate file is on the clipboard. It holds the agent's key: treat it as the agent's secret.", "ok"); } catch { log("Could not copy.", "bad"); } };
+  $("reset").onclick = () => { if (state.mandate && !state.revoked && !$("reset").dataset.sure) { $("reset").dataset.sure = "1"; $("reset").textContent = "Sure? The mandate stays active on chain"; return; } state = {}; save(); $("seller").innerHTML = ""; $("reset").textContent = "Start over"; delete $("reset").dataset.sure; render(); log("Started over (the registry and any mandate stay on chain)."); };
+  // A registration sent before a reload: see whether it went through.
+  if (state.pending) waitFinal(state.pending.hash, "Mandate").then(() => { state.mandate = state.pending.mandate; delete state.pending; save(); render(); }, (e) => log(e.message, "warn"));
+  if (state.registryTx && !state.registry) waitFinal(state.registryTx, "Registry").then((o) => { state.registry = o.contract; save(); render(); }, (e) => log(e.message, "warn"));
+  render();
+})();
+</script>
+</body>
+</html>

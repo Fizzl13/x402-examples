@@ -16,7 +16,7 @@ cryptography, only the chain stands in).
 
 ## issuer/: the owner's side, in the browser
 
-`mandate_issuer.js` and `mandate_issuer_bg.wasm` in this folder are its build.
+`mandate_issuer.js` and `mandate_issuer_bg.wasm` in this folder are its build; `page.html` and `routes.js` are the owner's page at `GET /mandate`, `sdk.js` the Concordium SDK bundle it uses, `concordium.js` and `concordium-wc.js` the phone's (WalletConnect).
 
 Concordium's JS SDK proves and verifies Web3 ID credentials but cannot issue them (the issuer commits to the values
 with the chain's Pedersen commitment key and signs). `issuer/` is that part, a few lines on top of `concordium_base`

@@ -27,6 +27,7 @@ protocol 10) through `@concordium/web-sdk` 12.
 | `POST /receipt` | `{ receipt, tx }`: a sponsor-first payment's receipt (what `/prepare` returned: network, asset, amount, payTo, the resource bought, the ticket) against the chain: the memo is `x402r:` + the receipt's SHA-256, so the receipt and the hash prove the payment, while the chain shows nothing of what was bought. Free, read-only |
 | `POST /refund` | `{ receipt, tx, refund_tx }`: did `refund_tx` send that payment back? From the account that was paid to the account that paid, in the same asset, at least the amount; with the memo `x402refund:` + the same SHA-256 it names exactly this purchase (`matchedBy: "memo"`), without it a transfer back counts too (`"amount"`), with another purchase's memo it doesn't. x402 Doctor asks here for token refunds when it counts per seller whether refunds come. Free, read-only |
 | `GET /statement` | `?account=<the account an agent pays from>`: what that agent paid through this facilitator (when, to whom, how much, totals per asset) and who each payee is (identity-backed, provider, expired), read from the account's own history on chain |
+| `GET /mandate` | the owner's page (Concordium Wallet for Web): prove you are an adult, make your mandate registry, give your agent its mandate, watch a seller check it, and revoke it (also from the Concordium app on a phone, the fee sponsored by this facilitator on its own network; with `WALLETCONNECT_PROJECT_ID`). `?net=mainnet` for mainnet. `MANDATE_PAGE=off` turns it off |
 | `GET /` | a page for people: what it is, its live state, and the 402 option a seller adds |
 
 What `/verify` checks: one plain transfer of exactly `amount` of `asset` to `payTo`; this facilitator as sole sponsor;
@@ -76,6 +77,7 @@ most per day, the asset, the paying account and optionally a passed exam.fizzl.e
   agent; a payment prepared before is not accepted at settlement.
 - A seller can ask for it (`extra.mandate: true`); a verified mandate also covers a seller's `extra.buyerProof` when
   the owner's proven facts do. `MANDATE=off` turns it off.
+- The owner does all of it on `GET /mandate`; `scripts/mandate-e2e.mjs` runs that page in Chromium with a stand-in wallet and chain.
 - `scripts/mandate-pay.mjs`: one real testnet payment by an agent with its mandate, then one over its limit, which
   the agent refuses itself.
 

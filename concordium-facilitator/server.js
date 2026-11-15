@@ -11,6 +11,8 @@
 //                     only sellers serving a verified zero-knowledge proof about the person behind their payTo)
 //   BUYER_PROOF       on (default: sellers may ask the buyer for a zero-knowledge proof about the person behind the
 //                     paying account, extra.buyerProof, and this facilitator checks it before sponsoring) | off
+//   MANDATE_PAGE      on (default: GET /mandate, the owner's page to give an agent a mandate and revoke it) | off
+//   WALLETCONNECT_PROJECT_ID  optional: a Reown project id; /mandate then also revokes from the Concordium app on a phone
 //   MANDATE           on (default: an agent may pay from its own account with its owner's Web3 ID mandate, extension
 //                     concordium-agent-mandate, checked at /prepare and at /settle; see src/mandate.js) | off
 //   SPONSOR_FIRST     on (default: POST /prepare signs the transfer as sponsor first, for wallets that send a sponsored
@@ -26,6 +28,7 @@ import { createHistory, createStatement } from './src/history.js';
 import { createIdentity } from './src/identity.js';
 import { createBuyerProofCheck } from './src/proof.js';
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
+import { withMandatePage } from './mandate/routes.js';
 import { readFileSync } from 'node:fs';
 
 const env = process.env;
@@ -65,4 +68,18 @@ const app = createApp({
     proof: readFileSync(new URL('./demo/concordium-proof.json', import.meta.url)),
   } : null,
 });
+// GET /mandate: the owner gives their agent a mandate and pulls it back (mandate/routes.js); our own node for this
+// network, the other made when first used. The phone kill switch is sponsored by this facilitator's sponsor, on its
+// own network only. MANDATE_PAGE=off turns the page off.
+if (env.MANDATE_PAGE?.trim() !== 'off') {
+  const own = network.endsWith('0c0b3fd0f27') ? 'testnet' : 'mainnet';
+  const made = { [own]: node };
+  const host = { testnet: 'grpc.testnet.concordium.com', mainnet: 'grpc.mainnet.concordium.software' };
+  const get = (n) => (made[n] ??= createNode({ host: host[n], port: 20000 }));
+  withMandatePage(app, {
+    nodes: { testnet: () => get('testnet'), mainnet: () => get('mainnet') },
+    walletConnect: env.WALLETCONNECT_PROJECT_ID?.trim() || '',
+    sponsors: { [own]: { address: sponsor, signer: buildBasicAccountSigner(key) } },
+  });
+}
 app.listen(Number(env.PORT || 10000), () => console.log(`[facilitator] ${network}, sponsor ${sponsor}, port ${env.PORT || 10000}`));
