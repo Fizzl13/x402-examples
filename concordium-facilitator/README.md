@@ -13,7 +13,7 @@ protocol 10) through `@concordium/web-sdk` 12.
 
 | Route | What |
 |---|---|
-| `GET /supported` | `{ kinds: [{ x402Version: 2, scheme: "exact", network, extra: { feePayer, prepare } }], extensions: ["concordium-identity", "concordium-buyer-proof"] }` (each off with `IDENTITY=off` / `BUYER_PROOF=off`) |
+| `GET /supported` | `{ kinds: [{ x402Version: 2, scheme: "exact", network, extra: { feePayer, prepare } }], extensions: ["concordium-identity", "concordium-buyer-proof", "concordium-agent-mandate"] }` (each off with `IDENTITY=off` / `BUYER_PROOF=off`) |
 | `POST /prepare` | sponsor first: `{ paymentRequirements, sender }` → the transfer, signed by the sponsor, for a wallet that signs and sends it itself (the Concordium Browser Wallet's `sendSponsoredTransaction`), and a `ticket`; the seller is then paid with `{ submittedTransaction: { hash, ticket } }` ([SPEC](SPEC.md#sponsor-first-for-wallets-that-send-the-transaction-themselves-beyond-the-spec)). Off with `SPONSOR_FIRST=off` |
 | `POST /verify` | x402 v2 body `{ paymentPayload, paymentRequirements }` → `{ isValid, payer }` or `{ isValid: false, invalidReason, invalidMessage }` |
 | `POST /settle` | same body → `{ success, transaction, network, payer }` once the transfer is final on chain |
@@ -58,6 +58,26 @@ SPONSOR_ADDRESS=… SPONSOR_KEY=… npm start
 | `BUYER_PROOF` | `on` (default): sellers may ask who stands behind the paying account (`extra.buyerProof`), and payments are sponsored only with a verified buyer proof (`paymentPayload.extensions["concordium-buyer-proof"]`); `off` |
 | `DEMO_PAY_TO` | testnet only: the demo seller's payTo (default agent #993's wallet), or `off` |
 | `WALLET_PROXY` | wallet proxy for the payment history (default: Concordium's, per network) |
+
+## An agent paying on its own: its owner's mandate
+
+An agent can pay from its own account without waking its owner each time, with a mandate its owner gave it: a
+Concordium Web3 ID credential (CIS-4) in a registry of the owner's own, made from Concordium's standard
+`credential_registry` (module `9630530e…`, on testnet and mainnet). The credential holds the most per payment, the
+most per day, the asset, the paying account and optionally a passed exam.fizzl.eu result. See [mandate/](mandate/).
+
+- The agent sends `extensions["concordium-agent-mandate"]` to `POST /prepare` with a `ticket` of its own (22 to 64
+  characters, new for every payment). Its presentation answers a challenge bound to the network, payer, payee, asset,
+  amount and that ticket; the transaction's memo commits to the ticket too, so a proof can't be reused.
+- The facilitator checks it before it sponsors and again at `/settle`: the registry is the standard one, the
+  credential is active (not revoked, not expired), the range proofs cover this amount and today's total (which the
+  facilitator counts itself, from Concordium's wallet proxy), and the owner's one-time proof that they are an adult.
+- The owner's kill switch: `revokeCredentialIssuer` from their wallet. From the next block every check refuses the
+  agent; a payment prepared before is not accepted at settlement.
+- A seller can ask for it (`extra.mandate: true`); a verified mandate also covers a seller's `extra.buyerProof` when
+  the owner's proven facts do. `MANDATE=off` turns it off.
+- `scripts/mandate-pay.mjs`: one real testnet payment by an agent with its mandate, then one over its limit, which
+  the agent refuses itself.
 
 ## Buyer side
 

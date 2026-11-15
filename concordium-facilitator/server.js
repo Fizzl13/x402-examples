@@ -11,6 +11,8 @@
 //                     only sellers serving a verified zero-knowledge proof about the person behind their payTo)
 //   BUYER_PROOF       on (default: sellers may ask the buyer for a zero-knowledge proof about the person behind the
 //                     paying account, extra.buyerProof, and this facilitator checks it before sponsoring) | off
+//   MANDATE           on (default: an agent may pay from its own account with its owner's Web3 ID mandate, extension
+//                     concordium-agent-mandate, checked at /prepare and at /settle; see src/mandate.js) | off
 //   SPONSOR_FIRST     on (default: POST /prepare signs the transfer as sponsor first, for wallets that send a sponsored
 //                     transaction themselves; see src/sponsor-first.js) | off
 //   PUBLIC_URL        optional: this service's https URL, named in /supported as kinds[].extra.prepare
@@ -23,6 +25,7 @@ import { createNode } from './src/node.js';
 import { createHistory, createStatement } from './src/history.js';
 import { createIdentity } from './src/identity.js';
 import { createBuyerProofCheck } from './src/proof.js';
+import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
 import { readFileSync } from 'node:fs';
 
 const env = process.env;
@@ -47,6 +50,12 @@ const app = createApp({
   identityMode: ['off', 'report', 'agent', 'proof'].includes(env.IDENTITY?.trim()) ? env.IDENTITY.trim() : 'report',
   buyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createBuyerProofCheck({ network, node }),
   sponsorFirst: env.SPONSOR_FIRST?.trim() !== 'off',
+  // The agent's mandate (src/mandate.js): its owner's limits and kill switch, checked on chain; today's spending read
+  // from the wallet proxy.
+  ...(env.MANDATE?.trim() === 'off' ? {} : {
+    mandate: createMandateCheck({ network, node, ownerProof: createBuyerProofCheck({ network, node }), exam: createExamLookup() }),
+    dayTotal: createDayTotal({ network, url: env.WALLET_PROXY?.trim() || undefined }),
+  }),
   publicUrl: /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(env.PUBLIC_URL?.trim() ?? '') ? env.PUBLIC_URL.trim() : null,
   // The demo seller: paid at DEMO_PAY_TO (testnet agent #993's wallet), its card pinned in the Agent Registry.
   demo: env.DEMO_PAY_TO?.trim() !== 'off' && network.endsWith('0c0b3fd0f27') ? {
