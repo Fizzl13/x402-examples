@@ -147,8 +147,29 @@ export async function verifyMandateWithNode(node, networkName, presentation) {
   return { status, verified: sdk.verifyPresentation(vp, global, publicData.map((p) => p.inputs)) };
 }
 
-// The registry's on-chain facts: its module, its contract, and the account that made it (the issuer: the init
-// parameter names it, and this page always names the account that sends the init).
+// Whether `account` is the registry's issuer: the account the contract lets register (and revoke) credentials. Read
+// with a free dry run (invokeContract, nothing is sent) of registerCredential by that account for a fresh holder key:
+// the contract answers NotAuthorized to anyone but its issuer. Needed since the owner's registry can be made by this
+// facilitator's sponsor for the owner (the Concordium app can't send an InitContract the sponsor pays, 16 Nov 2026): then
+// the instance's owner is the sponsor, while the issuer, the one with the kill switch, is the owner's account.
+const moduleSchemas = new Map();
+export async function issuerWithNode(node, index, subindex, account) {
+  const sdk = await import('@concordium/web-sdk');
+  if (!moduleSchemas.has(node)) moduleSchemas.set(node, node.grpc.getModuleSource(sdk.ModuleReference.fromHexString(REGISTRY_MODULE)).then((src) => sdk.getEmbeddedModuleSchema(src)));
+  const schema = await moduleSchemas.get(node);
+  const param = { credential_info: { holder_id: crypto.randomBytes(32).toString('hex'), holder_revocable: true, valid_from: new Date().toISOString(), valid_until: { None: [] }, metadata_url: { url: 'https://fizzl.eu/', hash: { None: [] } } }, auxiliary_data: [] };
+  const r = await node.grpc.invokeContract({
+    contract: sdk.ContractAddress.create(BigInt(index), BigInt(subindex)),
+    method: sdk.ReceiveName.fromString(`${REGISTRY_CONTRACT}.registerCredential`),
+    invoker: sdk.AccountAddress.fromBase58(account),
+    parameter: sdk.serializeUpdateContractParameters(sdk.ContractName.fromString(REGISTRY_CONTRACT), sdk.EntrypointName.fromString('registerCredential'), param, schema.buffer, schema.version),
+    energy: sdk.Energy.create(30000),
+  });
+  return r?.tag === 'success';
+}
+
+// The registry's on-chain facts: its module, its contract, and the account that made it (the instance's owner; the
+// issuer when the owner made it in their own wallet, see issuerWithNode for one the sponsor made for them).
 export async function registryWithNode(node, index, subindex) {
   const sdk = await import('@concordium/web-sdk');
   const info = await node.grpc.getInstanceInfo(sdk.ContractAddress.create(BigInt(index), BigInt(subindex)));
@@ -160,7 +181,7 @@ export async function registryWithNode(node, index, subindex) {
 //   { status: 'verified', owner, registry, holder, exam, facts } or { status: 'invalid' | 'revoked' | 'expired', reason }.
 // `dayTotal` is what this check itself counts for the payer today (this payment included): the agent's proof must
 // cover at least that.
-export function createMandateCheck({ network, node, verify = (vp) => verifyMandateWithNode(node, NETWORK_NAME[network], vp), registry = (i, s) => registryWithNode(node, i, s), ownerProof, exam = null }) {
+export function createMandateCheck({ network, node, verify = (vp) => verifyMandateWithNode(node, NETWORK_NAME[network], vp), registry = (i, s) => registryWithNode(node, i, s), isIssuer = (i, s, a) => issuerWithNode(node, i, s, a), ownerProof, exam = null }) {
   const networkName = NETWORK_NAME[network];
   if (!networkName) throw new Error(`unknown network ${network}`);
   return async function mandateOf(file, { payer, payTo, asset, amount, ref, dayTotal = amount }) {
@@ -206,13 +227,20 @@ export function createMandateCheck({ network, node, verify = (vp) => verifyManda
     const perDay = atLeast('maxPerDay');
     if (perDay === undefined || perDay < BigInt(dayTotal)) return bad("the mandate does not cover today's payments with this one");
 
-    // The owner: an identity-verified adult behind the registry's issuer account.
-    const who = await ownerProof(file.ownerProof, reg.owner, ['adult']).catch((err) => ({ status: 'invalid', reason: err.message }));
+    // The owner: an identity-verified adult behind the registry's issuer account (the account that made the registry,
+    // or the issuer the sponsor made it for: the contract itself says so).
+    const owner = String(file.ownerProof?.account ?? reg.owner);
+    if (owner !== reg.owner) {
+      const issues = await isIssuer(index, subindex, owner).catch(() => null);
+      if (issues === null) return bad(`registry <${index},${subindex}>'s issuer could not be read`);
+      if (!issues) return bad("the owner's proof is not for this registry's issuer");
+    }
+    const who = await ownerProof(file.ownerProof, owner, ['adult']).catch((err) => ({ status: 'invalid', reason: err.message }));
     if (who?.status !== 'verified') return bad(`no valid proof that the mandate's owner is an adult (${who?.reason ?? 'none given'})`);
 
     let examResult = null;
     if (revealed.exam && exam) examResult = await exam(revealed.exam).catch(() => ({ id: revealed.exam, valid: false, reason: 'the exam server did not answer' }));
-    return { status: 'verified', owner: reg.owner, registry: { index, subindex }, holder, facts: who.facts, ...(revealed.exam ? { exam: examResult ?? { id: revealed.exam } } : {}) };
+    return { status: 'verified', owner, registry: { index, subindex }, holder, facts: who.facts, ...(revealed.exam ? { exam: examResult ?? { id: revealed.exam } } : {}) };
   };
 }
 

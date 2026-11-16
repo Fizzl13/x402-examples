@@ -10,12 +10,22 @@
 //                                          paying the fee, signed by the owner in the app over WalletConnect. Only for
 //                                          the owner of a registry made from Concordium's credential_registry, and only
 //                                          on the facilitator's own network; at most 20 a day
+//   POST /mandate/sponsored {net, action, sender, …}  the owner's other steps from the Concordium app on a phone,
+//                                          with this facilitator's sponsor paying the fee, signed in the app over
+//                                          WalletConnect: action "init" {param} makes the owner's registry (InitContract
+//                                          of Concordium's credential_registry, issuer_account = sender), made and paid
+//                                          by this facilitator's sponsor account itself after the owner's adult proof
+//                                          {ownerProof} (the app can't send an InitContract the sponsor pays): the
+//                                          sender is its issuer, the one who can give and revoke mandates; at most 2 a
+//                                          day and one per account, answer {hash}; action
+//                                          "register" {registry, param} gives the agent its credential
+//                                          (registerCredential, only the registry's owner). Shares the 20/day limit
 //   POST /mandate/pay {net, mandate, amount}  the agent proves its mandate for a payment to the demo seller, and
 //                                          the seller checks it (nothing is paid: phase 1 shows the check)
 // Nothing is stored or logged.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { REGISTRY_MODULE, REGISTRY_CONTRACT, credentialSchema, createExamLookup, createMandateCheck, presentMandate, registryWithNode, revokeParameter } from '../src/mandate.js';
+import { REGISTRY_MODULE, REGISTRY_CONTRACT, credentialSchema, createExamLookup, createMandateCheck, issuerWithNode, presentMandate, registryWithNode, revokeParameter } from '../src/mandate.js';
 import { buyerChallengeFor, createBuyerProofCheck } from '../src/proof.js';
 
 const file = (name) => fs.readFileSync(new URL(name, import.meta.url));
@@ -29,6 +39,14 @@ export const NETWORK_ID = { mainnet: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', tes
 // The demo seller the agent "pays" (testnet agent #993's wallet, as /demo/paid).
 const DEMO_PAY_TO = '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3';
 const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
+// Execution energy for the sponsored owner steps. The node refuses a sponsored transaction whose sponsor can't pay the
+// most it could cost (energy limit x price, ~0.007 CCD an energy on mainnet in Nov 2026): 30,000 would ask ~216 CCD of
+// the sponsor. Measured on mainnet: init ~1,870, registerCredential ~1,950, revoke ~1,600 in all (16 Nov 2026).
+const SPONSORED_ENERGY = 3000;
+// The registry init the sponsor makes for a phone owner (~13 CCD on mainnet; 5,000 energy: the node wants limit x
+// price covered by the sender's balance). At most 2 a day and one per owner account, after the owner's adult proof.
+const OWNER_INIT_ENERGY = 5000;
+const INITS_PER_DAY = 2;
 
 const send = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const readJson = (req, max = 256_000) => new Promise((resolve, reject) => {
@@ -41,9 +59,13 @@ const readJson = (req, max = 256_000) => new Promise((resolve, reject) => {
 // nodes: { testnet: () => node, mainnet: () => node } (created when first used). checkOf(net) and outcome(node, hash)
 // can be given to test the page against a stand-in chain (scripts/mandate-e2e.mjs).
 // sponsors: { mainnet?: { address, signer }, testnet?: … } for the phone kill switch; walletConnect: a Reown project id.
-export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo = DEMO_PAY_TO, checkOf: checkFor = null, outcome = outcomeOf, sponsors = {}, walletConnect = '', registryOf = registryWithNode, schemaOf = null, now = () => Date.now() }) {
+export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo = DEMO_PAY_TO, checkOf: checkFor = null, outcome = outcomeOf, sponsors = {}, walletConnect = '', registryOf = registryWithNode, issuerOf = issuerWithNode, ownerProofOf = null, schemaOf = null, now = () => Date.now() }) {
   const page = Buffer.from(PAGE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '').replace('__PHONE_NETS__', Object.keys(sponsors).filter((k) => sponsors[k]).join(',')));
-  let sponsoredDay = '', sponsoredCount = 0;
+  let sponsoredDay = '', sponsoredCount = 0, initDay = '', initCount = 0;
+  const initFor = new Set();
+  const proofChecks = {};
+  const proofOf = (n) => ownerProofOf?.(n) ?? (proofChecks[n] ??= createBuyerProofCheck({ network: NETWORK_ID[n], node: nodes[n]() }));
+  const isIssuer = (n, reg, index, subindex, account) => (reg.owner === account ? Promise.resolve(true) : issuerOf(nodes[n](), index, subindex, account).catch(() => false));
   const info = new Map();
   const net = (n) => { const v = n || 'testnet'; if (!NETWORK_ID[v]) throw Object.assign(new Error('net: testnet or mainnet'), { status: 400 }); return v; };
   async function infoOf(n) {
@@ -92,6 +114,82 @@ export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo
         if (!/^[0-9a-f]{64}$/.test(hash)) return send(res, 400, { message: 'hash: a transaction hash' });
         return send(res, 200, await outcome(nodes[n](), hash));
       }
+      if (req.method === 'POST' && path === '/mandate/sponsored') {
+        const body = await readJson(req, 16384);
+        const n = net(body.net);
+        const sp = sponsors[n];
+        if (!sp) return send(res, 400, { message: `this facilitator has no sponsor on ${n}: use Concordium Wallet for Web` });
+        const sender = String(body.sender ?? '');
+        if (!ACCOUNT_RE.test(sender)) return send(res, 400, { message: 'sender: the owner\'s account' });
+        if (sender === sp.address) return send(res, 400, { message: 'the sender is the sponsor' });
+        const p = body.param ?? {};
+        const sdk = await import('@concordium/web-sdk');
+        const { registrySchema } = await infoOf(n);
+        const schema = Buffer.from(registrySchema, 'base64');
+        const shortUrl = (o) => o && typeof o.url === 'string' && o.url.length <= 200 && /^https:\/\//.test(o.url) && JSON.stringify(o.hash) === '{"None":[]}';
+        let tx;
+        if (body.action === 'init') {
+          // Only the shape /mandate makes: an AgentMandate registry whose issuer is the sender, no revocation keys.
+          const ok = p.credential_type?.credential_type === 'AgentMandate' && JSON.stringify(p.issuer_account) === JSON.stringify({ Some: [sender] })
+            && /^[0-9a-f]{64}$/.test(String(p.issuer_key)) && Array.isArray(p.revocation_keys) && p.revocation_keys.length === 0
+            && shortUrl(p.issuer_metadata) && shortUrl(p.schema?.schema_ref) && Object.keys(p).length === 6;
+          if (!ok) return send(res, 400, { message: 'param: the registry parameter /mandate makes' });
+          // The node refuses a sponsored InitContract (testnet diag, 16 Nov 2026: "Internal error: transaction" for
+          // either signing order; the same init unsponsored lands) and the Concordium app has no plain
+          // sign_and_send_transaction ("Unsupported method"). So the sponsor account makes the registry itself with
+          // the owner as issuer_account: the contract then lets only the owner register and revoke (src/mandate.js
+          // issuerWithNode), and the check pins the module, so the sponsor's right to upgrade the instance would show.
+          const proof = await proofOf(n)(body.ownerProof, sender, ['adult']).catch((err) => ({ status: 'invalid', reason: err.message }));
+          if (proof?.status !== 'verified') return send(res, 403, { message: `first prove that ${sender} is an identity-verified adult (step 1): ${proof?.reason ?? proof?.status}` });
+          const today = new Date(now()).toISOString().slice(0, 10);
+          if (today !== initDay) { initDay = today; initCount = 0; }
+          if (initFor.has(`${n}|${sender}`)) return send(res, 429, { message: 'this facilitator already made a registry for this account: use that one' });
+          if (initCount >= INITS_PER_DAY) return send(res, 429, { message: 'the sponsor makes at most 2 registries a day: try again tomorrow, or use Concordium Wallet for Web' });
+          const initName = sdk.ContractName.fromString(REGISTRY_CONTRACT);
+          const spNonce = await nodes[n]().nextNonce(sp.address);
+          const own = sdk.Transaction.initContract({
+            amount: sdk.CcdAmount.zero(),
+            moduleRef: sdk.ModuleReference.fromHexString(REGISTRY_MODULE),
+            initName,
+            param: sdk.serializeInitContractParameters(initName, p, schema),
+          }, sdk.Energy.create(OWNER_INIT_ENERGY))
+            .addMetadata({ sender: sdk.AccountAddress.fromBase58(sp.address), nonce: sdk.SequenceNumber.create(BigInt(spNonce)), expiry: sdk.TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(now() / 1000) + 300)) })
+            .build();
+          initCount += 1;
+          const hash = await nodes[n]().send(sdk.Transaction.finalize(await sdk.Transaction.sign(own, sp.signer)));
+          initFor.add(`${n}|${sender}`);
+          return send(res, 200, { hash, madeBy: sp.address, issuer: sender });
+        } else if (body.action === 'register') {
+          const index = Number(body.registry?.index), subindex = Number(body.registry?.subindex ?? 0);
+          if (!Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(subindex) || subindex < 0) return send(res, 400, { message: 'registry: {index, subindex}' });
+          const ci = p.credential_info ?? {};
+          const iso = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+          const ok = /^[0-9a-f]{64}$/.test(String(ci.holder_id)) && typeof ci.holder_revocable === 'boolean' && iso(ci.valid_from)
+            && (ci.valid_until?.None !== undefined || iso(ci.valid_until?.Some?.[0])) && shortUrl(ci.metadata_url)
+            && Array.isArray(p.auxiliary_data) && p.auxiliary_data.length === 0 && Object.keys(p).length === 2;
+          if (!ok) return send(res, 400, { message: 'param: the credential parameter /mandate makes' });
+          const reg = await registryOf(nodes[n](), index, subindex).catch(() => null);
+          if (!reg || reg.module !== REGISTRY_MODULE || reg.name !== `init_${REGISTRY_CONTRACT}`) return send(res, 400, { message: 'that is not a registry made from Concordium\'s credential_registry' });
+          if (!(await isIssuer(n, reg, index, subindex, sender))) return send(res, 403, { message: 'only the registry\'s owner (its issuer) can give mandates in it' });
+          tx = sdk.Transaction.updateContract({
+            amount: sdk.CcdAmount.zero(),
+            address: sdk.ContractAddress.create(BigInt(index), BigInt(subindex)),
+            receiveName: sdk.ReceiveName.fromString(`${REGISTRY_CONTRACT}.registerCredential`),
+            message: sdk.serializeUpdateContractParameters(sdk.ContractName.fromString(REGISTRY_CONTRACT), sdk.EntrypointName.fromString('registerCredential'), p, schema),
+          }, sdk.Energy.create(SPONSORED_ENERGY));
+        } else return send(res, 400, { message: 'action: init or register' });
+        const day = new Date(now()).toISOString().slice(0, 10);
+        if (day !== sponsoredDay) { sponsoredDay = day; sponsoredCount = 0; }
+        if (sponsoredCount >= 20) return send(res, 429, { message: 'the sponsor\'s limit for today is reached: use Concordium Wallet for Web' });
+        const nonce = await nodes[n]().nextNonce(sender);
+        const signable = tx
+          .addMetadata({ sender: sdk.AccountAddress.fromBase58(sender), nonce: sdk.SequenceNumber.create(BigInt(nonce)), expiry: sdk.TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(now() / 1000) + 300)) })
+          .addSponsor(sdk.AccountAddress.fromBase58(sp.address))
+          .build();
+        const sponsored = await sdk.Transaction.sponsor(signable, sp.signer);
+        sponsoredCount += 1;
+        return send(res, 200, { transaction: JSON.parse(sdk.Transaction.toJSONString(sponsored)), sponsor: sp.address });
+      }
       if (req.method === 'POST' && path === '/mandate/revoke-sponsored') {
         const body = await readJson(req, 4096);
         const n = net(body.net);
@@ -106,7 +204,7 @@ export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo
         if (sender === sp.address) return send(res, 400, { message: 'the sender is the sponsor' });
         const reg = await registryOf(nodes[n](), index, subindex).catch(() => null);
         if (!reg || reg.module !== REGISTRY_MODULE || reg.name !== `init_${REGISTRY_CONTRACT}`) return send(res, 400, { message: 'that is not a registry made from Concordium\'s credential_registry' });
-        if (reg.owner !== sender) return send(res, 403, { message: 'only the registry\'s owner can revoke in it' });
+        if (!(await isIssuer(n, reg, index, subindex, sender))) return send(res, 403, { message: 'only the registry\'s owner (its issuer) can revoke in it' });
         const day = new Date(now()).toISOString().slice(0, 10);
         if (day !== sponsoredDay) { sponsoredDay = day; sponsoredCount = 0; }
         if (sponsoredCount >= 20) return send(res, 429, { message: 'the sponsor\'s limit for today is reached: revoke with Concordium Wallet for Web' });
@@ -119,7 +217,7 @@ export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo
           address: sdk.ContractAddress.create(BigInt(index), BigInt(subindex)),
           receiveName: sdk.ReceiveName.fromString(`${REGISTRY_CONTRACT}.revokeCredentialIssuer`),
           message: parameter,
-        }, sdk.Energy.create(10000))
+        }, sdk.Energy.create(SPONSORED_ENERGY))
           .addMetadata({ sender: sdk.AccountAddress.fromBase58(sender), nonce: sdk.SequenceNumber.create(BigInt(nonce)), expiry: sdk.TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(now() / 1000) + 300)) })
           .addSponsor(sdk.AccountAddress.fromBase58(sp.address))
           .build();

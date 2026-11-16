@@ -41,7 +41,9 @@
     (Web3 ID, CIS-4) that says what it may pay for you. It shows that to sellers itself, without waking you. You can take
     it back at any moment: one transaction, and every seller refuses the agent from the next block.</p>
   <p class="dim">Needs Concordium Wallet for Web (the browser extension) on <span id="net2"></span>, with a little CCD
-    for three small fees. This page also plays your agent: the agent's key stays in this browser.</p>
+    for three small fees, or the Concordium app on your phone where this facilitator has a sponsor (it pays the fees, you
+    only approve). This page also plays your agent: the agent's key stays in this browser.</p>
+  <div id="wc"></div>
 
   <div class="card" id="c1">
     <h2><span class="n" id="n1">1</span>Connect and prove you are an adult</h2>
@@ -58,8 +60,8 @@
   <div class="card off" id="c3">
     <h2><span class="n" id="n3">3</span>Give your agent its mandate</h2>
     <div class="grid">
-      <label>Most per payment (CCD)<input id="perPay" value="20" inputmode="decimal"></label>
-      <label>Most per day (CCD)<input id="perDay" value="50" inputmode="decimal"></label>
+      <label>Most per payment (CCD)<input id="perPay" value="2" inputmode="decimal"></label>
+      <label>Most per day (CCD)<input id="perDay" value="5" inputmode="decimal"></label>
       <label>Valid until<input id="until" type="date"></label>
     </div>
     <div class="grid">
@@ -82,7 +84,6 @@
     <p class="dim">Something wrong? Revoke the mandate. From the next block every seller refuses the agent.</p>
     <div class="row"><button class="kill" id="b5" disabled>Revoke the mandate</button><span id="s5" class="v"></span></div>
     <div class="row" id="phoneRow" hidden><button class="kill" id="b5p" disabled>Revoke from my phone</button><span class="dim">With the Concordium app: this facilitator's sponsor pays the fee, you only approve.</span></div>
-    <div id="wc"></div>
   </div>
 
   <div class="row"><button class="ghost" id="copy" disabled>Copy the agent's mandate file</button><button class="ghost" id="reset">Start over</button></div>
@@ -161,19 +162,92 @@
   }
   const txHash = (h) => String(h).replace(/^"|"$/g, "");
 
+  // The Concordium app on a phone (WalletConnect), for every owner step when this browser has no Wallet for Web and this
+  // facilitator has a sponsor on this network: one connection, kept for the steps that follow; the sponsor pays each fee.
+  const showWc = (html) => { $("wc").innerHTML = html; };
+  async function phoneMode() {
+    for (let i = 0; i < 10 && !window.concordium; i++) await sleep(100);
+    return !window.concordium && PHONE;
+  }
+  let phoneP = null;
+  function phone() {
+    phoneP ??= (async () => {
+      const [SignClient] = await Promise.all([loadScript("/mandate/concordium-wc.js", "WalletConnectSignClient"), loadScript("/mandate/concordium.js", "ConcordiumSdk")]);
+      const chainId = NETWORK_ID;
+      const client = await within(20000, SignClient.init({ projectId: WC_ID, telemetryEnabled: false, metadata: { name: "Fizzl agent mandate", description: "Agent mandate", url: location.origin, icons: [] } }), "WalletConnect did not answer (20 s)");
+      let requestId = null;
+      client.on("session_request_sent", (e) => { requestId = e?.id ?? null; });
+      const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [chainId], methods: ["request_verifiable_presentation", "sign_and_send_sponsored_transaction"], events: [] } } }), "WalletConnect did not answer (20 s)");
+      showWc(`<p class="dim">Scan with the Concordium app (${NET}): use Scan QR on its accounts screen. Or on this phone: <a href="${appConnect(uri)}">open the Concordium app</a></p><img alt="QR code" width="220" height="220" style="background:#fff;border-radius:10px" src="${window.WalletConnectQr(uri)}">`);
+      log(`Connect ${state.owner ? short(state.owner) : "your account"} in the Concordium app…`);
+      const session = await within(180000, approval(), "No account was connected in the app (3 min)").finally(() => showWc(""));
+      const account = String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
+      const ask = async (method, params) => {
+        requestId = null;
+        const answer = client.request({ topic: session.topic, chainId, request: { method, params } });
+        setTimeout(() => showWc(`<p><a href="${appOpen(requestId)}">On this phone: open the Concordium app</a></p>`), 300);
+        try { const r = await within(180000, answer, "The app did not answer (3 min)"); return typeof r === "string" ? JSON.parse(r) : r; } finally { showWc(""); }
+      };
+      return { account, ask, close: () => client.disconnect({ topic: session.topic, reason: { code: 6000, message: "User disconnected." } }).catch(() => {}) };
+    })().catch((e) => { phoneP = null; throw e; });
+    return phoneP;
+  }
+  async function phoneAccount() {
+    const p = await phone();
+    if (state.owner && p.account !== state.owner) { phoneP = null; p.close(); throw new Stop(`The app connected ${short(p.account)}; this mandate registry belongs to ${short(state.owner)}. Connect that account.`); }
+    return p;
+  }
+  // A transaction this facilitator builds and its sponsor signs; the owner approves it in the app.
+  async function sponsoredSend(p, body, what) {
+    log(`Asking this facilitator's sponsor to pay the fee for the ${what}…`);
+    const r = await api("POST", "/mandate/sponsored", { net: NET, sender: p.account, ...body });
+    const csdk = window.ConcordiumSdk;
+    const tx = csdk.Transaction.signableFromJSON(r.transaction);
+    log(`Approve the ${what} in the Concordium app.`, "warn");
+    return hashOf(await p.ask("sign_and_send_sponsored_transaction", csdk.forPhone(tx)));
+  }
+  const hashOf = (sent) => {
+    const hash = String(sent?.hash ?? "");
+    if (!/^[0-9a-f]{64}$/.test(hash)) throw new Stop(`The app did not return a transaction hash: ${JSON.stringify(sent).slice(0, 160)}`);
+    return hash;
+  };
+  // The registry from the phone: the app can't send an InitContract the sponsor pays, so this facilitator's sponsor makes
+  // it for you, with your account as its issuer (only you can give and revoke mandates in it). Nothing to approve.
+  async function sponsorMade(p, param) {
+    log("This facilitator's sponsor makes your registry, with you as its issuer…");
+    const r = await api("POST", "/mandate/sponsored", { net: NET, sender: p.account, action: "init", param, ownerProof: state.ownerProof });
+    return hashOf(r);
+  }
+
   async function step1() {
-    const { w, account } = await wallet();
-    log(`Wallet: ${account}`);
-    const req = await api("GET", `/mandate/owner-request?net=${NET}&account=${account}`);
-    log("Asking the wallet for your proof: 18 or older…");
-    const vp = await w.requestVerifiablePresentation(req.challenge, req.statements);
+    let account, vp, challenge;
+    const req = async (a) => api("GET", `/mandate/owner-request?net=${NET}&account=${a}`);
+    if (await phoneMode()) {
+      const p = await phoneAccount();
+      account = p.account;
+      log(`App: ${account}`);
+      const r = await req(account);
+      log("Asking the app for your proof: 18 or older…");
+      const a = await p.ask("request_verifiable_presentation", { paramsJson: JSON.stringify({ challenge: r.challenge, credentialStatements: r.statements }) });
+      vp = a?.verifiablePresentationJson ?? a;
+      challenge = r.challenge;
+    } else {
+      const { w, account: acc } = await wallet();
+      account = acc;
+      log(`Wallet: ${account}`);
+      const r = await req(account);
+      log("Asking the wallet for your proof: 18 or older…");
+      vp = await w.requestVerifiablePresentation(r.challenge, r.statements);
+      challenge = r.challenge;
+    }
     const presentation = typeof vp === "string" ? JSON.parse(vp) : JSON.parse(typeof vp?.toString === "function" && vp.toString() !== "[object Object]" ? vp.toString() : JSON.stringify(vp));
     state.owner = account;
-    state.ownerProof = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account, proves: ["adult"], challenge: req.challenge, created: new Date().toISOString(), presentation };
+    state.ownerProof = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account, proves: ["adult"], challenge, created: new Date().toISOString(), presentation };
     save(); log("Proof made.", "ok");
   }
   async function step2() {
-    const { w, account } = await wallet();
+    const p = (await phoneMode()) ? await phoneAccount() : null;
+    const { w, account } = p ? { w: null, account: p.account } : await wallet();
     const [inf, iss, sdk] = await Promise.all([info(), issuer(), loadScript("/mandate/sdk.js", "ConcordiumMandateSdk")]);
     // The registry's issuer key: made here, used to sign this registry's mandates, kept only in this browser.
     const key = state.issuerKey ?? JSON.parse(iss.newKey());
@@ -186,8 +260,7 @@
       issuer_key: key.public,
       revocation_keys: [],
     };
-    log("Asking the wallet to create your registry…");
-    const hash = txHash(await w.sendTransaction(account, sdk.AccountTransactionType.InitContract, {
+    const hash = p ? await sponsorMade(p, param) : txHash(await (log("Asking the wallet to create your registry…"), w).sendTransaction(account, sdk.AccountTransactionType.InitContract, {
       amount: sdk.CcdAmount.zero(),
       moduleRef: sdk.ModuleReference.fromHexString(inf.module),
       initName: sdk.ContractName.fromString(inf.contract),
@@ -199,7 +272,8 @@
     log(`Your registry: <${o.contract.index},${o.contract.subindex}>`, "ok");
   }
   async function step3() {
-    const { w, account } = await wallet();
+    const p = (await phoneMode()) ? await phoneAccount() : null;
+    const { w, account } = p ? { w: null, account: p.account } : await wallet();
     const [inf, iss, sdk] = await Promise.all([info(), issuer(), loadScript("/mandate/sdk.js", "ConcordiumMandateSdk")]);
     const payer = $("payer").value.trim() || account;
     if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(payer)) throw new Stop("The paying account: a Concordium account address.");
@@ -216,8 +290,8 @@
       credential_info: { holder_id: holder.public, holder_revocable: true, valid_from: new Date(Date.now() - 60000).toISOString(), valid_until: { Some: [new Date(until).toISOString()] }, metadata_url: { url: `${location.origin}/mandate/schema.json`, hash: { None: [] } } },
       auxiliary_data: [],
     };
-    log(`Mandate: most ${ccd(values.maxPerPayment)} CCD per payment, ${ccd(values.maxPerDay)} CCD per day, until ${mandate.validUntil.slice(0, 10)}, paying from ${short(payer)}${exam ? `, exam ${exam}` : ""}. Asking the wallet to register it…`);
-    const hash = txHash(await w.sendTransaction(account, sdk.AccountTransactionType.Update, {
+    log(`Mandate: most ${ccd(values.maxPerPayment)} CCD per payment, ${ccd(values.maxPerDay)} CCD per day, until ${mandate.validUntil.slice(0, 10)}, paying from ${short(payer)}${exam ? `, exam ${exam}` : ""}. ${p ? "" : " Asking the wallet to register it…"}`);
+    const hash = p ? await sponsoredSend(p, { action: "register", registry: state.registry, param }, "mandate") : txHash(await w.sendTransaction(account, sdk.AccountTransactionType.Update, {
       amount: sdk.CcdAmount.zero(),
       address: sdk.ContractAddress.create(state.registry.index, state.registry.subindex),
       receiveName: sdk.ReceiveName.fromString(`${inf.contract}.registerCredential`),

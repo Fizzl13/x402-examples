@@ -94,7 +94,12 @@ test('refused: another payment, a higher day total than proven, another asset or
   assert.match((await createMandateCheck({ network: NET, node: null, ...fake })(file, pay)).reason, /standard credential registry/);
   // The registry was made by an account the owner's proof is not for.
   const stranger = { ...chain(issuer.public), registry: async () => ({ module: REGISTRY_MODULE, name: `init_${REGISTRY_CONTRACT}`, owner: PAY_TO }) };
-  assert.match((await createMandateCheck({ network: NET, node: null, ...stranger })(file, pay)).reason, /owner is an adult/);
+  // A registry someone else made: only valid when the contract says the owner is its issuer (one the sponsor made for them).
+  assert.match((await createMandateCheck({ network: NET, node: null, ...stranger, isIssuer: async () => false })(file, pay)).reason, /not for this registry's issuer/);
+  assert.match((await createMandateCheck({ network: NET, node: null, ...stranger, isIssuer: async () => { throw new Error('down'); } })(file, pay)).reason, /issuer could not be read/);
+  const made = await createMandateCheck({ network: NET, node: null, ...stranger, isIssuer: async (_i, _s, account) => account === OWNER })(file, pay);
+  assert.equal(made.status, 'verified', made.reason);
+  assert.equal(made.owner, OWNER);
   assert.match((await check({ ...file, network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb' }, pay)).reason, /another network/);
   assert.match((await check({ ...file, type: 'x' }, pay)).reason, /not an agent mandate/);
   // Asset: a mandate in EURR does not pay CCD.

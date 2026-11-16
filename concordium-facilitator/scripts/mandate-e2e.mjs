@@ -103,6 +103,9 @@ const step = async (btn, until) => { await page.click(`#${btn}`); await page.wai
 await page.goto(`${base}/mandate`);
 await step('b1', () => document.getElementById('s1').textContent.includes('adult'));
 await step('b2', () => document.getElementById('s2').textContent.startsWith('<'));
+// The checks below pay 16 and 25 CCD: give the mandate 20 per payment, 50 per day (the page's default is 2 and 5).
+await page.fill('#perPay', '20');
+await page.fill('#perDay', '50');
 await page.fill('#exam', '0123456789abcdef01234567');
 await step('b3', () => document.getElementById('s3').textContent.includes('holder'));
 await step('b4', () => document.getElementById('seller').textContent.includes('Seller'));
