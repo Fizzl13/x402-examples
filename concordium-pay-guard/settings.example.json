@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__.*__pay_x402",
+        "matcher": "mcp__.*__pay_x402|mcp__.*ccd.*__sign_transaction|mcp__.*ccd.*__complete_transaction",
         "hooks": [
           {
             "type": "command",
@@ -15,7 +15,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__.*__pay_x402|mcp__.*__payment_status",
+        "matcher": "mcp__.*__pay_x402|mcp__.*__payment_status|mcp__.*ccd.*__sign_transaction|mcp__.*ccd.*__complete_transaction",
         "hooks": [
           {
             "type": "command",

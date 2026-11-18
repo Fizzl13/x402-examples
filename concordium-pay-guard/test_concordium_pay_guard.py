@@ -13,6 +13,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.dont_write_bytecode = True  # no __pycache__ next to the hook
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "concordium_pay_guard.py")
 OWNER = "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J"
 PAY_TO = "4qqrSeLLerAccount000000000000000000000000000000000"
@@ -20,10 +21,14 @@ CCD = "ccd:9dd9ca4d19e9393877d2c44b70f89acb"
 BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 TX = "ab" * 32
 EXT = "https://fizzl.eu/a2a/spending-rules/v1"
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ccd_agent_kit_vectors.json"), encoding="utf-8") as _f:
+    VEC = json.load(_f)
 
 
-def card_with(rules):
-    card = {"name": "Demo agent", "capabilities": {"extensions": [{"uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1", "params": {"tokenAddress": "Mf22oVsbu3vf4Jb1cga49"}}]}}
+def card_with(rules, owner=None):
+    owner = owner or OWNER
+    card = {"name": "Demo agent", "capabilities": {"extensions": [{"uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1", "params": {
+        "tokenAddress": "ccd:9dd9ca4d19e9393877d2c44b70f89acb/cis-2:Mf22oVsbu3vf4Jb1cga49", "owner": {"account": f"ccd:9dd9ca4d19e9393877d2c44b70f89acb:{owner}"}}}]}}
     if rules is not None:
         card["capabilities"]["extensions"].append({"uri": EXT, "required": False, "params": rules})
     return json.dumps(card, indent=2)
@@ -238,6 +243,114 @@ class Guard(unittest.TestCase):
         text = "x402r:" + "f" * 64
         self.assertEqual(memo_text((bytes([0x78, len(text)]) + text.encode()).hex()), text)
         self.assertIsNone(memo_text("00"))
+
+    # ------------------------------------------------ ccd-agent-kit: ccd-signer sign_transaction, complete_transaction
+
+    def sign(self, name, tool="mcp__ccd-signer__sign_transaction", **extra):
+        return self.hook("PreToolUse", tool, {"transactionHex": VEC[name]["hex"], "role": "sender", **extra})
+
+    def test_kit_vectors_decode_like_the_sdk(self):
+        sys.path.insert(0, os.path.dirname(HOOK))
+        from concordium_pay_guard import decode_tx
+        for name, vec in VEC.items():
+            if name.startswith("_"):
+                continue
+            tx, want = decode_tx(vec["hex"]), vec["expect"]
+            self.assertEqual(tx["sender"], want["sender"], name)
+            self.assertEqual(tx["sponsor"], want.get("sponsor"), name)
+            if "spends" in want:
+                got = [{"token": s["token"], "amount": format(s["amount"].normalize(), "f"), "to": s["to"]} for s in tx["spends"]]
+                self.assertEqual(got, want["spends"], name)
+            self.assertEqual(bool(tx["unknown"]), bool(want.get("unknown")), name)
+        self.assertEqual(decode_tx(VEC["transfer"]["hex"])["key"], decode_tx(VEC["transfer_signed"]["hex"])["key"])
+        live = bytes.fromhex(VEC["workshop_transfer_signed"]["hex"])  # a real kit transaction: its hash is the one on chain
+        self.assertEqual(hashlib.sha256(live).hexdigest(), "a7c3cb33096b836e034b50a1564c718b02042d3191c4bad87a9bfaea4772cb91")
+        self.assertEqual(decode_tx(VEC["workshop_transfer"]["hex"])["key"], decode_tx(VEC["workshop_transfer_signed"]["hex"])["key"])
+
+    def test_kit_sign_within_the_limits_goes_on_and_counts(self):
+        self.assertIsNone(self.sign("transfer_memo"))  # 16 CCD, limit 50 per payment
+        self.hook("PostToolUse", "mcp__ccd-signer__sign_transaction", {"transactionHex": VEC["transfer_memo"]["hex"], "role": "sender"},
+                  {"structuredContent": {"roleSigned": "sender", "isFullySigned": True}})
+        submit = {"transactionHex": VEC["transfer_memo"]["hex"], "submit": True}
+        self.assertIsNone(self.hook("PreToolUse", "mcp__ccd-chain-client__complete_transaction", submit))
+        self.hook("PostToolUse", "mcp__ccd-chain-client__complete_transaction", submit, {"structuredContent": {"submitted": True, "transactionHash": TX}})
+        with open(self.ledger, encoding="utf-8") as f:
+            entries = json.load(f)["entries"]
+        self.assertEqual([(e["token"], e["amount"], e["state"], e.get("transaction")) for e in entries], [("CCD", "16.000000", "paid", TX)])
+
+    def test_kit_an_unlocked_signer_still_cannot_sign_above_the_limit(self):
+        out = self.sign("plt_transfer")  # 1.5 + 0.25 USDR in one transaction, limit 1 per payment
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("1.75 USDR", reason)
+        self.assertIn("above the 1 USDR per payment", reason)
+        self.assertIn("45R4…xnFP7J"[:4], reason)
+
+    def test_kit_the_window_counts_what_was_signed(self):
+        W.card = card_with({**RULES, "limits": {**RULES["limits"], "tokens": {"CCD": {"perTx": "50", "perDay": "18"}}}})
+        W.pinned = hashlib.sha256(W.card.encode()).hexdigest()
+        self.assertIsNone(self.sign("transfer_memo"))  # 16 CCD
+        self.hook("PostToolUse", "mcp__ccd-signer__sign_transaction", {"transactionHex": VEC["transfer_memo"]["hex"], "role": "sender"},
+                  {"structuredContent": {"roleSigned": "sender", "isFullySigned": True}})
+        self.assertIsNone(self.sign("transfer_memo"))  # the same transaction signed again is not a second payment
+        out = self.sign("transfer_sponsored")  # 2.5 CCD more: 18.5, above 18 per 24h
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertIn("on top of 16 already paid", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIn("per 24h", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_kit_a_payee_outside_the_pinned_list_asks(self):
+        W.card = card_with({**RULES, "payees": ["3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"]})
+        W.pinned = hashlib.sha256(W.card.encode()).hexdigest()
+        self.assertIsNone(self.sign("transfer"))
+        out = self.sign("plt_lock_send")  # to the listed payee: fine
+        self.assertIsNone(out)
+        W.card = card_with({**RULES, "payees": ["4owvMHZSKsPW8QGYUEWSdgqxfoPBh3ZwPameBV46pSvmeHDkEe"]})
+        W.pinned = hashlib.sha256(W.card.encode()).hexdigest()
+        out = self.sign("transfer")
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertIn("3mC9tN…eCKA, not a payee the owner pinned", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_kit_what_the_guard_cannot_hold_asks(self):
+        for name, words in (("plt_mint", "tokenMint"), ("update_contract", "sends 3 CCD")):
+            out = self.sign(name)
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask", name)
+            self.assertIn(words, out["hookSpecificOutput"]["permissionDecisionReason"])
+        out = self.hook("PreToolUse", "mcp__ccd-signer__sign_transaction", {"transactionHex": VEC["transfer"]["hex"][:-6], "role": "sender"})
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+        out = self.hook("PreToolUse", "mcp__ccd-chain-client__complete_transaction", {"signatures": {"sender": {}}, "submit": True})
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_kit_a_card_changed_after_pinning_stops_the_signature(self):
+        W.card = card_with({**RULES, "limits": {**RULES["limits"], "tokens": {"USDR": {"perTx": "1000"}}}})
+        out = self.sign("plt_transfer")
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_kit_no_value_no_question(self):
+        self.assertIsNone(self.sign("register_data"))
+        self.assertIsNone(self.sign("plt_transfer", role="sponsor"))  # a sponsor pays the fee only
+        self.assertIsNone(self.hook("PreToolUse", "mcp__ccd-chain-client__complete_transaction", {"transactionHex": VEC["plt_transfer"]["hex"]}))  # no submit
+        self.assertIsNone(self.sign("plt_transfer", tool="mcp__evm-wallet__sign_transaction"))  # not a ccd server
+        self.assertFalse(os.path.exists(self.ledger))
+
+    def test_kit_a_submit_signed_elsewhere_is_held_too(self):
+        out = self.hook("PreToolUse", "mcp__ccd-chain-client__complete_transaction", {"transactionHex": VEC["plt_transfer"]["hex"], "submit": True})
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertIsNone(self.hook("PreToolUse", "mcp__ccd-chain-client__complete_transaction", {"transactionHex": VEC["transfer_signed"]["hex"], "submit": True}))
+
+    def test_concordiums_five_checks_on_the_card(self):
+        out = self.hook("PreToolUse", "mcp__fizzl-wallet__pay_x402", {"url": f"{BASE}/usdr"}, badge="JyP9VZpYhxMA69H4bUgLT")  # testnet badge, mainnet guard
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("official Agent Registry", out["hookSpecificOutput"]["permissionDecisionReason"])
+        W.card = card_with(RULES, owner="3am7E4uvZxmPpZT6EwdXwsGoU4piTJgoATeDLs3acbzAd3LiMf")  # pinned, but names another owner
+        W.pinned = hashlib.sha256(W.card.encode()).hexdigest()
+        decision, reason = self.pre("/usdr")
+        self.assertEqual(decision, "deny")
+        self.assertIn("not the agent's owner on chain", reason)
+        sys.path.insert(0, os.path.dirname(HOOK))
+        from concordium_pay_guard import badge_registry
+        self.assertEqual(badge_registry("Mf22oVsbu3vf4Jb1cga49"), 10082)
+        self.assertEqual(badge_registry("ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:JyP9VZpYhxMA69H4bUgLT"), 12802)
+        self.assertIsNone(badge_registry("Mf22oVsbu3vf4Jb1cga4A"))  # checksum
 
 
 if __name__ == "__main__":
