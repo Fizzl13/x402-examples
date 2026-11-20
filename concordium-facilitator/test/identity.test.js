@@ -112,3 +112,24 @@ test('the buying agent: the badge the buyer sent, held against the registry and 
   await identity.buyerAgent({ tokenAddress: BADGE }, WALLET);
   assert.equal(calls.filter((c) => c === 'agent_by_token_address').length, 1);
 });
+
+test('the paying account: without a badge from the wallet, Concordium\'s own account check names the agents it owns', async () => {
+  const urls = [];
+  const answer = (body, ok = true, status = 200) => async (u) => { urls.push(String(u)); return { ok, status, json: async () => body }; };
+  const make = (fetch) => createIdentity({ network: MAINNET, node: { accountInfo: async () => null, identityProviders: async function* () {} }, fetch, get: async () => '{}', now: () => NOW });
+  const owns = make(answer({ agent_count: 1, agents: [{ token_id: 5120, token_address: BADGE, badge_valid: true, on_chain: { status: 'Active' } }] }));
+  assert.deepEqual(await owns.payerAgents(WALLET), { source: 'account', outcome: 'owns-agents', count: 1, valid: 1, agents: [{ tokenId: 5120, tokenAddress: BADGE, status: 'Active', badgeValid: true }] });
+  assert.equal(urls[0], `https://agent-registry-mcp.concordium.com/v1/check-badge/${WALLET}?network=mainnet`, 'the registry service\'s account check, on this facilitator\'s network');
+  await owns.payerAgents(WALLET);
+  assert.equal(urls.length, 1, 'asked once per account for ten minutes');
+  const none = await make(answer({ agent_count: 0, agents: [] })).payerAgents(WALLET);
+  assert.equal(none.outcome, 'no-agent');
+  const down = make(answer({}, false, 503));
+  assert.equal((await down.payerAgents(WALLET)).outcome, 'not-read');
+  await down.payerAgents(WALLET);
+  assert.equal(urls.filter((u) => u.includes('check-badge')).length, 4, 'a failed read is not cached');
+  assert.equal(await owns.payerAgents('not an account'), null);
+  const many = make(answer({ agents: Array.from({ length: 8 }, (_, i) => ({ token_id: i, token_address: BADGE, badge_valid: i % 2 === 0 })) }));
+  const m = await many.payerAgents(WALLET);
+  assert.equal(m.count, 8); assert.equal(m.valid, 4); assert.equal(m.agents.length, 5, 'at most five listed');
+});

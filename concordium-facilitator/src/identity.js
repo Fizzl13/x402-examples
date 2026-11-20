@@ -206,8 +206,39 @@ export function createIdentity({ network, node, fetch = globalThis.fetch, get = 
     return value;
   }
 
+  // Which agents the paying account owns, when the buyer's wallet sent no badge: Concordium's own account check
+  // (the registry service's GET /v1/check-badge/<account>, the REST twin of its check_badge tool) lists every agent the
+  // account owns and whether each badge holds (Active, the card unchanged since it was anchored, the badge block well
+  // formed). The account signed the transfer, so "owns-agents" says a registered agent's owner is paying; "no-agent"
+  // says the account owns none. Informational, like buyerAgent: the seller decides. At most 5 agents are listed.
+  const accounts = new Map();
+  const rest = registry.replace(/\/mcp\/?$/, '');
+  async function payerAgents(payer) {
+    if (!netId || !/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(String(payer))) return null;
+    const hit = accounts.get(payer);
+    if (hit && now() - hit.at < ttlMs) return hit.value;
+    let value;
+    try {
+      const res = await fetch(`${rest}/v1/check-badge/${payer}?network=${netId}`, { headers: { accept: 'application/json', 'user-agent': 'concordium-x402-facilitator' }, signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`registry HTTP ${res.status}`);
+      const body = await res.json();
+      const list = Array.isArray(body?.agents) ? body.agents : [];
+      const agents = list.slice(0, 5).map((a) => ({ tokenId: a.token_id ?? null, tokenAddress: a.token_address ?? null, status: a.on_chain?.status ?? null, badgeValid: a.badge_valid === true }));
+      const valid = list.filter((a) => a.badge_valid === true).length;
+      value = list.length
+        ? { source: 'account', outcome: 'owns-agents', count: list.length, valid, agents }
+        : { source: 'account', outcome: 'no-agent', reason: 'the paying account owns no agent in the registry' };
+    } catch (err) {
+      value = { source: 'account', outcome: 'not-read', reason: err.message };
+    }
+    if (accounts.size > 500) accounts.delete(accounts.keys().next().value);
+    if (value.outcome !== 'not-read') accounts.set(payer, { at: now(), value });
+    return value;
+  }
+
   return {
     buyerAgent,
+    payerAgents,
     // What Concordium says about the seller of `resourceUrl` paid at `payTo`. Cached per (origin, payTo).
     async check({ resourceUrl, payTo }) {
       let origin = '';

@@ -61,9 +61,14 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     return { requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile };
   }
   // The buying agent (src/identity.js buyerAgent), when the buyer's wallet sent its badge and identity checks are on.
+  // Without a badge from the wallet, the agents the paying account owns (src/identity.js payerAgents, Concordium's own
+  // account check), so a seller learns who pays from any wallet, not only ours.
   async function buyingAgent(agentFile, payer) {
-    if (!agentFile || !identity?.buyerAgent || identityMode === 'off' || !payer) return null;
-    try { return await identity.buyerAgent(agentFile, payer); } catch { return null; }
+    if (!identity || identityMode === 'off' || !payer) return null;
+    try {
+      if (agentFile && identity.buyerAgent) return await identity.buyerAgent(agentFile, payer);
+      return identity.payerAgents ? await identity.payerAgents(payer) : null;
+    } catch { return null; }
   }
   const withAgent = (body, a) => (a ? { ...body, extensions: { ...(body.extensions || {}), [AGENT_EXTENSION]: a } } : body);
 

@@ -165,6 +165,13 @@ agent), `agent-wallet` (it is the agent's registered wallet), `mismatch` (the ba
 seller decides what a verified agent gets (a discount, a higher limit, or nothing). `/supported` lists it with
 `concordium-identity`.
 
+Without a badge from the wallet (any wallet, the official `@x402/concordium` client included), the facilitator asks
+Concordium's own account check, the registry service's `GET /v1/check-badge/<paying account>` (src/identity.js
+`payerAgents`), which agents the account that signed the transfer owns and whether each badge holds. The same extension
+then says `{ source: "account", outcome: "owns-agents", count, valid, agents: [{ tokenId, tokenAddress, status,
+badgeValid }] }` (at most five listed) or `{ source: "account", outcome: "no-agent" }`, or `not-read`. Read once per
+account for ten minutes; never a refusal.
+
 ## An agent's statement (beyond the spec)
 
 `GET /statement?account=<paying account>` answers what an agent paid through this facilitator: every transfer that
