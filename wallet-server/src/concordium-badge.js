@@ -9,10 +9,13 @@
 // Answers are kept a while (a seller's badge doesn't change by the minute), a failed or slow check never stops or
 // slows a payment for long: after `timeoutMs` it counts as no badge, and it is asked again a few minutes later.
 export const DOCTOR_URL = "https://x402-doctor.fizzl.eu";
-// The chains this wallet pays on by itself (EVM, and Concordium from the owner's phone): Find asks Doctor about the
-// payout addresses there only. A badge can't speak for a payTo on the XRP Ledger, Algorand or Stellar (an agent can't
-// bind a key there), so a seller that also takes payment there would otherwise never show as verified.
-export const FIND_NETWORKS = ["eip155", "ccd"];
+// The chains this wallet pays on where a badge can speak for the payout address: EVM, Solana (USDC from the owner's
+// Phantom or Solflare) and Concordium (from the owner's phone). Find asks Doctor about the payout addresses there only.
+// Concordium's Agent Registry binds keys of these chains with ordinary wallet signatures (CIS-8 "tier 1" in
+// agent-registry.concordium.com/chains.json; Doctor reads Solana ed25519 bindings). It lists no XRP Ledger, and
+// Algorand and Stellar only with raw signatures (tier 2), so a seller that also takes payment there would otherwise
+// never show as verified.
+export const FIND_NETWORKS = ["eip155", "solana", "ccd"];
 const KEEP_MS = { verified: 6 * 3600_000, partial: 6 * 3600_000, problem: 3600_000, none: 24 * 3600_000, error: 5 * 60_000 };
 
 export function createSellerBadges({ doctorUrl = DOCTOR_URL, fetch: fetchImpl = globalThis.fetch, now = () => Date.now(), timeoutMs = 6000, enabled = true } = {}) {

@@ -77,9 +77,9 @@ test("createSellerBadges: Doctor's answer kept a while, asked once at a time, a 
 test("Find asks Doctor about the payTos on the chains this wallet pays on, kept apart from other answers", async () => {
   const d = doctor((url, accepts) => (accepts ? borrowed : verified));
   const badges = createSellerBadges({ doctorUrl: "https://doctor.example", fetch: d.fetch });
-  assert.deepEqual(FIND_NETWORKS, ["eip155", "ccd"]);
+  assert.deepEqual(FIND_NETWORKS, ["eip155", "solana", "ccd"]);
   assert.equal((await badges.check("https://shop.example/x", null, FIND_NETWORKS)).verdict, "verified");
-  assert.deepEqual(d.calls.at(-1).networks, ["eip155", "ccd"]);
+  assert.deepEqual(d.calls.at(-1).networks, ["eip155", "solana", "ccd"]);
   assert.equal(d.calls.at(-1).accepts, undefined);
   await badges.check("https://shop.example/x");
   assert.equal(d.calls.length, 2, "without networks it is another question");
