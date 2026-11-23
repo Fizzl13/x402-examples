@@ -80,6 +80,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       <div id="wc"></div>
     </div>
     <div class="msg" id="msg" role="status"></div>
+    <p class="note" id="noWallet" style="margin:14px 0 0"><b>No Concordium wallet yet?</b> Install the Concordium Wallet on your phone (<a href="https://apps.apple.com/us/app/concordium-wallet/id1593386457" target="_blank" rel="noopener">App Store</a>, <a href="https://play.google.com/store/apps/details?id=com.pioneeringtechventures.wallet" target="_blank" rel="noopener">Google Play</a>) or <a href="https://chromewebstore.google.com/detail/concordium-wallet/mnnkpffndmickbiakofclnpoiajlegmg" target="_blank" rel="noopener">Concordium Wallet for Web</a> in Chrome or Brave, and create an identity in it: an identity provider checks your ID document and a selfie, usually within minutes. Then come back here.</p>
   </div>
   <div class="card" id="done" hidden></div>
   <p class="note"><a href="/#/account">Back to your account</a></p>
@@ -147,7 +148,8 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
         const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [chainId], methods: ["request_verifiable_presentation"], events: [] } } }), away);
         show(`<p>Scan this with the Concordium wallet app${NET === "testnet" ? " (testnet)" : ""}: use Scan QR on its accounts screen, not the phone's camera. Or open the app on this phone:</p><div class="row" style="margin-top:6px"><a class="btn pri" href="${esc(appConnect(uri))}">Open the Concordium app</a></div><img class="qr" src="${esc(window.WalletConnectQr(uri))}" alt="QR code to scan with the Concordium wallet app" width="180" height="180">`);
         msg("Connect an account in the Concordium app…");
-        session = await approval();
+        // No answer in two minutes: most likely there is no Concordium app on the phone (the link opened nothing).
+        session = await within(120000, approval(), "The Concordium app didn't answer. If you don't have it yet, install it and create an identity first (see below), then try again.");
         show("");
         return String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
       },
