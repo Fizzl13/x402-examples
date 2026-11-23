@@ -104,6 +104,17 @@ export function createProofCheck({ network, node, get, verify = (vp) => verifyWi
 // account. Before sponsoring, the facilitator checks it the same way as the seller's proof, and that it proves every
 // fact asked for.
 export const BUYER_PROOF_EXTENSION = 'concordium-buyer-proof';
+// The neutral, network-independent statement of what a seller requires of its buyer (x402 v2 keeps `extra` for
+// scheme-specific keys and puts optional functionality beyond payment in the top-level `extensions` of
+// PaymentRequired, §5.1.2). It names the facts and the ways of proving them a seller accepts, apart from how each
+// proof is bound; concordium-buyer-proof (bound to the paying account) is one such way. Suggested on
+// x402-foundation/x402#4182 (23 Nov 2026).
+export const BUYER_REQUIREMENTS_EXTENSION = 'buyer-requirements';
+export const buyerRequirementsInfo = ({ facts, network, make }) => ({
+  facts,
+  covers: 'every entry in accepts',
+  accepted: [{ proof: BUYER_PROOF_EXTENSION, binding: 'payer-account', networks: [network], make }],
+});
 export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid'];
 export const buyerChallengeFor = (network, account) => crypto.createHash('sha256').update(`concordium-x402-buyer-proof:v1|${network}|${account}`).digest('hex');
 

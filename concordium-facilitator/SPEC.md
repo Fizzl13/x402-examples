@@ -148,6 +148,22 @@ A verified file is checked against the chain once per account and file for ten m
 The demo seller's `/demo/adult` (testnet) asks for `["adult"]` and also says so in the 402's top-level
 `extensions["concordium-buyer-proof"].info` (the facts, the challenge, where to make the proof).
 
+What a seller requires, apart from how it is proved. A requirement such as `adult` says nothing about how funds move,
+so besides `extra.buyerProof` (which the facilitator enforces, because `/verify` and `/settle` only see the payment
+requirements) the demo seller states it once in the 402's top-level `extensions["buyer-requirements"]` (x402 v2 keeps
+`extra` for scheme-specific keys and optional functionality in `extensions`, §5.1.2), where it covers every entry in
+`accepts`:
+
+```json
+"buyer-requirements": { "info": { "facts": ["adult"], "covers": "every entry in accepts",
+  "accepted": [{ "proof": "concordium-buyer-proof", "binding": "payer-account", "networks": ["ccd:…"], "make": "…" }] } }
+```
+
+`accepted` lists the ways of proving the facts that the seller takes, each with how its proof is bound. The
+Concordium proof is bound to the paying account, so only a buyer paying from a Concordium account can meet it this
+way; a proof bound to the seller's origin and the request (x402-foundation/wg-identity#46) would let buyers paying on
+other networks meet the same requirement. Suggested by Marc Molas on x402-foundation/x402#4182.
+
 ## Which agent is paying (beyond the spec): the buyer's badge
 
 An agent with its own badge in Concordium's Agent Registry can say so with the payment. The buyer's wallet (the Fizzl

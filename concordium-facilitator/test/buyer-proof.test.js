@@ -134,6 +134,11 @@ test('the demo: /demo/adult asks for an adult buyer in its 402, refuses without 
     const req = required.accepts[0];
     assert.deepEqual(req.extra.buyerProof, ['adult']);
     assert.match(required.extensions[BUYER_PROOF_EXTENSION].info.make, /role=buyer/);
+    // The neutral requirement: the facts, for every entry in accepts, and this proof as one accepted way to meet them.
+    const neutral = required.extensions['buyer-requirements'].info;
+    assert.deepEqual([neutral.facts, neutral.covers], [['adult'], 'every entry in accepts']);
+    assert.deepEqual(neutral.accepted.map((a) => [a.proof, a.binding]), [[BUYER_PROOF_EXTENSION, 'payer-account']]);
+    assert.equal(neutral.accepted[0].networks[0], req.network);
     const pay = async (ext) => {
       const payload = await buildPayment({ requirements: req, sender: buyer.address, nonce: 1n, signer: buyer.signer });
       const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(ext ? { extensions: { [BUYER_PROOF_EXTENSION]: ext } } : {}) })).toString('base64');
@@ -150,6 +155,7 @@ test('the demo: /demo/adult asks for an adult buyer in its 402, refuses without 
     assert.match(await (await fetch(`${s.base}/`)).text(), /Who pays: the buyer's proof[\s\S]*\/demo\/adult/, 'the page explains it and links the demo');
     // /demo/paid still sells to anyone.
     assert.equal((await fetch(`${s.base}/demo/paid`)).status, 402);
-    assert.equal(JSON.parse(Buffer.from((await fetch(`${s.base}/demo/paid`)).headers.get('payment-required'), 'base64').toString('utf8')).accepts[0].extra.buyerProof, undefined);
+    const paid = JSON.parse(Buffer.from((await fetch(`${s.base}/demo/paid`)).headers.get('payment-required'), 'base64').toString('utf8'));
+    assert.deepEqual([paid.accepts[0].extra.buyerProof, paid.extensions?.['buyer-requirements']], [undefined, undefined]);
   } finally { await s.close(); }
 });
