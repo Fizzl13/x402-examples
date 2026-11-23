@@ -159,3 +159,77 @@ test('the demo: /demo/adult asks for an adult buyer in its 402, refuses without 
     assert.deepEqual([paid.accepts[0].extra.buyerProof, paid.extensions?.['buyer-requirements']], [undefined, undefined]);
   } finally { await s.close(); }
 });
+
+// --- A buyer paying on another network (v2: bound to the seller's origin and the paying address) ---------------------
+import { buyerChallengeV2For, buyerRequirementsInfo, createCrossNetworkBuyerCheck, createCrossNetworkBuyerVerifier } from '../src/proof.js';
+
+const SHOP = 'https://shop.example';
+const BASE = 'eip155:84532';
+const PAYER = '0xAbCdEf0123456789aBcDeF0123456789AbCdEf01';
+function v2File(over = {}, { origin = SHOP, network = BASE, address = PAYER } = {}) {
+  const presentation = JSON.parse(JSON.stringify(SELLER_FILE.presentation));
+  presentation.presentationContext = buyerChallengeV2For('testnet', origin, network, address);
+  return { type: 'concordium-x402-buyer-proof', version: 2, network: 'testnet', origin, payer: { network, address }, proves: ['adult'], challenge: presentation.presentationContext, created: '2026-11-23T12:00:00.000Z', presentation, ...over };
+}
+const noAccounts = () => ({ accountInfo: async () => { throw new Error('a cross-network proof must not read a Concordium account'); } });
+
+test('the v2 challenge binds the seller origin and the paying address, not the spelling of either', () => {
+  const c = buyerChallengeV2For('testnet', SHOP, BASE, PAYER);
+  assert.equal(c, buyerChallengeV2For('testnet', 'https://SHOP.example/some/path?q=1', BASE, PAYER.toLowerCase()));
+  assert.notEqual(c, buyerChallengeV2For('testnet', 'https://other.example', BASE, PAYER));
+  assert.notEqual(c, buyerChallengeV2For('testnet', SHOP, 'eip155:8453', PAYER));
+  assert.notEqual(c, buyerChallengeV2For('mainnet', SHOP, BASE, PAYER));
+  assert.notEqual(c, buyerChallengeFor('testnet', PAYER));
+  // Solana addresses are case-sensitive.
+  const sol = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
+  assert.notEqual(buyerChallengeV2For('testnet', SHOP, sol, 'AbC'), buyerChallengeV2For('testnet', SHOP, sol, 'abc'));
+});
+
+test('verified: a Base payer\'s v2 proof for this seller, with no Concordium account involved, checked once', async () => {
+  const calls = [];
+  const check = createCrossNetworkBuyerCheck({ network: TESTNET, origin: SHOP, node: noAccounts(), verify: echo(calls), now: () => NOW });
+  const r = await check(v2File(), { network: BASE, address: PAYER.toLowerCase() }, ['adult']);
+  assert.equal(r.status, 'verified', r.reason);
+  assert.deepEqual(r.payer, { network: BASE, address: PAYER.toLowerCase() });
+  assert.ok(r.facts.includes('adult'));
+  assert.equal(r.credential, CRED.toLowerCase());
+  await check(v2File(), { network: BASE, address: PAYER }, ['adult']);
+  assert.equal(calls.length, 1);
+});
+
+test('refused: another seller, another address, another network, v1 files, missing facts, no payer', async () => {
+  const check = createCrossNetworkBuyerCheck({ network: TESTNET, origin: SHOP, node: noAccounts(), verify: echo(), now: () => NOW });
+  const payer = { network: BASE, address: PAYER };
+  assert.equal((await check(null, payer, ['adult'])).status, 'missing');
+  assert.match((await check(v2File({}, { origin: 'https://other.example' }), payer)).reason, /another seller/);
+  assert.match((await check(v2File(), { network: BASE, address: '0x' + '11'.repeat(20) })).reason, /another network or address/);
+  assert.match((await check(v2File(), { network: 'eip155:8453', address: PAYER })).reason, /another network or address/);
+  assert.match((await check(fileFor(buyer.address), payer)).reason, /v2 file/);
+  assert.match((await check(v2File(), payer, ['eu-nationality'])).reason, /does not show eu-nationality/);
+  assert.match((await check(v2File(), null)).reason, /give the payer/);
+  // A file whose labels were rewritten to another address still carries the presentation made for the first one.
+  const moved = v2File({ payer: { network: BASE, address: '0x' + '22'.repeat(20) } });
+  assert.match((await check(moved, { network: BASE, address: '0x' + '22'.repeat(20) })).reason, /not made for this seller and paying address/);
+});
+
+test('the neutral requirement lists the cross-network way next to the Concordium one', () => {
+  const info = buyerRequirementsInfo({ facts: ['adult'], network: TESTNET, make: 'm', crossNetwork: { networks: ['eip155:84532'], origin: SHOP, make: 'm2', check: 'https://f.example/buyer-proof/check' } });
+  assert.deepEqual(info.accepted.map((a) => [a.binding, a.networks[0]]), [['payer-account', TESTNET], ['origin+payer', 'eip155:84532']]);
+  assert.equal(buyerRequirementsInfo({ facts: ['adult'], crossNetwork: { networks: ['eip155:8453'] } }).accepted.length, 1);
+});
+
+test('POST /buyer-proof/check: the service for sellers paid on other networks', async () => {
+  const crossBuyerProof = createCrossNetworkBuyerVerifier({ network: TESTNET, node: noAccounts(), verify: echo(), now: () => NOW });
+  const app = createApp({ network: TESTNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: node(), crossBuyerProof, log: { error() {} } });
+  await new Promise((r) => app.listen(0, r));
+  const url = `http://127.0.0.1:${app.address().port}/buyer-proof/check`;
+  const post = (body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    const ok = await (await post({ origin: SHOP, payer: { network: BASE, address: PAYER }, facts: ['adult'], proof: v2File() })).json();
+    assert.equal(ok.status, 'verified', ok.reason);
+    const other = await (await post({ origin: 'https://other.example', payer: { network: BASE, address: PAYER }, facts: ['adult'], proof: v2File() })).json();
+    assert.equal(other.status, 'invalid');
+    assert.equal((await post({ origin: SHOP, payer: { network: BASE, address: PAYER }, facts: ['rich'], proof: v2File() })).status, 400);
+    assert.match((await (await post({ origin: 'not a url', payer: { network: BASE, address: PAYER }, proof: v2File() })).json()).reason, /give origin/);
+  } finally { app.close(); }
+});

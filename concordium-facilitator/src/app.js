@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { NETWORKS, checkRequirements, paymentKey, settlePayment, verifyPayment } from './scheme.js';
 import { page } from './page.js';
-import { BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
+import { BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION, FACTS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
@@ -24,12 +24,15 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // createBuyerProofCheck) it also serves GET /demo/adult: the same seller, for buyers who prove they are 18 or older.
 // buyerProof: sellers whose requirements carry extra.buyerProof (the facts the buyer must prove) are sponsored only when
 // the paying account's proof, sent as paymentPayload.extensions["concordium-buyer-proof"], shows them.
+// crossBuyerProof (src/proof.js createCrossNetworkBuyerVerifier): POST /buyer-proof/check, for sellers paid on another
+// network (Base, Solana, …) that ask their buyer for a Concordium proof (v2, bound to the seller and the paying address).
+// It only checks the proof; the payment is the seller's own facilitator's business.
 // statement (src/history.js createStatement): GET /statement?account= lists what one paying account (an agent) paid
 // through this facilitator, to whom, and who those payees are.
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -321,6 +324,13 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (req.method === 'POST' && path === '/refund') {
         const out = await refundCheck(await readBody(req));
         return json(res, out.status, out.body, OPEN);
+      }
+      if (crossBuyerProof && req.method === 'POST' && path === '/buyer-proof/check') {
+        const b = await readBody(req);
+        const facts = b?.facts ?? [];
+        if (!Array.isArray(facts) || !facts.every((f) => FACTS.includes(f))) return json(res, 400, { error: `facts: a list of ${FACTS.join(', ')}` }, OPEN);
+        const r = await crossBuyerProof(b?.origin, b?.proof ?? null, b?.payer, [...new Set(facts)].sort()).catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
+        return json(res, 200, { ...r, network }, OPEN);
       }
       if (sponsorFirst && req.method === 'POST' && path === '/prepare') {
         const out = await prepare(await readBody(req));

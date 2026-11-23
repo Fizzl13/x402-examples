@@ -160,9 +160,53 @@ requirements) the demo seller states it once in the 402's top-level `extensions[
 ```
 
 `accepted` lists the ways of proving the facts that the seller takes, each with how its proof is bound. The
-Concordium proof is bound to the paying account, so only a buyer paying from a Concordium account can meet it this
-way; a proof bound to the seller's origin and the request (x402-foundation/wg-identity#46) would let buyers paying on
-other networks meet the same requirement. Suggested by Marc Molas on x402-foundation/x402#4182.
+Concordium proof above is bound to the paying account, so only a buyer paying from a Concordium account can meet it
+that way. Suggested by Marc Molas on x402-foundation/x402#4182.
+
+### A buyer paying on another network (v2)
+
+Most agents pay on Base, Solana or another chain. Their owner can still prove a fact with Concordium, in a v2 file
+bound to one seller and to the address the agent pays from:
+
+```
+challenge = sha256("concordium-x402-buyer-proof:v2|<concordium network>|<seller origin>|<payer network>|<payer address>")
+```
+
+The origin is the seller's scheme, host and port, lowercased; the payer network is CAIP-2 (`eip155:8453`,
+`solana:…`); EVM addresses are lowercased, others kept as they are. The owner makes it once per seller and address
+(x402 Doctor's `/concordium-proof.html?role=buyer&pay=other`), and the agent sends it with its payments as
+`paymentPayload.extensions["concordium-buyer-proof"]`:
+
+```json
+{ "type": "concordium-x402-buyer-proof", "version": 2, "network": "testnet", "origin": "https://shop.example",
+  "payer": { "network": "eip155:8453", "address": "0x…" }, "proves": ["adult"], "challenge": "…", "presentation": { … } }
+```
+
+The seller lists it in `buyer-requirements` with `"version": 2, "binding": "origin+payer"`, the payer networks it
+accepts, its origin and where to check it. Its own facilitator only sees the payment, so the seller checks the proof
+before it serves: in process with `createCrossNetworkBuyerCheck({ network, origin })` (src/proof.js), or by asking this
+facilitator, which settles nothing for it:
+
+```
+POST /buyer-proof/check  { "origin": "https://shop.example", "payer": { "network": "eip155:8453", "address": "0x…" },
+                           "facts": ["adult"], "proof": { …the v2 file… } }
+-> { "status": "verified", "payer": {…}, "facts": ["adult", …], "issuer": 0, "credential": "…", "required": ["adult"] }
+   or { "status": "missing" | "invalid", "reason": "…" }
+```
+
+The check is the v1 one without the account: the presentation is made for this challenge, holds one account
+credential, verifies against the chain (zero-knowledge proofs, credential active) and shows the facts asked. What that
+does and does not show:
+
+- a copied file buys nothing: it is worthless to another seller (origin) and from another address, and a payment from
+  that address is signed by its owner on its own chain;
+- there is no Concordium account to own the credential, so it shows that the credential's holder vouched for this
+  address, not that they control it (v1 shows both);
+- it is not bound to one request: the owner makes it by hand in their wallet, so per-request binding
+  (x402-foundation/wg-identity#46) would mean a wallet prompt for every payment. Per seller and address is what a
+  person can make;
+- it is not unlinkable: the presentation carries the credential id, so sellers comparing files can tell they come from
+  the same person. It reveals the facts, not who the person is.
 
 ## Which agent is paying (beyond the spec): the buyer's badge
 

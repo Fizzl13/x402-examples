@@ -68,9 +68,12 @@ async function checkPresentation({ vp, challenge, account, node, verify, now, wh
   try { verified = await verify(vp); } catch (err) { return { status: 'invalid', reason: `the zero-knowledge proof does not verify (${String(err?.message || err).slice(0, 120)})` }; }
   if (String(verified?.challenge || '').toLowerCase() !== challenge) return { status: 'invalid', reason: 'verified for another challenge' };
   const credential = String(creds[0].credentialSubject.id).split(':cred:')[1].toLowerCase();
-  const info = await node.accountInfo(account).catch(() => null);
-  if (!info) return { status: 'invalid', reason: `the ${whose === 'paying account' ? 'paying' : 'payTo'} account could not be read` };
-  if (!credIdsOf(info).includes(credential)) return { status: 'invalid', reason: `the proof comes from a credential that is not the ${whose === 'paying account' ? 'paying' : 'payTo'} account's` };
+  // account null: the payer is not on Concordium (a cross-network buyer proof), so there is no account to own the credential.
+  if (account !== null) {
+    const info = await node.accountInfo(account).catch(() => null);
+    if (!info) return { status: 'invalid', reason: `the ${whose === 'paying account' ? 'paying' : 'payTo'} account could not be read` };
+    if (!credIdsOf(info).includes(credential)) return { status: 'invalid', reason: `the proof comes from a credential that is not the ${whose === 'paying account' ? 'paying' : 'payTo'} account's` };
+  }
   const statements = (verified.credentialStatements || []).flatMap((c) => c?.statement || []);
   const facts = factsOf(statements, now());
   const issuer = String(creds[0].issuer || '').split(':idp:')[1];
@@ -110,10 +113,14 @@ export const BUYER_PROOF_EXTENSION = 'concordium-buyer-proof';
 // proof is bound; concordium-buyer-proof (bound to the paying account) is one such way. Suggested on
 // x402-foundation/x402#4182 (23 Nov 2026).
 export const BUYER_REQUIREMENTS_EXTENSION = 'buyer-requirements';
-export const buyerRequirementsInfo = ({ facts, network, make }) => ({
+export const buyerRequirementsInfo = ({ facts, network, make, crossNetwork = null }) => ({
   facts,
   covers: 'every entry in accepts',
-  accepted: [{ proof: BUYER_PROOF_EXTENSION, binding: 'payer-account', networks: [network], make }],
+  accepted: [
+    ...(network ? [{ proof: BUYER_PROOF_EXTENSION, binding: 'payer-account', networks: [network], make }] : []),
+    // crossNetwork: { networks, origin, make, check } for buyers paying on other chains (createCrossNetworkBuyerCheck).
+    ...(crossNetwork ? [{ proof: BUYER_PROOF_EXTENSION, version: 2, binding: 'origin+payer', ...crossNetwork }] : []),
+  ],
 });
 export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid'];
 export const buyerChallengeFor = (network, account) => crypto.createHash('sha256').update(`concordium-x402-buyer-proof:v1|${network}|${account}`).digest('hex');
@@ -153,5 +160,74 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
     const missing = required.filter((f) => !r.facts.includes(f));
     if (missing.length) return out({ status: 'invalid', reason: `the proof does not show ${missing.join(', ')} (it shows ${r.facts.join(', ') || 'nothing asked'})`, facts: r.facts });
     return out({ status: 'verified', account: payer, facts: r.facts, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null });
+  };
+}
+
+// --- A buyer paying on another network ------------------------------------------------------------------------------
+// Most agents pay on Base, Solana or another chain, not on Concordium. Their owner can still prove, with Concordium, a
+// fact a seller asks for (that an adult stands behind the agent), with a v2 proof made for the challenge
+//   sha256("concordium-x402-buyer-proof:v2|<concordium network>|<seller origin>|<payer network>|<payer address>")
+// tied to one seller (its origin) and to the address the agent pays from on its own network (CAIP-2 network id, EVM
+// addresses lowercased). The seller checks it before it serves, next to the payment on the payer's chain. What it shows,
+// and what it does not:
+// - the facts come from a verified, active Concordium identity credential, revealed to no one but as facts;
+// - it is worthless to another seller (origin) and from another address (the payment from that address is signed by
+//   its owner on its own chain), so a copied file buys nothing;
+// - unlike v1 there is no Concordium account to own the credential: it shows that the credential's holder vouched for
+//   this address, not that they control it;
+// - it is not unlinkable: the credential id is in the presentation, so sellers comparing files can link them.
+export const buyerChallengeV2For = (network, origin, payerNetwork, payerAddress) => crypto.createHash('sha256')
+  .update(`concordium-x402-buyer-proof:v2|${network}|${normalOrigin(origin)}|${payerNetwork}|${normalPayer(payerNetwork, payerAddress)}`).digest('hex');
+export const normalOrigin = (origin) => { try { return new URL(String(origin)).origin.toLowerCase(); } catch { return null; } };
+// EVM addresses are case-insensitive (checksums are only a spelling); Solana and most others are case-sensitive.
+export const normalPayer = (payerNetwork, address) => (String(payerNetwork).startsWith('eip155:') ? String(address).toLowerCase() : String(address));
+const CAIP2 = /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
+
+// crossBuyerProofOf(file, payer = { network, address }, required) -> { status: 'verified', payer, facts, issuer,
+// credential, created } or { status: 'missing' | 'invalid', reason }, with `required`, for the seller at `origin`.
+export function createCrossNetworkBuyerCheck({ network, origin, node, verify = (vp) => verifyWithNode(node, NETWORK_NAME[network], vp), now = () => Date.now(), ttlMs = 10 * 60 * 1000, max = 500 }) {
+  const networkName = NETWORK_NAME[network];
+  const site = normalOrigin(origin);
+  if (!networkName || !site) throw new Error('give the Concordium network and the seller origin');
+  const cache = new Map();
+  return async function crossBuyerProofOf(file, payer, required = []) {
+    const out = (r) => ({ ...r, required });
+    if (!payer || !CAIP2.test(String(payer.network)) || !payer.address) return out({ status: 'invalid', reason: 'give the payer: { network (CAIP-2), address }' });
+    if (!file) return out({ status: 'missing', reason: `send a buyer proof (v2, for ${site} and the address you pay from) made at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer&pay=other` });
+    if (typeof file !== 'object' || file.type !== 'concordium-x402-buyer-proof' || file.version !== 2) return out({ status: 'invalid', reason: 'not a concordium-x402-buyer-proof v2 file' });
+    if (file.network !== networkName) return out({ status: 'invalid', reason: `the proof is for ${file.network}, not ${networkName}` });
+    if (normalOrigin(file.origin) !== site) return out({ status: 'invalid', reason: `the proof is for another seller (${normalOrigin(file.origin) ?? 'none'}), not ${site}` });
+    const address = normalPayer(payer.network, payer.address);
+    if (file.payer?.network !== payer.network || normalPayer(payer.network, file.payer?.address) !== address) return out({ status: 'invalid', reason: 'the proof is for another network or address than the one paying' });
+    const key = `${payer.network}|${address}|${crypto.createHash('sha256').update(JSON.stringify(file.presentation ?? null)).digest('hex')}`;
+    const hit = cache.get(key);
+    let r = hit && now() - hit.at < ttlMs ? hit.result : null;
+    if (!r) {
+      r = await checkPresentation({ vp: file.presentation, challenge: buyerChallengeV2For(networkName, site, payer.network, address), account: null, node, verify, now, whose: 'seller and paying address' });
+      if (r.status === 'verified') {
+        if (cache.size >= max) cache.delete(cache.keys().next().value);
+        cache.set(key, { at: now(), result: r });
+      }
+    }
+    if (r.status !== 'verified') return out(r);
+    const missing = required.filter((f) => !r.facts.includes(f));
+    if (missing.length) return out({ status: 'invalid', reason: `the proof does not show ${missing.join(', ')} (it shows ${r.facts.join(', ') || 'nothing asked'})`, facts: r.facts });
+    return out({ status: 'verified', payer: { network: payer.network, address }, facts: r.facts, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null });
+  };
+}
+
+// The same check as a service for sellers that do not run it themselves (POST /buyer-proof/check): one check per seller
+// origin, the least recently asked dropped past maxSites.
+export function createCrossNetworkBuyerVerifier({ network, node, verify, now, maxSites = 200 }) {
+  const sites = new Map();
+  return function verifyFor(origin, file, payer, required = []) {
+    const site = normalOrigin(origin);
+    if (!site || !/^https?:$/.test(new URL(site).protocol)) return Promise.resolve({ status: 'invalid', reason: 'give origin: the seller site the proof is for (https://…)', required });
+    let check = sites.get(site);
+    if (check) sites.delete(site);
+    else check = createCrossNetworkBuyerCheck({ network, origin: site, node, ...(verify ? { verify } : {}), ...(now ? { now } : {}) });
+    sites.set(site, check);
+    if (sites.size > maxSites) sites.delete(sites.keys().next().value);
+    return check(file, payer, required);
   };
 }

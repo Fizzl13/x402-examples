@@ -10,7 +10,8 @@
 //                     sellers paid at the wallet of a registered Concordium agent for that endpoint) | proof (sponsor
 //                     only sellers serving a verified zero-knowledge proof about the person behind their payTo)
 //   BUYER_PROOF       on (default: sellers may ask the buyer for a zero-knowledge proof about the person behind the
-//                     paying account, extra.buyerProof, and this facilitator checks it before sponsoring) | off
+//                     paying account, extra.buyerProof, and this facilitator checks it before sponsoring; and
+//                     POST /buyer-proof/check for sellers paid on other networks) | off
 //   MANDATE_PAGE      on (default: GET /mandate, the owner's page to give an agent a mandate and revoke it) | off
 //   WALLETCONNECT_PROJECT_ID  optional: a Reown project id; /mandate then also revokes from the Concordium app on a phone
 //   MANDATE           on (default: an agent may pay from its own account with its owner's Web3 ID mandate, extension
@@ -26,7 +27,7 @@ import { createApp } from './src/app.js';
 import { createNode } from './src/node.js';
 import { createHistory, createStatement } from './src/history.js';
 import { createIdentity } from './src/identity.js';
-import { createBuyerProofCheck } from './src/proof.js';
+import { createBuyerProofCheck, createCrossNetworkBuyerVerifier } from './src/proof.js';
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
 import { withMandatePage } from './mandate/routes.js';
 import { readFileSync } from 'node:fs';
@@ -52,6 +53,7 @@ const app = createApp({
   statement: createStatement({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, identity }),
   identityMode: ['off', 'report', 'agent', 'proof'].includes(env.IDENTITY?.trim()) ? env.IDENTITY.trim() : 'report',
   buyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createBuyerProofCheck({ network, node }),
+  crossBuyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createCrossNetworkBuyerVerifier({ network, node }),
   sponsorFirst: env.SPONSOR_FIRST?.trim() !== 'off',
   // The agent's mandate (src/mandate.js): its owner's limits and kill switch, checked on chain; today's spending read
   // from the wallet proxy.
