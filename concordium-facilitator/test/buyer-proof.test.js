@@ -214,8 +214,9 @@ test('refused: another seller, another address, another network, v1 files, missi
 
 test('the neutral requirement lists the cross-network way next to the Concordium one', () => {
   const info = buyerRequirementsInfo({ facts: ['adult'], network: TESTNET, make: 'm', crossNetwork: { networks: ['eip155:84532'], origin: SHOP, make: 'm2', check: 'https://f.example/buyer-proof/check' } });
-  assert.deepEqual(info.accepted.map((a) => [a.binding, a.networks[0]]), [['payer-account', TESTNET], ['origin+payer', 'eip155:84532']]);
-  assert.equal(buyerRequirementsInfo({ facts: ['adult'], crossNetwork: { networks: ['eip155:8453'] } }).accepted.length, 1);
+  assert.deepEqual(info.accepted.map((a) => [a.binding, a.networks[0]]), [['payer-account', TESTNET], ['origin+payer', 'eip155:84532'], ['payer-key', 'eip155:84532']]);
+  assert.equal(info.accepted[2].via, 'CIS-8');
+  assert.equal(buyerRequirementsInfo({ facts: ['adult'], crossNetwork: { networks: ['eip155:8453'] } }).accepted.length, 2);
 });
 
 test('POST /buyer-proof/check: the service for sellers paid on other networks', async () => {
@@ -231,5 +232,76 @@ test('POST /buyer-proof/check: the service for sellers paid on other networks', 
     assert.equal(other.status, 'invalid');
     assert.equal((await post({ origin: SHOP, payer: { network: BASE, address: PAYER }, facts: ['rich'], proof: v2File() })).status, 400);
     assert.match((await (await post({ origin: 'not a url', payer: { network: BASE, address: PAYER }, proof: v2File() })).json()).reason, /give origin/);
+  } finally { app.close(); }
+});
+
+// --- Binding payer-key: the payer's key bound with CIS-8 to the account whose credential made the proof -----------
+import { keyAddress } from '../src/proof.js';
+import { keccak_256 } from '@noble/hashes/sha3';
+import bs58 from 'bs58';
+
+// An EVM key and its address, computed independently of keyAddress (uncompressed secp256k1 X||Y; a test vector, not a key).
+const EVM_KEY_HEX = '4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa385b6b1b8ead809ca67454d9683fcf2ba03456d6fe2c4abe2b07f0fbdbb2f1c1';
+const EVM_ADDR = '0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a'; // viem privateKeyToAccount('0x11…11').address, lowercased
+const KEY = { namespace: BASE, key_type: 'secp256k1-uncompressed', public_key_hex: EVM_KEY_HEX };
+const keyFile = (key = KEY, address = EVM_ADDR) => {
+  const f = v2File({}, { address });
+  return { ...f, payer: { ...f.payer, key } };
+};
+const registry = (owner, status = 'Active', calls = []) => async (key, net) => { calls.push([key.public_key_hex, net]); return owner ? { owner, status } : null; };
+
+test('keyAddress: the EVM address of an uncompressed secp256k1 key, the Solana address of an ed25519 key', () => {
+  assert.equal(`0x${Buffer.from(keccak_256(Buffer.from(EVM_KEY_HEX, 'hex'))).subarray(-20).toString('hex')}`, EVM_ADDR);
+  assert.equal(keyAddress(BASE, KEY), EVM_ADDR);
+  assert.equal(keyAddress(BASE, { ...KEY, public_key_hex: `04${EVM_KEY_HEX}` }), EVM_ADDR, 'with or without the 04 prefix');
+  const ed = '11'.repeat(32);
+  assert.equal(keyAddress('solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', { key_type: 'ed25519', public_key_hex: ed }), bs58.encode(Buffer.from(ed, 'hex')));
+  assert.equal(keyAddress(BASE, { key_type: 'ed25519', public_key_hex: ed }), null, 'an ed25519 key is no EVM address');
+  assert.equal(keyAddress(BASE, { key_type: 'secp256k1-compressed', public_key_hex: '02' + '11'.repeat(32) }), null);
+});
+
+test('payer-key: the key of the paying address, bound with CIS-8 to the account whose credential proved the facts', async () => {
+  const calls = [];
+  const check = createCrossNetworkBuyerCheck({ network: TESTNET, origin: SHOP, node: node(), verify: echo(), ownerOfKey: registry(buyer.address, 'Active', calls), now: () => NOW });
+  const r = await check(keyFile(), { network: BASE, address: EVM_ADDR }, ['adult']);
+  assert.equal(r.status, 'verified', r.reason);
+  assert.deepEqual([r.binding, r.account, r.key.status], ['payer-key', buyer.address, 'bound']);
+  assert.deepEqual(calls, [[EVM_KEY_HEX, 'testnet']]);
+  const strict = await check(keyFile(), { network: BASE, address: EVM_ADDR }, ['adult'], { needBinding: 'payer-key' });
+  assert.equal(strict.status, 'verified');
+});
+
+test('payer-key refused, origin+payer kept: no key, another address\'s key, not bound, bound to another account, unreadable', async () => {
+  const payer = { network: BASE, address: EVM_ADDR };
+  const make = (ownerOfKey) => createCrossNetworkBuyerCheck({ network: TESTNET, origin: SHOP, node: node(), verify: echo(), ownerOfKey, now: () => NOW });
+  const plain = await make(registry(buyer.address))(v2File({}, { address: EVM_ADDR }), payer, ['adult']);
+  assert.deepEqual([plain.status, plain.binding, plain.key], ['verified', 'origin+payer', undefined]);
+  const wrongKey = await make(registry(buyer.address))(keyFile({ ...KEY, public_key_hex: '22'.repeat(64) }), payer, ['adult']);
+  assert.deepEqual([wrongKey.status, wrongKey.binding, wrongKey.key.status], ['verified', 'origin+payer', 'invalid']);
+  const unbound = await make(registry(null))(keyFile(), payer, ['adult']);
+  assert.equal(unbound.key.status, 'not-bound');
+  const revoked = await make(registry(buyer.address, 'Revoked'))(keyFile(), payer, ['adult']);
+  assert.equal(revoked.key.status, 'not-bound');
+  const other = await make(registry(stranger.address))(keyFile(), payer, ['adult']);
+  assert.deepEqual([other.binding, other.key.status], ['origin+payer', 'other-account']);
+  const down = await make(async () => { throw new Error('HTTP 503'); })(keyFile(), payer, ['adult']);
+  assert.deepEqual([down.binding, down.key.status], ['origin+payer', 'not-read']);
+  // A seller that accepts only control refuses all of these, saying why.
+  const strict = await make(registry(stranger.address))(keyFile(), payer, ['adult'], { needBinding: 'payer-key' });
+  assert.deepEqual([strict.status, strict.needBinding], ['invalid', 'payer-key']);
+  assert.match(strict.reason, /CIS-8/);
+  assert.match((await make(registry(buyer.address))(v2File({}, { address: EVM_ADDR }), payer, ['adult'], { needBinding: 'payer-key' })).reason, /names no key/);
+});
+
+test('POST /buyer-proof/check takes binding: payer-key', async () => {
+  const crossBuyerProof = createCrossNetworkBuyerVerifier({ network: TESTNET, node: node(), verify: echo(), now: () => NOW });
+  const app = createApp({ network: TESTNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: node(), crossBuyerProof, log: { error() {} } });
+  await new Promise((r) => app.listen(0, r));
+  const url = `http://127.0.0.1:${app.address().port}/buyer-proof/check`;
+  const post = (body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await post({ origin: SHOP, payer: { network: BASE, address: EVM_ADDR }, facts: ['adult'], proof: v2File({}, { address: EVM_ADDR }), binding: 'anything' })).status, 400);
+    const r = await (await post({ origin: SHOP, payer: { network: BASE, address: EVM_ADDR }, facts: ['adult'], proof: v2File({}, { address: EVM_ADDR }), binding: 'payer-key' })).json();
+    assert.deepEqual([r.status, r.needBinding], ['invalid', 'payer-key']);
   } finally { app.close(); }
 });

@@ -329,7 +329,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const b = await readBody(req);
         const facts = b?.facts ?? [];
         if (!Array.isArray(facts) || !facts.every((f) => FACTS.includes(f))) return json(res, 400, { error: `facts: a list of ${FACTS.join(', ')}` }, OPEN);
-        const r = await crossBuyerProof(b?.origin, b?.proof ?? null, b?.payer, [...new Set(facts)].sort()).catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
+        if (b?.binding !== undefined && b.binding !== 'payer-key' && b.binding !== 'origin+payer') return json(res, 400, { error: "binding: 'payer-key' (CIS-8: the facts' holder controls the paying address) or 'origin+payer'" }, OPEN);
+        const r = await crossBuyerProof(b?.origin, b?.proof ?? null, b?.payer, [...new Set(facts)].sort(), b?.binding === 'payer-key' ? { needBinding: 'payer-key' } : {}).catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
         return json(res, 200, { ...r, network }, OPEN);
       }
       if (sponsorFirst && req.method === 'POST' && path === '/prepare') {

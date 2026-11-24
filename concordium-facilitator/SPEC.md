@@ -200,13 +200,38 @@ does and does not show:
 
 - a copied file buys nothing: it is worthless to another seller (origin) and from another address, and a payment from
   that address is signed by its owner on its own chain;
-- there is no Concordium account to own the credential, so it shows that the credential's holder vouched for this
-  address, not that they control it (v1 shows both);
+- without a key binding (below) there is no Concordium account to own the credential, so it shows that the
+  credential's holder vouched for this address, not that they control it (v1 shows both);
 - it is not bound to one request: the owner makes it by hand in their wallet, so per-request binding
   (x402-foundation/wg-identity#46) would mean a wallet prompt for every payment. Per seller and address is what a
   person can make;
 - it is not unlinkable: the presentation carries the credential id, so sellers comparing files can tell they come from
   the same person. It reveals the facts, not who the person is.
+
+### Control of the paying address: the payer's key, bound with CIS-8 (binding `payer-key`)
+
+Concordium's CIS-8 External Key Registry binds a key on another chain (an EVM key, a Solana key) to a Concordium
+account; the registration is signed with that key, so only its holder can make it. When the v2 file also names the
+payer's key, the proof shows control, not only a vouch:
+
+```json
+"payer": { "network": "eip155:8453", "address": "0x…",
+           "key": { "namespace": "eip155:8453", "key_type": "secp256k1-uncompressed", "public_key_hex": "04…" } }
+```
+
+The check, after the v2 checks above:
+
+1. the key is the key of the paying address (EVM: keccak-256 of the uncompressed secp256k1 key; Solana: the ed25519
+   key itself);
+2. the CIS-8 registry holds an active binding of that key (`owner_of_key`, read through Concordium's Agent Registry
+   service), to a Concordium account;
+3. the credential that proved the facts is one of that account's own.
+
+Then the answer has `"binding": "payer-key"`, the bound `account` and `"key": { "status": "bound", … }`; otherwise
+`"binding": "origin+payer"` and `key.status` says why not (`invalid`, `not-bound`, `other-account`, `not-read`). A seller
+that accepts only control lists `"binding": "payer-key", "via": "CIS-8"` in `buyer-requirements` and checks with
+`{ needBinding: 'payer-key' }` (or `"binding": "payer-key"` in `POST /buyer-proof/check`), which refuses anything else
+with the reason. Still per seller and address, and still linkable, as above.
 
 ## Which agent is paying (beyond the spec): the buyer's badge
 
