@@ -108,7 +108,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   async function buyerCheck(requirements, payer, buyerFile, mandated = null) {
     const required = requiredBuyerFacts(requirements);
     if (required && !required.length) return null;
-    if (!required) return { refused: { reason: 'invalid_payment_requirements', message: 'extra.buyerProof must list facts: adult, eu-residence, eu-nationality, id-document-valid' }, result: null };
+    if (!required) return { refused: { reason: 'invalid_payment_requirements', message: `extra.buyerProof must list facts: ${FACTS.join(', ')}` }, result: null };
     // An agent with a verified mandate: its owner proved these facts, for the registry that issued the mandate.
     if (!buyerFile && mandated?.status === 'verified' && required.every((f) => (mandated.facts || []).includes(f))) {
       return { refused: null, result: { status: 'verified', via: 'mandate', account: payer, owner: mandated.owner, facts: mandated.facts, required } };

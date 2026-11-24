@@ -93,3 +93,14 @@ test('the proof the demo seller serves now is tied to ccd-facilitator.fizzl.eu a
   // The same credential as the first proof: the payTo account's own.
   assert.equal(served.presentation.verifiableCredential[0].credentialSubject.id, FILE.presentation.verifiableCredential[0].credentialSubject.id);
 });
+
+test('outside-embargo: nationality and residence both proven outside Cuba, Iran and North Korea', async () => {
+  const { requiredBuyerFacts } = await import('../src/proof.js');
+  const notIn = (attributeTag, set) => ({ type: 'AttributeNotInSet', attributeTag, set });
+  const S = ['CU', 'IR', 'KP'];
+  assert.deepEqual(factsOf([notIn('nationality', S), notIn('countryOfResidence', S)], NOW), ['outside-embargo']);
+  assert.deepEqual(factsOf([notIn('nationality', [...S, 'RU']), notIn('countryOfResidence', ['kp', 'ir', 'cu'])], NOW), ['outside-embargo']);
+  assert.deepEqual(factsOf([notIn('countryOfResidence', S)], NOW), [], 'residence alone is not enough');
+  assert.deepEqual(factsOf([notIn('nationality', ['CU']), notIn('countryOfResidence', S)], NOW), [], 'a set that leaves some out');
+  assert.deepEqual(requiredBuyerFacts({ extra: { buyerProof: ['outside-embargo', 'adult'] } }), ['adult', 'outside-embargo']);
+});

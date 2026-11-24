@@ -231,7 +231,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
 
   // Concordium: the facilitator's sponsored transaction for the account the wallet connects, checked here, then
   // signed and sent by the wallet; first a buyer proof when the seller asks for one.
-  const FACT = { adult: "18 or older", "eu-residence": "lives in the EU", "eu-nationality": "EU nationality", "id-document-valid": "a valid ID document" };
+  const FACT = { adult: "18 or older", "eu-residence": "lives in the EU", "eu-nationality": "EU nationality", "id-document-valid": "a valid ID document", "outside-embargo": "not from Cuba, Iran or North Korea" };
   const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
   const loadSdk = () => window.ConcordiumSdk ? Promise.resolve(window.ConcordiumSdk) : new Promise((resolve, reject) => {
     const sc = document.createElement("script");
@@ -384,6 +384,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
           if (facts.includes("eu-residence")) b.addEUResidency();
           if (facts.includes("eu-nationality")) b.addEUNationality();
           if (facts.includes("id-document-valid")) b.addRange("idDocExpiresAt", today, "99991231");
+          if (facts.includes("outside-embargo")) { b.addNonMembership("nationality", ["CU", "IR", "KP"]); b.addNonMembership("countryOfResidence", ["CU", "IR", "KP"]); } // the facilitator's EMBARGOED
         }).getStatements();
         const presentation = await wallet.prove(t.needProof.challenge, statements);
         t = await ask({ type: "concordium-x402-buyer-proof", version: 1, network: t.needProof.network, account, proves: facts, challenge: t.needProof.challenge, created: new Date().toISOString(), presentation });

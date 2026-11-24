@@ -9,7 +9,8 @@
 //      read from our own node: @concordium/web-sdk getPublicData + verifyPresentation);
 //   3. the credential that proved it is one of the payTo account's own credentials (so a proof from another account
 //      can't be reused);
-//   4. which facts the verified statements establish (adult, eu-residence, eu-nationality, id-document-valid).
+//   4. which facts the verified statements establish (adult, eu-residence, eu-nationality, id-document-valid,
+//      outside-embargo).
 // Result: { status: 'verified', facts, issuer, credential, created } or { status: 'invalid', reason } (or null when
 // the seller serves no proof).
 import crypto from 'node:crypto';
@@ -20,6 +21,9 @@ import { retryTransient } from './node.js';
 export const PROOF_PATH = '/.well-known/concordium-proof.json';
 const NETWORK_NAME = { 'ccd:9dd9ca4d19e9393877d2c44b70f89acb': 'mainnet', 'ccd:4221332d34e1694168c2a0c0b3fd0f27': 'testnet' };
 const EU = new Set(['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK']);
+// outside-embargo: neither a national nor a resident of a country under a comprehensive US embargo (OFAC: Cuba, Iran,
+// North Korea): two non-membership statements, each set covering all three (a longer set still counts).
+export const EMBARGOED = ['CU', 'IR', 'KP'];
 
 export const challengeFor = (network, origin, payTo) => crypto.createHash('sha256').update(`concordium-x402-seller-proof:v1|${network}|${origin}|${payTo}`).digest('hex');
 
@@ -39,6 +43,8 @@ export function factsOf(statements, now = Date.now()) {
     // The document was valid on the day the proof was made (its lower bound); still valid today if that is today or later.
     if (s?.type === 'AttributeInRange' && s.attributeTag === 'idDocExpiresAt' && String(s.lower) >= ymd(new Date(now))) facts.add('id-document-valid');
   }
+  const outside = (tag) => (statements || []).some((s) => s?.type === 'AttributeNotInSet' && s.attributeTag === tag && Array.isArray(s.set) && EMBARGOED.every((c) => s.set.map((x) => String(x).toUpperCase()).includes(c)));
+  if (outside('nationality') && outside('countryOfResidence')) facts.add('outside-embargo');
   return [...facts].sort();
 }
 
@@ -126,7 +132,7 @@ export const buyerRequirementsInfo = ({ facts, network, make, crossNetwork = nul
     ...(crossNetwork ? [{ proof: BUYER_PROOF_EXTENSION, version: 2, binding: 'payer-key', via: 'CIS-8', ...crossNetwork }] : []),
   ],
 });
-export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid'];
+export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid', 'outside-embargo'];
 export const buyerChallengeFor = (network, account) => crypto.createHash('sha256').update(`concordium-x402-buyer-proof:v1|${network}|${account}`).digest('hex');
 
 // The facts a seller's requirements ask the buyer to prove: [] when none, null when extra.buyerProof is malformed.

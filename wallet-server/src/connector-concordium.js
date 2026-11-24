@@ -10,7 +10,7 @@
 // same checks first as every connector payment (the seller's record in x402 Doctor's Trust Index, the price limit).
 //
 // A seller may sell only to buyers who prove something about the person behind the paying account (extra.buyerProof:
-// adult, eu-residence, eu-nationality, id-document-valid). The approve page then asks the wallet for that
+// adult, eu-residence, eu-nationality, id-document-valid, outside-embargo). The approve page then asks the wallet for that
 // zero-knowledge proof, for the challenge tied to the paying account; it rides along to /prepare and to the seller,
 // and is kept for the owner's next payment from that account (30 days), so the wallet asks once.
 import { createHash } from "node:crypto";
@@ -24,7 +24,7 @@ const NETWORKS = { [CONCORDIUM_MAINNET]: { name: "Concordium", key: "mainnet" },
 const MAINNET_DOLLARS = { USDR: 6 };
 const isCcd = (asset) => String(asset).toUpperCase() === "CCD";
 export const BUYER_PROOF_EXTENSION = "concordium-buyer-proof";
-export const FACTS = ["adult", "eu-residence", "eu-nationality", "id-document-valid"];
+export const FACTS = ["adult", "eu-residence", "eu-nationality", "id-document-valid", "outside-embargo"];
 const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
 export const isConcordiumAccount = (s) => typeof s === "string" && ACCOUNT_RE.test(s);
 

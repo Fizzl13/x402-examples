@@ -127,7 +127,10 @@ else about them. It lists the facts in its requirements:
 "extra": { "feePayer": "<this facilitator>", "buyerProof": ["adult"] }
 ```
 
-(`adult`, `eu-residence`, `eu-nationality`, `id-document-valid`; `{ "facts": [...] }` is accepted too.) The agent's
+(`adult`, `eu-residence`, `eu-nationality`, `id-document-valid`, `outside-embargo`; `{ "facts": [...] }` is accepted too.
+`outside-embargo`: neither a national nor a resident of Cuba, Iran or North Korea, the countries under a comprehensive
+US embargo (OFAC), proven with two non-membership statements, `nationality` and `countryOfResidence` not in
+`["CU", "IR", "KP"]`; a longer set still counts. Nothing about the country itself is revealed.) The agent's
 owner makes the proof once in their own wallet (https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer), for
 the challenge `sha256("concordium-x402-buyer-proof:v1|<network>|<account>")`, tied to the account the agent pays from:
 
