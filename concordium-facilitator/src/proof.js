@@ -185,7 +185,7 @@ export const buyerChallengeV2For = (network, origin, payerNetwork, payerAddress)
 export const normalOrigin = (origin) => { try { return new URL(String(origin)).origin.toLowerCase(); } catch { return null; } };
 // EVM addresses are case-insensitive (checksums are only a spelling); Solana and most others are case-sensitive.
 export const normalPayer = (payerNetwork, address) => (String(payerNetwork).startsWith('eip155:') ? String(address).toLowerCase() : String(address));
-const CAIP2 = /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
+const CAIP2 = /^(?:[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}|algorand:[A-Za-z0-9+/]{43}=)$/; // x402's Algorand id: the genesis hash
 
 // Binding payer-key: control, not only a vouch. Concordium's CIS-8 External Key Registry binds a key on another chain
 // (an Ethereum or Base key, a Solana key) to a Concordium account; the registration is signed with that key, so only
@@ -195,7 +195,7 @@ const CAIP2 = /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
 // the facts controls the paying address: binding 'payer-key'. Otherwise the proof still counts as 'origin+payer'.
 
 // The address a CIS-8 key stands for on the payer's own chain: EVM (eip155) from an uncompressed secp256k1 key,
-// Solana from an ed25519 key. null for anything else.
+// Solana, Algorand and Stellar from an ed25519 key (on those three the address is the key). null for anything else.
 export function keyAddress(payerNetwork, key) {
   const hex = String(key?.public_key_hex ?? '').replace(/^0x/, '').toLowerCase();
   const type = String(key?.key_type ?? '').toLowerCase();
@@ -206,7 +206,35 @@ export function keyAddress(payerNetwork, key) {
     return `0x${Buffer.from(keccak_256(Buffer.from(raw, 'hex'))).subarray(-20).toString('hex')}`;
   }
   if (String(payerNetwork).startsWith('solana:') && type === 'ed25519' && hex.length === 64) return bs58.encode(Buffer.from(hex, 'hex'));
+  if (String(payerNetwork).startsWith('algorand:') && type === 'ed25519' && hex.length === 64) {
+    const key = Buffer.from(hex, 'hex');
+    return base32(Buffer.concat([key, crypto.createHash('sha512-256').update(key).digest().subarray(28, 32)]));
+  }
+  if (String(payerNetwork).startsWith('stellar:') && type === 'ed25519' && hex.length === 64) {
+    const body = Buffer.concat([Buffer.from([6 << 3]), Buffer.from(hex, 'hex')]); // version byte G (an account)
+    const crc = crc16xmodem(body);
+    return base32(Buffer.concat([body, Buffer.from([crc & 255, crc >> 8])]));
+  }
   return null;
+}
+// RFC 4648 base32 without padding (Algorand addresses, Stellar StrKeys), and Stellar's CRC16-XModem checksum.
+function base32(bytes) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, acc = 0, out = '';
+  for (const b of bytes) {
+    acc = ((acc << 8) | b) & 0xffff;
+    bits += 8;
+    while (bits >= 5) { bits -= 5; out += A[(acc >> bits) & 31]; }
+  }
+  return bits ? out + A[(acc << (5 - bits)) & 31] : out;
+}
+function crc16xmodem(bytes) {
+  let crc = 0;
+  for (const b of bytes) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc;
 }
 
 // The registry keeps an uncompressed secp256k1 key with its 04 prefix (65 bytes); 64 bytes without it are refused.

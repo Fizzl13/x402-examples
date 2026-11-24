@@ -257,6 +257,10 @@ test('keyAddress: the EVM address of an uncompressed secp256k1 key, the Solana a
   const ed = '11'.repeat(32);
   assert.equal(keyAddress('solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', { key_type: 'ed25519', public_key_hex: ed }), bs58.encode(Buffer.from(ed, 'hex')));
   assert.equal(keyAddress(BASE, { key_type: 'ed25519', public_key_hex: ed }), null, 'an ed25519 key is no EVM address');
+  // Algorand and Stellar: the Stellar demo key bound on mainnet 24 Nov 2026, and Algorand's zero-key vector.
+  const demo = 'b02544164c154537d90c672d519d3b71c6b3f65476f385996b7435c46aa28ad3';
+  assert.equal(keyAddress('stellar:pubnet', { key_type: 'ed25519', public_key_hex: demo }), 'GCYCKRAWJQKUKN6ZBRTS2UM5HNY4NM7WKR3PHBMZNN2DLRDKUKFNGDVJ');
+  assert.equal(keyAddress('algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=', { key_type: 'ed25519', public_key_hex: '00'.repeat(32) }), 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ');
   assert.equal(keyAddress(BASE, { key_type: 'secp256k1-compressed', public_key_hex: '02' + '11'.repeat(32) }), null);
 });
 

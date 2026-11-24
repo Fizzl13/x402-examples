@@ -210,7 +210,7 @@ does and does not show:
 
 ### Control of the paying address: the payer's key, bound with CIS-8 (binding `payer-key`)
 
-Concordium's CIS-8 External Key Registry binds a key on another chain (an EVM key, a Solana key) to a Concordium
+Concordium's CIS-8 External Key Registry binds a key on another chain (an EVM, Solana, Algorand or Stellar key) to a Concordium
 account; the registration is signed with that key, so only its holder can make it. When the v2 file also names the
 payer's key, the proof shows control, not only a vouch:
 
@@ -222,7 +222,9 @@ payer's key, the proof shows control, not only a vouch:
 The check, after the v2 checks above:
 
 1. the key is the key of the paying address (EVM: keccak-256 of the uncompressed secp256k1 key; Solana: the ed25519
-   key itself);
+   key itself; Algorand: base32 of the ed25519 key and its SHA-512/256 checksum; Stellar: the G… StrKey of the
+   ed25519 key). Algorand and Stellar are CIS-8 tier 2 (bound with a raw ed25519 signature, namespaces
+   `algorand:mainnet` and `stellar:pubnet`);
 2. the CIS-8 registry holds an active binding of that key (`owner_of_key`, read through Concordium's Agent Registry
    service), to a Concordium account;
 3. the credential that proved the facts is one of that account's own.
