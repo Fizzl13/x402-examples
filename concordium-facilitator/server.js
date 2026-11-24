@@ -5,6 +5,7 @@
 //   CONCORDIUM_NODE   gRPC host (default grpc.testnet.concordium.com), CONCORDIUM_PORT (default 20000)
 //   SELLERS           optional: comma-separated payTo accounts it sponsors; empty = any seller
 //   DAILY_LIMIT       optional: settlements per day (default 500)
+//   FEE_CREDIT        optional: on = sellers not on SELLERS pay their own fees after FEE_CREDIT_FREE_PER_DAY (default 3)
 //   BUYER_DAILY_LIMIT optional: sponsored payments per buyer account a day (default 10; 0 = no limit)
 //   IDENTITY          off | report (default: who the seller is, in the verify/settle answers) | agent (sponsor only
 //                     sellers paid at the wallet of a registered Concordium agent for that endpoint) | proof (sponsor
@@ -25,6 +26,8 @@
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createApp } from './src/app.js';
 import { createNode } from './src/node.js';
+import { createFeeCredit } from './src/fees.js';
+import { createPayToCheck } from './src/payto.js';
 import { createHistory, createStatement } from './src/history.js';
 import { createIdentity } from './src/identity.js';
 import { createBuyerProofCheck, createCrossNetworkBuyerVerifier } from './src/proof.js';
@@ -61,6 +64,11 @@ const app = createApp({
     mandate: createMandateCheck({ network, node, ownerProof: createBuyerProofCheck({ network, node }), exam: createExamLookup() }),
     dayTotal: createDayTotal({ network, url: env.WALLET_PROXY?.trim() || undefined }),
   }),
+  // FEE_CREDIT=on: sellers not on SELLERS may use this facilitator too: FEE_CREDIT_FREE_PER_DAY (default 3) sponsored
+  // payments a day free, after that from CCD they deposited with the sponsor (src/fees.js; GET /fees?payTo=).
+  feeCredit: env.FEE_CREDIT?.trim() === 'on' ? createFeeCredit({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, freePerDay: Math.max(0, Number(env.FEE_CREDIT_FREE_PER_DAY ?? 3) || 0) }) : null,
+  // GET /payto?payTo=: can a seller's payTo be paid in each token here (allow and deny lists; src/payto.js).
+  payToCheck: createPayToCheck({ node }),
   publicUrl: /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(env.PUBLIC_URL?.trim() ?? '') ? env.PUBLIC_URL.trim() : null,
   // The demo seller: paid at DEMO_PAY_TO (testnet agent #993's wallet), its card pinned in the Agent Registry.
   demo: env.DEMO_PAY_TO?.trim() !== 'off' && network.endsWith('0c0b3fd0f27') ? {

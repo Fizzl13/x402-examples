@@ -1,7 +1,7 @@
 // The chain reads and writes the facilitator needs (src/scheme.js), over a Concordium node's gRPC API.
 import { AccountAddress, TransactionHash, TransactionKindString } from '@concordium/web-sdk';
 import { ConcordiumGRPCNodeClient, credentials } from '@concordium/web-sdk/nodejs';
-import { CborAccountAddress, Token, TokenAmount, TokenId } from '@concordium/web-sdk/plt';
+import { Cbor, CborAccountAddress, Token, TokenAmount, TokenId } from '@concordium/web-sdk/plt';
 import { memoText } from './sponsor-first.js';
 
 // A node (or the proxy in front of it) that is briefly unavailable answers gRPC UNAVAILABLE, e.g. "Received HTTP
@@ -53,6 +53,27 @@ export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000,
         await Token.validateTransfer(t, addr(from), [{ amount: TokenAmount.create(BigInt(amount), decimals), recipient: CborAccountAddress.fromAccountAddress(addr(to)) }]);
         return null;
       } catch (err) { return err?.message || 'refused'; }
+    },
+    // For GET /payto (src/payto.js): the tokens on this network, each one's list settings, and an account's place on them.
+    async tokenList() {
+      const ids = [];
+      for await (const id of grpc.getTokenList()) ids.push(id.value ?? String(id));
+      return ids;
+    },
+    async tokenRules(id) {
+      const t = await Token.fromId(grpc, TokenId.fromString(id)); // fresh: the settings can change
+      return { allowList: Boolean(t.moduleState?.allowList), denyList: Boolean(t.moduleState?.denyList), paused: Boolean(t.moduleState?.paused) };
+    },
+    async listMembership(a) {
+      let info;
+      try { info = await grpc.getAccountInfo(addr(a)); } catch { return null; }
+      const out = {};
+      for (const t of info.accountTokens ?? []) {
+        let m = {};
+        try { m = t.state?.moduleState === undefined ? {} : Cbor.decode(t.state.moduleState, 'TokenModuleAccountState'); } catch { m = {}; }
+        out[t.id.value ?? String(t.id)] = { allowList: Boolean(m.allowList), denyList: Boolean(m.denyList) };
+      }
+      return out;
     },
     // A transaction by hash as src/sponsor-first.js reads it (outcomeOf), waiting up to waitMs for finalization.
     async outcome(hash, { waitMs = 30_000 } = {}) {

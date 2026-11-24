@@ -54,6 +54,7 @@ SPONSOR_ADDRESS=… SPONSOR_KEY=… npm start
 | `CONCORDIUM_NODE` / `CONCORDIUM_PORT` | gRPC node, default `grpc.testnet.concordium.com:20000` |
 | `SELLERS` | comma-separated payTo accounts it sponsors (empty: any) |
 | `DAILY_LIMIT` | settlements a day (default 500) |
+| `FEE_CREDIT` | `on`: sellers not on `SELLERS` are sponsored too: `FEE_CREDIT_FREE_PER_DAY` (default 3) payments a day free, then from CCD they deposited with the sponsor (`GET /fees?payTo=`) |
 | `BUYER_DAILY_LIMIT` | sponsored payments per buyer account a day (default 10; 0 = no limit) |
 | `IDENTITY` | `report` (default): who the seller is rides along in /verify and /settle as `extensions["concordium-identity"]`; `agent`: sponsor only sellers paid at the wallet of a registered Concordium agent for that endpoint; `proof`: sponsor only sellers serving a verified zero-knowledge proof about the person behind their payTo (`/.well-known/concordium-proof.json`); `off` |
 | `BUYER_PROOF` | `on` (default): sellers may ask who stands behind the paying account (`extra.buyerProof`), and payments are sponsored only with a verified buyer proof (`paymentPayload.extensions["concordium-buyer-proof"]`); `off` |

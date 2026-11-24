@@ -28,8 +28,31 @@ export function checkRequirements(req, sponsor) {
   if (typeof req.asset !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(req.asset)) return 'invalid_payment_requirements';
   const named = feePayerOf(req);
   if (named !== undefined && named !== sponsor) return 'invalid_payment_requirements';
+  if (req.extra?.coSignAbove !== undefined && !/^\d{1,30}$/.test(String(req.extra.coSignAbove))) return 'invalid_payment_requirements';
   return null;
 }
+
+// Co-signed payments (extra.coSignAbove, in the asset's smallest unit): a Concordium account can need more than one
+// signature for every transaction (its account threshold: credentials that must each sign), with no smart contract.
+// An owner who gives an agent such an account (the agent's key plus the owner's) makes every payment from it a
+// payment the owner signed too. A seller that wants that above an amount names the amount; a payment above it from an
+// account with threshold 1 is refused before anything is signed. The threshold is read from the chain, and the
+// signature check already demands that many credentials' signatures.
+export function coSignRule(req, amount, info) {
+  const above = req?.extra?.coSignAbove;
+  const threshold = Number(info?.accountThreshold ?? 1);
+  if (above === undefined || BigInt(amount) <= BigInt(above) || threshold >= 2) return null;
+  return `above ${above} (smallest units) this seller asks for a co-signed payment: pay from an account that needs 2 or more signatures (Concordium account threshold); this one needs ${threshold}`;
+}
+// How many signatures a transaction from this account carries: the key thresholds of the first `accountThreshold`
+// credentials (by index), as a wallet holding those keys signs. 1 for an ordinary account.
+export function signaturesNeeded(info) {
+  const creds = Object.entries(info?.accountCredentials ?? {}).sort(([a], [b]) => Number(a) - Number(b)).slice(0, Number(info?.accountThreshold ?? 1));
+  const n = creds.reduce((sum, [, c]) => sum + Number(c?.value?.contents?.credentialPublicKeys?.threshold ?? 1), 0);
+  return Math.max(1, n);
+}
+// What a verified payment's signing says: how many credentials had to sign, of how many the account has.
+export const signersOf = (info) => ({ threshold: Number(info?.accountThreshold ?? 1), credentials: Object.keys(info?.accountCredentials ?? {}).length });
 // The sponsor the requirements name: extra.feePayer (the spec), or extra.sponsor (this facilitator's first drafts).
 export function feePayerOf(req) { return req?.extra?.feePayer ?? req?.extra?.sponsor; }
 
@@ -51,8 +74,10 @@ const jsonSafe = (v) => (typeof v === 'bigint' ? (v > BigInt(Number.MAX_SAFE_INT
 function safeAddress(s) { try { AccountAddress.fromBase58(s); return true; } catch { return false; } }
 
 // The buyer's side: build and sign the sponsorable transfer the requirements ask for. `token` (for a PLT) is
-// { decimals }. Returns the x402 payload { signedTransaction }: the sender-signed transaction as the spec's JSON object.
-export async function buildPayment({ requirements: req, sender, nonce, signer, token = null, now = Date.now() }) {
+// { decimals }. `signatures`: how many signatures the sender adds (signaturesNeeded of its account; 2 for an agent
+// key plus an owner key). Returns the x402 payload { signedTransaction }: the sender-signed transaction as the spec's
+// JSON object.
+export async function buildPayment({ requirements: req, sender, nonce, signer, token = null, signatures = 1, now = Date.now() }) {
   const sponsor = feePayerOf(req);
   if (!sponsor) throw new Error('requirements.extra.feePayer is missing: the facilitator sponsoring the fee');
   const expiry = TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(now / 1000) + Math.min(Number(req.maxTimeoutSeconds) || 120, 600)));
@@ -66,10 +91,9 @@ export async function buildPayment({ requirements: req, sender, nonce, signer, t
     const op = { transfer: { amount: TokenAmount.create(BigInt(req.amount), decimals), recipient: CborAccountAddress.fromAccountAddress(to) } };
     tx = Transaction.tokenUpdate(createTokenUpdatePayload(TokenId.fromString(req.asset), op));
   }
-  const signable = tx
-    .addMetadata({ sender: AccountAddress.fromBase58(sender), nonce: SequenceNumber.create(BigInt(nonce)), expiry })
-    .addSponsor(AccountAddress.fromBase58(sponsor))
-    .build();
+  let withSender = tx.addMetadata({ sender: AccountAddress.fromBase58(sender), nonce: SequenceNumber.create(BigInt(nonce)), expiry });
+  if (Number(signatures) > 1) withSender = withSender.addMultiSig(BigInt(signatures));
+  const signable = withSender.addSponsor(AccountAddress.fromBase58(sponsor)).build();
   const signed = await Transaction.sign(signable, signer);
   return { signedTransaction: jsonSafe(Transaction.toJSON(signed)) };
 }
@@ -127,6 +151,8 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
   let sigOk = false;
   try { sigOk = await Transaction.verifySignature(tx, tx.signatures.sender, info); } catch { sigOk = false; }
   if (!sigOk) return bad('invalid_exact_signature');
+  const coSign = coSignRule(req, pay.amount, info);
+  if (coSign) return bad('invalid_payload', coSign);
   const next = await node.nextNonce(payer);
   if (tx.header.nonce.value !== BigInt(next)) return bad('invalid_payload', `the nonce is not the sender's next one (${next})`);
   if (!isCcd(req.asset)) {
@@ -135,11 +161,15 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
     if (token.decimals !== pay.decimals) return bad('invalid_exact_amount_mismatch', `the token has ${token.decimals} decimals`);
     if (token.paused) return bad('invalid_payload', 'the token is paused');
     const refused = node.checkTransfer ? await node.checkTransfer(req.asset, payer, req.payTo, pay.amount, pay.decimals) : null;
-    if (refused) return bad('invalid_payload', `the token does not allow this transfer (allow or deny list): ${refused}`);
+    if (refused) {
+      // Which side the token's list refuses: the seller's payTo (the seller's to fix, GET /payto) or the buyer.
+      const side = refused.includes(req.payTo) ? `the seller's payTo may not receive ${req.asset}` : refused.includes(payer) ? `the buyer's account may not send ${req.asset}` : null;
+      return bad('invalid_payload', `the token does not allow this transfer (allow or deny list)${side ? `: ${side}` : `: ${refused}`}`);
+    }
   }
   const balance = await node.balance(payer, isCcd(req.asset) ? 'CCD' : req.asset);
   if (balance !== null && balance < pay.amount) return bad('insufficient_funds');
-  return { isValid: true, payer, tx, energy: cost };
+  return { isValid: true, payer, tx, energy: cost, signers: signersOf(info) };
 }
 
 // Facilitator: verify, sign as sponsor, submit, and wait for the outcome. `sponsorSigner` signs for `sponsor`;
@@ -155,5 +185,5 @@ export async function settlePayment({ requirements, payload, sponsor, sponsorSig
   const hash = await node.send(Transaction.finalize(sponsored));
   const outcome = await node.waitFinal(hash);
   if (!outcome?.success) return { success: false, errorReason: 'transaction_failed', detail: outcome?.reason ?? null, network: requirements.network, transaction: hash, payer: v.payer };
-  return { success: true, network: requirements.network, transaction: hash, payer: v.payer };
+  return { success: true, network: requirements.network, transaction: hash, payer: v.payer, ...(v.signers?.threshold >= 2 ? { coSigned: v.signers } : {}) };
 }

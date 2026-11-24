@@ -57,7 +57,9 @@ Everything the spec's verification rules require, which this facilitator checks 
 Stricter than the spec (it allows that):
 
 - **Energy**: the transaction's energy is no more than a transfer needs, so the sponsor never pays for more.
-- **PLT state**: the token exists, isn't paused, and its allow/deny lists let this sender pay this recipient.
+- **PLT state**: the token exists, isn't paused, and its allow/deny lists let this sender pay this recipient. A
+  refusal says whose side it is: "the seller's payTo may not receive …" or "the buyer's account may not send …".
+  Sellers check beforehand with `GET /payto` (below).
 - **Seller allow-list** (`SELLERS`), a **daily limit** (`DAILY_LIMIT`) and a **limit per buyer account**
   (`BUYER_DAILY_LIMIT`, default 10), so strangers can't spend the sponsor's CCD on fees by paying themselves, and one
   buyer can't use up the day for everyone.
@@ -294,6 +296,49 @@ asked for the transaction can pay with it. What changes for the buyer: the money
 before the seller answers, so a buyer who wants the seller checked does that before asking. Used hashes are kept in
 memory, and a transaction that landed before the facilitator (re)started is refused, so none pays twice across a
 restart; the price is that a payment caught by a restart in those seconds gets no answer (the buyer keeps its receipt).
+
+## Who pays the fees (beyond the spec): fee credit
+
+Every transfer this facilitator sponsors costs its sponsor account a fee in CCD (about 5 CCD on mainnet). With
+`FEE_CREDIT=on`, sellers not on `SELLERS` are sponsored too: `FEE_CREDIT_FREE_PER_DAY` (default 3) payments a UTC day
+free, and after that the seller pays its fees in advance: it sends CCD from its payTo account to the sponsor, and
+each sponsored payment beyond the free ones is taken from that deposit. Both are read from the chain (the sponsor's
+history on Concordium's wallet proxy), so the balance needs no database and anyone can check it:
+`GET /fees?payTo=<account>` gives `free_left_today`, `deposited_ccd`, `charged_ccd`, `balance_ccd` and `ok`. A
+seller without a free payment left and without enough balance is refused `seller_fee_credit_needed`, with the how-to
+in `invalidMessage` / `errorMessage`.
+
+## Co-signed payments (beyond the spec): `extra.coSignAbove`
+
+A Concordium account can need more than one signature for every transaction: it holds several credentials (keys)
+and an account threshold, at the protocol level, with no smart contract. An owner who gives an agent such an account,
+with the agent's key and their own and threshold 2, signs every payment from it too. A seller that wants that for
+large payments names an amount in the requirements:
+
+```json
+"extra": { "feePayer": "…", "coSignAbove": "50000000" }
+```
+
+A payment above `coSignAbove` (atomic units of `asset`) from an account whose threshold is 1 is refused before
+anything is signed (`invalid_payload`, the message names the amount and the account's threshold). The threshold is
+read from the chain, and the signature check already demands that many credentials' signatures, so a 2-of-2 payment
+signed by one key fails as `invalid_exact_signature`. A verified or settled payment from an account with threshold 2
+or more carries `coSigned: { threshold, credentials }`. The same rule holds for sponsor first (`/prepare` and the
+submitted transaction). A co-signed account's transaction names how many signatures it carries (the header's
+`numSignatures`); `/prepare` sets it from the account's credentials.
+
+What it shows, honestly: that two (or more) separate keys signed; not who holds them. "An agent key and its owner's"
+is the setup we document, not something the chain can see.
+
+## Can this payTo be paid in a token? (beyond the spec): `GET /payto`
+
+Several PLTs on Concordium keep an allow list (only listed accounts may receive them) or a deny list. On mainnet on
+24 Nov 2026: USDR, EURR, VEUR, VCHF and VGBP have a deny list; eUSD, eEUR, eGBP, eSGD, eGOLD and USC an allow list
+too; t-USDC and t-USDT neither. A seller whose payTo is not on a token's allow list can still offer that token in a
+402, but every payment in it fails at the facilitator. `GET /payto?payTo=<account>` answers per token on this
+network: `{ asset, can_receive, why? }` (paused, on the deny list, or not on the allow list: the issuer adds
+accounts), plus `ccd.can_receive`. 404 for an account that doesn't exist. Read from the chain (the token list and
+settings cached ten minutes); nothing is signed.
 
 ## /settle
 

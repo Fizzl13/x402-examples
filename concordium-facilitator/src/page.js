@@ -23,7 +23,7 @@ function recentTable(history, net, tx, acct) {
   return `<h2>Latest payments</h2><p>Read from the chain: every transfer this facilitator's account sponsored. The buyer paid no fee; the fee column is what the sponsor paid (${esc(net.name)} CCD).</p><div class="scroll"><table class="pay"><tr><th>UTC</th><th>Amount</th><th>To</th><th>Fee</th><th>Transaction</th></tr>${rows}</table></div>`;
 }
 
-export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sellersOnly = false, base = '', history = null, identityMode = 'report', demo = false, buyerProof = false, statement = false }) {
+export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sellersOnly = false, base = '', history = null, identityMode = 'report', demo = false, buyerProof = false, statement = false, feeCredit = null }) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const net = NAMES[network] ?? { name: network, scan: 'https://ccdscan.io' };
   const first = FIRST[network];
@@ -110,7 +110,8 @@ ${statement ? `<h2>What did my agent pay?</h2>
 <pre>${esc(requirements)}</pre>
 <p>For a PLT, set its token id (the decimals are read from the chain):</p>
 <pre>${esc(plt)}</pre>
-<p>Then use <code>${esc(url)}</code> as your facilitator URL.${sellersOnly ? ' This instance sponsors listed sellers only; ask to be added.' : ''}</p>
+<p>Then use <code>${esc(url)}</code> as your facilitator URL.${feeCredit ? '' : sellersOnly ? ' This instance sponsors listed sellers only; ask to be added.' : ''}</p>
+${feeCredit ? `<p><strong>Who pays the fees.</strong> Every sponsored transfer costs the sponsor a fee in CCD. ${Number(feeCredit.freePerDay)} sponsored payments a day are free for any seller${sellersOnly ? ' (listed sellers have no limit)' : ''}. After that a seller pays its fees in advance: send CCD from your payTo account to the sponsor <code>${esc(sponsor)}</code>, and each fee is taken from it. Both are on chain, so <code>GET /fees?payTo=</code> reads your balance from the chain, and anyone can check it.</p>` : ''}
 
 <h2>Routes</h2>
 <table>
@@ -118,6 +119,7 @@ ${statement ? `<h2>What did my agent pay?</h2>
   <tr><td><code>POST /verify</code></td><td><code>{ paymentPayload, paymentRequirements }</code> → <code>{ isValid, payer }</code> or <code>invalidReason</code></td></tr>
   <tr><td><code>POST /settle</code></td><td>same body → <code>{ success, transaction, network, payer }</code> once final on chain</td></tr>
   <tr><td><code>GET /identity</code></td><td><code>?url=&amp;payTo=</code>: what Concordium says about a seller (credential, registered agent, zero-knowledge proof)</td></tr>
+${feeCredit ? '  <tr><td><code>GET /fees</code></td><td><code>?payTo=</code>: free payments left today and the fee balance, read from the chain</td></tr>\n' : ''}  <tr><td><code>GET /payto</code></td><td><code>?payTo=</code>: per token on this network, whether your payTo can be paid in it (allow and deny lists)</td></tr>
   <tr><td><code>GET /payments</code></td><td>the sponsored payments, read from the chain</td></tr>
   <tr><td><code>POST /receipt</code></td><td><code>{ receipt, tx }</code>: did this transaction pay exactly what the receipt says (seller, amount, the resource bought)? The receipt is what <code>/prepare</code> gave; the chain shows only its hash in the memo</td></tr>
 ${statement ? '  <tr><td><code>GET /statement</code></td><td><code>?account=</code>: what one agent paid through this facilitator, to whom, and who those payees are</td></tr>\n' : ''}

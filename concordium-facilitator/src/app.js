@@ -3,7 +3,7 @@
 // stranger can't spend the sponsor's CCD on fees by paying themselves.
 import fs from 'node:fs';
 import http from 'node:http';
-import { NETWORKS, checkRequirements, paymentKey, settlePayment, verifyPayment } from './scheme.js';
+import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment } from './scheme.js';
 import { page } from './page.js';
 import { BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION, FACTS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
@@ -32,7 +32,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -139,11 +139,18 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (today !== day) { day = today; settled = 0; prepares.clear(); perBuyer.clear(); tickets.clear(); }
     return settled;
   }
-  function refusedSeller(requirements) {
+  // A seller on the list is sponsored. Any other seller only with fee credit (src/fees.js), when that is on: a free
+  // payment left today, or CCD it deposited with the sponsor that covers one more fee.
+  const FEE_CREDIT_HELP = () => `${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller pays the fees in advance: send CCD from the payTo account to the sponsor ${sponsor}, and each fee is taken from it. GET /fees?payTo= shows the balance.`;
+  const feeCharged = (payTo) => feeCredit && !(allowed && allowed.has(payTo));
+  async function refusedSeller(requirements) {
     if (requirements?.network !== network) return 'invalid_network';
-    if (allowed && !allowed.has(requirements?.payTo)) return 'seller_not_sponsored';
-    return null;
+    if (!feeCharged(requirements?.payTo)) return allowed && !allowed.has(requirements?.payTo) ? 'seller_not_sponsored' : null;
+    const s = await feeCredit.standing(String(requirements?.payTo ?? '')).catch(() => null);
+    if (!s) return 'fee_credit_not_read';
+    return s.ok ? null : 'seller_fee_credit_needed';
   }
+  const refusalMessage = (reason) => (reason === 'seller_fee_credit_needed' ? FEE_CREDIT_HELP() : reason === 'fee_credit_not_read' ? 'the sponsor\'s history could not be read from the chain just now; try again' : null);
 
   // Settle one payment for a seller: daily limit, the identity policy, the buyer proof it asks for, at most one
   // settlement of it at a time.
@@ -166,7 +173,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         return buyer?.refused ? { errorReason: buyer.refused.reason, detail: buyer.refused.message } : null;
       };
       const s = await settlePayment({ requirements, payload, sponsor, sponsorSigner, node, now: now(), check });
-      if (s.transaction) { settled += 1; if (s.payer) perBuyer.set(s.payer, (perBuyer.get(s.payer) ?? 0) + 1); } // a submitted transaction cost the sponsor a fee, settled or not
+      if (s.transaction) { settled += 1; if (s.payer) perBuyer.set(s.payer, (perBuyer.get(s.payer) ?? 0) + 1); if (feeCharged(requirements.payTo)) feeCredit.count(requirements.payTo); } // a submitted transaction cost the sponsor a fee, settled or not
       log.info?.(`[settle] ${s.success ? 'ok' : s.errorReason} ${s.transaction || ''} payer=${s.payer ?? '-'}`);
       const agent = s.success ? await buyingAgent(agentFile, s.payer) : null;
       return withAgent(withBuyer(withIdentity(s.detail ? { ...s, errorMessage: String(s.detail), detail: undefined } : s, id), buyer), agent);
@@ -186,7 +193,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (used.has(v.hash)) return { success: false, errorReason: 'invalid_payload', errorMessage: 'this transaction already paid for a request', network, transaction: v.hash };
     used.add(v.hash);
     log.info?.(`[settle] ok (sponsor-first${m ? ', mandate' : ''}) ${v.hash} payer=${v.payer}`);
-    return withMandate(withAgent(withBuyer(withIdentity({ success: true, network, transaction: v.hash, payer: v.payer }, id), buyer), await buyingAgent(agentFile, v.payer)), m);
+    return withMandate(withAgent(withBuyer(withIdentity({ success: true, network, transaction: v.hash, payer: v.payer, ...(v.signers?.threshold >= 2 ? { coSigned: v.signers } : {}) }, id), buyer), await buyingAgent(agentFile, v.payer)), m);
   }
 
   // POST /prepare: the transfer the requirements ask for, from body.sender, signed by this facilitator as sponsor.
@@ -195,10 +202,12 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const sender = typeof body?.sender === 'string' ? body.sender.trim() : '';
     const no = (status, error, message) => ({ status, body: { error, ...(message ? { message } : {}) } });
     if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(sender)) return no(400, 'invalid_sender', 'give sender: the Concordium account that will sign and send the transaction');
-    const refused = refusedSeller(requirements) || checkRequirements(requirements, sponsor);
-    if (refused) return no(400, refused);
+    const refused = (await refusedSeller(requirements)) || checkRequirements(requirements, sponsor);
+    if (refused) return no(400, refused, refusalMessage(refused) ?? undefined);
     const info = await node.accountInfo(sender);
     if (!info) return no(400, 'invalid_sender', 'the sender account does not exist');
+    const coSign = coSignRule(requirements, requirements.amount, info);
+    if (coSign) return no(400, 'invalid_payload', coSign);
     const id = await sellerIdentity(requirements, typeof body?.resource === 'string' ? body.resource : null);
     const notVerified = identityRefusal(id);
     if (notVerified) return { status: 403, body: withIdentity({ error: 'seller_identity_not_verified', message: notVerified }, id) };
@@ -228,9 +237,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (!asked && buyerFull(sender)) return no(429, 'buyer_daily_limit', `this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day`);
     let p;
     const resource = typeof body?.resource === 'string' ? body.resource : null;
-    try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, now: now(), resource, ...(ticket ? { ticket } : {}) }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
+    try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, signatures: signaturesNeeded(info), now: now(), resource, ...(ticket ? { ticket } : {}) }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
     if (ticket) tickets.add(ticket);
-    if (!asked) { settled += 1; perBuyer.set(sender, (perBuyer.get(sender) ?? 0) + 1); } // once the wallet sends it, it costs the sponsor a fee
+    if (!asked) { settled += 1; perBuyer.set(sender, (perBuyer.get(sender) ?? 0) + 1); if (feeCharged(requirements.payTo)) feeCredit.count(requirements.payTo); } // once the wallet sends it, it costs the sponsor a fee
     prepares.set(key, asked + 1);
     log.info?.(`[prepare] ${sender} nonce=${nonce} to=${requirements.payTo} ${requirements.amount} ${requirements.asset}`);
     return { status: 200, body: withMandate(withBuyer(withIdentity({ transaction: p.transaction, ticket: p.ticket, expiry: p.expiry, memo: p.memo, receipt: p.receipt, payload: { submittedTransaction: { hash: '<the hash your wallet returns>', ticket: p.ticket, ...(p.receipt.resource ? { resource: p.receipt.resource } : {}) } } }, id), buyer), m) };
@@ -278,7 +287,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
         const onChain = history ? await history.get().catch(() => null) : null;
-        const html = page({ network, sponsor, settledToday: settledToday(), dailyLimit, sellersOnly: !!allowed, base: host ? `${proto}://${host}` : '', history: onChain, identityMode: identity ? identityMode : 'off', demo: Boolean(demo), buyerProof: Boolean(buyerProof), statement: Boolean(statement) });
+        const html = page({ network, sponsor, settledToday: settledToday(), dailyLimit, sellersOnly: !!allowed, base: host ? `${proto}://${host}` : '', history: onChain, identityMode: identity ? identityMode : 'off', demo: Boolean(demo), buyerProof: Boolean(buyerProof), statement: Boolean(statement), feeCredit: feeCredit ? { freePerDay: feeCredit.freePerDay } : null });
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         return res.end(html);
       }
@@ -297,6 +306,23 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (req.method === 'GET' && path === '/schema/concordium-identity.json') {
         res.writeHead(200, { 'content-type': 'application/schema+json', 'cache-control': 'public, max-age=300', ...OPEN });
         return res.end(IDENTITY_SCHEMA);
+      }
+      if (feeCredit && req.method === 'GET' && path === '/fees') {
+        const payTo = new URL(req.url, 'http://x').searchParams.get('payTo')?.trim() ?? '';
+        if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(payTo)) return json(res, 400, { error: 'give payTo: the seller\'s Concordium account' }, OPEN);
+        if (allowed && allowed.has(payTo)) return json(res, 200, { payTo, listed: true, ok: true, note: 'on this facilitator\'s list: sponsored without fee credit' }, OPEN);
+        const s = await feeCredit.standing(payTo).catch(() => null);
+        if (!s) return json(res, 503, { error: 'the sponsor\'s history could not be read from the chain just now' }, OPEN);
+        return json(res, 200, { ...s, listed: false, sponsor, how: FEE_CREDIT_HELP() }, OPEN);
+      }
+      // Can this payTo be paid in each token here (allow and deny lists, paused)? src/payto.js.
+      if (payToCheck && req.method === 'GET' && path === '/payto') {
+        const account = new URL(req.url, 'http://x').searchParams.get('payTo')?.trim() ?? '';
+        if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(account)) return json(res, 400, { error: 'give payTo: the seller\'s Concordium account' }, OPEN);
+        const out = await payToCheck(account).catch(() => undefined);
+        if (out === undefined) return json(res, 503, { error: 'the chain could not be read just now' }, OPEN);
+        if (out === null) return json(res, 404, { error: 'no such account on this network' }, OPEN);
+        return json(res, 200, { network, ...out }, OPEN);
       }
       if (req.method === 'GET' && path === '/payments') {
         const onChain = history ? await history.get().catch(() => null) : null;
@@ -339,9 +365,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       }
       if (req.method === 'POST' && (path === '/verify' || path === '/settle')) {
         const { requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile } = parts(await readBody(req));
-        const refused = refusedSeller(requirements);
+        const refused = await refusedSeller(requirements);
         if (path === '/verify') {
-          if (refused) return json(res, 200, { isValid: false, invalidReason: refused });
+          if (refused) return json(res, 200, { isValid: false, invalidReason: refused, ...(refusalMessage(refused) ? { invalidMessage: refusalMessage(refused) } : {}) });
           const v = sponsorFirst && submittedOf(payload)
             ? await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore: startedAt, resource: resourceUrl })
             : await verifyPayment({ requirements, payload, sponsor, node, now: now() });
@@ -354,9 +380,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           if (m?.refused) return json(res, 200, withMandate(withIdentity({ isValid: false, invalidReason: m.refused.reason, invalidMessage: m.refused.message, payer: v.payer }, id), m));
           const buyer = await buyerCheck(requirements, v.payer, buyerFile, m?.result);
           if (buyer?.refused) return json(res, 200, withMandate(withBuyer(withIdentity({ isValid: false, invalidReason: buyer.refused.reason, invalidMessage: buyer.refused.message, payer: v.payer }, id), buyer), m));
-          return json(res, 200, withMandate(withAgent(withBuyer(withIdentity({ isValid: true, payer: v.payer }, id), buyer), await buyingAgent(agentFile, v.payer)), m));
+          return json(res, 200, withMandate(withAgent(withBuyer(withIdentity({ isValid: true, payer: v.payer, ...(v.signers?.threshold >= 2 ? { coSigned: v.signers } : {}) }, id), buyer), await buyingAgent(agentFile, v.payer)), m));
         }
-        if (refused) return json(res, 200, { success: false, errorReason: refused, network: requirements?.network ?? network, transaction: '' });
+        if (refused) return json(res, 200, { success: false, errorReason: refused, ...(refusalMessage(refused) ? { errorMessage: refusalMessage(refused) } : {}), network: requirements?.network ?? network, transaction: '' });
         return json(res, 200, await settleOne(requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile));
       }
       if (demo?.proof && req.method === 'GET' && path === PROOF_PATH) {

@@ -24,7 +24,7 @@ import {
   AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry,
 } from '@concordium/web-sdk';
 import { CborAccountAddress, CborMemo, TokenAmount, TokenId, createTokenUpdatePayload } from '@concordium/web-sdk/plt';
-import { checkRequirements, feePayerOf } from './scheme.js';
+import { checkRequirements, coSignRule, feePayerOf, signersOf } from './scheme.js';
 import { receiptOf, receiptMemo } from './receipt.js';
 
 export const SUBMITTED = 'submittedTransaction';
@@ -52,7 +52,7 @@ const bad = (invalidReason, detail) => ({ isValid: false, invalidReason, ...(det
 // Build the transfer the requirements ask for, from `sender`, sponsored and signed by this facilitator. `token` (a
 // PLT) is { decimals, paused } from the chain. Returns { transaction (Transaction.toJSON, bigints as numbers), ticket,
 // expiry (epoch seconds), memo, receipt }. `resource`: the paid resource's URL, which the receipt names.
-export async function preparePayment({ requirements: req, sender, sponsor, sponsorSigner, nonce, token = null, now = Date.now(), ticket = randomBytes(24).toString('base64url'), resource = null }) {
+export async function preparePayment({ requirements: req, sender, sponsor, sponsorSigner, nonce, token = null, signatures = 1, now = Date.now(), ticket = randomBytes(24).toString('base64url'), resource = null }) {
   const r = checkRequirements(req, sponsor);
   if (r) throw Object.assign(new Error(r), { reason: r });
   if (feePayerOf(req) === undefined) throw Object.assign(new Error('extra.feePayer must name this facilitator'), { reason: 'invalid_payment_requirements' });
@@ -71,10 +71,10 @@ export async function preparePayment({ requirements: req, sender, sponsor, spons
     tx = Transaction.tokenUpdate(createTokenUpdatePayload(TokenId.fromString(req.asset), op));
   }
   const expiry = Math.floor(now / 1000) + Math.min(Number(req.maxTimeoutSeconds) || 120, MAX_EXPIRY_SECONDS);
-  const signable = tx
-    .addMetadata({ sender: from, nonce: SequenceNumber.create(BigInt(nonce)), expiry: TransactionExpiry.fromEpochSeconds(BigInt(expiry)) })
-    .addSponsor(AccountAddress.fromBase58(sponsor))
-    .build();
+  // A co-signed account (threshold 2+) adds more than one sender signature: the header says how many.
+  let withSender = tx.addMetadata({ sender: from, nonce: SequenceNumber.create(BigInt(nonce)), expiry: TransactionExpiry.fromEpochSeconds(BigInt(expiry)) });
+  if (Number(signatures) > 1) withSender = withSender.addMultiSig(BigInt(signatures));
+  const signable = withSender.addSponsor(AccountAddress.fromBase58(sponsor)).build();
   const sponsored = await Transaction.sponsor(signable, sponsorSigner);
   return { transaction: jsonSafe(Transaction.toJSON(sponsored)), ticket, expiry, memo, receipt };
 }
@@ -114,7 +114,14 @@ export async function verifySubmitted({ requirements: req, payload, sponsor, nod
   if (t.memo !== receiptMemo(receipt) && t.memo !== memoFor(s.ticket)) return bad('invalid_payload', 'the ticket does not match the transaction\'s memo');
   if (!(o.time > now - FRESH_SECONDS * 1000)) return bad('invalid_payload', 'the transaction is too old to pay for a new request');
   if (!(o.time >= notBefore)) return bad('invalid_payload', 'the transaction landed before this facilitator started, so it may already have paid for a request');
-  return { isValid: true, payer: o.sender, hash: s.hash };
+  // Co-signed (extra.coSignAbove): the sender's account threshold, read now (the chain demanded that many signatures).
+  const info = typeof node.accountInfo === 'function' ? await node.accountInfo(o.sender).catch(() => null) : null;
+  if (req.extra?.coSignAbove !== undefined) {
+    if (!info) return bad('invalid_payload', 'the sender account could not be read to check its signatures');
+    const coSign = coSignRule(req, t.amount, info);
+    if (coSign) return bad('invalid_payload', coSign);
+  }
+  return { isValid: true, payer: o.sender, hash: s.hash, ...(info ? { signers: signersOf(info) } : {}) };
 }
 
 // Hashes that already paid for a request, kept as long as they would still be fresh enough to be accepted.
