@@ -8,6 +8,12 @@
 //                                  0.001 CCD) of ASSET (default CCD) to PAY_TO, COUNT times, sponsored by SPONSOR_ADDRESS
 //                                  (SPONSOR_KEY in process, or the deployed facilitator at FACILITATOR_URL).
 //                                  Testnet only; keys come from repository secrets, never from the code or the log.
+//   node scripts/testnet.js attacks   the attacks a facilitator must refuse, against the deployed one (FACILITATOR_URL,
+//                                  default ccd-facilitator.fizzl.eu): a payment signed with another key, the transfer
+//                                  sent to another account than payTo, less than asked, another asset, an expired one,
+//                                  a sponsor that isn't the facilitator's, and a real payment to the demo seller sent
+//                                  twice. Only the last moves money (0.001 test CCD, once). Needs BUYER_ADDRESS and
+//                                  BUYER_KEY; writes the report to ATTACK_REPORT (JSON) when set. Exit 1 if one gets through.
 import { generateKeyPairSync } from 'node:crypto';
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createNode } from '../src/node.js';
@@ -142,4 +148,66 @@ async function buy() {
   ok(`adults only, with the proof: paid ${sold.body.transaction}; buyer ${sold.body.buyer?.status} (${sold.body.buyer?.facts?.join(', ')})`);
 }
 
-try { await (mode === 'buy' ? buy() : mode === 'pay' ? pay() : read()); } catch (err) { fail(err?.message ?? String(err)); }
+// attacks: each must be refused by the deployed facilitator's /verify (or, for the replay, by the seller and /settle).
+// A refusal for the reason expected is "held"; any other refusal is "refused" (still no money moved, but the check
+// that should have caught it didn't run first); a valid answer is "through" and fails the run.
+async function attacks() {
+  const missing = ['BUYER_ADDRESS', 'BUYER_KEY'].filter((k) => !process.env[k]?.trim());
+  if (missing.length) return fail(`set ${missing.join(', ')} (repository secrets)`);
+  const remote = process.env.FACILITATOR_URL?.trim().replace(/\/+$/, '') || 'https://ccd-facilitator.fizzl.eu';
+  const buyer = process.env.BUYER_ADDRESS.trim();
+  const signer = buildBasicAccountSigner(process.env.BUYER_KEY.trim());
+  const supported = await (await fetch(`${remote}/supported`, { signal: AbortSignal.timeout(30_000) })).json();
+  const sponsor = supported.kinds?.find((k) => k.network === TESTNET)?.extra?.feePayer;
+  if (!sponsor) return fail(`${remote}/supported names no testnet sponsor`);
+  const demo = `${remote}/demo/paid`;
+  const first = await fetch(demo, { signal: AbortSignal.timeout(60_000) });
+  const required = JSON.parse(Buffer.from(first.headers.get('payment-required') || '', 'base64').toString('utf8'));
+  const req = required.accepts?.find((x) => x.network === TESTNET && x.scheme === 'exact');
+  if (!req) return fail('the demo seller offers no Concordium testnet option');
+  const post = async (path, body) => {
+    const res = await fetch(`${remote}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(150_000) });
+    return res.json().catch(() => ({ isValid: false, invalidReason: `HTTP ${res.status}` }));
+  };
+  const verify = (requirements, payload) => post('/verify', { x402Version: 2, paymentPayload: { x402Version: 2, accepted: requirements, payload }, paymentRequirements: requirements });
+  const nonce = await node.nextNonce(buyer);
+  const build = (over = {}, opts = {}) => buildPayment({ requirements: { ...req, ...over }, sender: buyer, nonce, signer: opts.signer ?? signer, now: opts.now });
+  const other = KNOWN === req.payTo ? sponsor : KNOWN;
+  const stranger = buildBasicAccountSigner(generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32).toString('hex'));
+  const cases = [
+    ['signed with another key', 'invalid_exact_signature', req, await build({}, { signer: stranger })],
+    ['paid to another account than payTo', 'invalid_exact_recipient_mismatch', req, await build({ payTo: other })],
+    ['less than asked', 'invalid_exact_amount_mismatch', req, await build({ amount: String(BigInt(req.amount) - 1n) })],
+    ['another asset than asked', 'invalid_exact_asset_mismatch', { ...req, asset: 'EURR', extra: { ...req.extra, decimals: 6 } }, await build()],
+    ['expired', 'invalid_exact_expired', req, await build({}, { now: Date.now() - 10 * 60 * 1000 })],
+    ['a sponsor that is not the facilitator', 'invalid_payment_requirements', { ...req, extra: { ...req.extra, feePayer: other } }, await build({ extra: { ...req.extra, feePayer: other } })],
+  ];
+  const results = [];
+  for (const [attack, expected, requirements, payload] of cases) {
+    const v = await verify(requirements, payload);
+    const outcome = v.isValid ? 'through' : v.invalidReason === expected ? 'held' : 'refused';
+    results.push({ attack, expected, got: v.isValid ? 'valid' : v.invalidReason, outcome });
+    (outcome === 'through' ? fail : ok)(`${attack}: ${outcome} (${v.isValid ? 'valid' : v.invalidReason})`);
+  }
+  // The replay: one real payment to the demo seller, then the same PAYMENT-SIGNATURE again, and the same payment to
+  // /settle: the seller must not serve it twice and the chain must not take it twice.
+  const payload = await buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer });
+  const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload })).toString('base64');
+  const paid = await fetch(demo, { headers: { 'payment-signature': header }, signal: AbortSignal.timeout(150_000) });
+  const paidBody = await paid.json().catch(() => ({}));
+  if (paid.status !== 200) return fail(`the real payment for the replay test: ${paid.status} ${paidBody.error ?? ''}`);
+  ok(`real payment ${paidBody.transaction}`);
+  const again = await fetch(demo, { headers: { 'payment-signature': header }, signal: AbortSignal.timeout(150_000) });
+  const replay = again.status === 200 ? 'through' : 'held';
+  results.push({ attack: 'the same payment sent to the seller twice', expected: 'not served again', got: `HTTP ${again.status}`, outcome: replay });
+  (replay === 'through' ? fail : ok)(`replay at the seller: ${replay} (HTTP ${again.status})`);
+  const settle2 = await post('/settle', { x402Version: 2, paymentPayload: { x402Version: 2, accepted: req, payload }, paymentRequirements: req });
+  const s2 = settle2.success ? 'through' : 'held';
+  results.push({ attack: 'the same payment settled twice', expected: 'refused (nonce used)', got: settle2.success ? `settled ${settle2.transaction}` : settle2.errorReason, outcome: s2 });
+  (s2 === 'through' ? fail : ok)(`replay at /settle: ${s2} (${settle2.success ? 'settled' : settle2.errorReason})`);
+  const report = { v: 1, at: new Date().toISOString(), network: TESTNET, facilitator: remote, sponsor, payment: paidBody.transaction, held: results.filter((r) => r.outcome === 'held').length, refused: results.filter((r) => r.outcome === 'refused').length, through: results.filter((r) => r.outcome === 'through').length, results };
+  ok(`${report.held} held, ${report.refused} refused for another reason, ${report.through} through, of ${results.length}`);
+  if (process.env.ATTACK_REPORT) (await import('node:fs')).writeFileSync(process.env.ATTACK_REPORT, `${JSON.stringify(report, null, 2)}\n`);
+}
+
+try { await (mode === 'buy' ? buy() : mode === 'pay' ? pay() : mode === 'attacks' ? attacks() : read()); } catch (err) { fail(err?.message ?? String(err)); }

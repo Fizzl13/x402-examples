@@ -1,6 +1,7 @@
 # concordium-testnet: the facilitator against the live Concordium testnet.
 # On a pull request (and by hand, mode "read"): read-only checks, no keys.
-# Daily (10:37 UTC): an x402 buyer buys the demo seller's answer (/demo/paid, 0.001 test CCD) through the deployed
+# Daily (10:37 UTC): the attacks a facilitator must refuse (scripts/testnet.js attacks: six forged or wrong payments
+# to /verify, and one real payment sent twice), then an x402 buyer buys the demo seller's answer (/demo/paid, 0.001 test CCD) through the deployed
 # facilitator, so a broken deploy, an empty sponsor or a changed node shows up as a failed run (GitHub mails the owner);
 # it also shows on the facilitator's page, with what Concordium says about the seller.
 # By hand with mode "pay": real testnet payments (count, 0.001 CCD each by default), sponsored by the facilitator's
@@ -17,10 +18,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "read (no keys), pay (testnet payments), buy (an x402 buyer against the demo seller) or official (the same buy with x402's own @x402/concordium client)"
+        description: "read (no keys), pay (testnet payments), buy (an x402 buyer against the demo seller), official (the same buy with x402's own @x402/concordium client) or attacks (what the facilitator must refuse)"
         default: read
         type: choice
-        options: [read, pay, buy, official]
+        options: [read, pay, buy, official, attacks]
       asset:
         description: "CCD or a testnet PLT id (e.g. EURR)"
         default: CCD
@@ -86,3 +87,15 @@ jobs:
         run: |
           npm install --no-save --ignore-scripts @x402/concordium@2.30.0 @x402/fetch@2.30.0
           node scripts/official-client.mjs
+      - name: Attacks the facilitator must refuse
+        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'attacks') || github.event_name == 'schedule'
+        env:
+          BUYER_ADDRESS: ${{ secrets.CCD_TESTNET_BUYER_ADDRESS }}
+          BUYER_KEY: ${{ secrets.CCD_TESTNET_BUYER_KEY }}
+          FACILITATOR_URL: https://ccd-facilitator.fizzl.eu
+          ATTACK_REPORT: attack-report.json
+        run: node scripts/testnet.js attacks
+      - name: The attack report
+        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'attacks') || github.event_name == 'schedule')
+        uses: actions/upload-artifact@v7
+        with: { name: attack-report, path: concordium-facilitator/attack-report.json, if-no-files-found: ignore }
