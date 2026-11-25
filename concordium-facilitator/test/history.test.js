@@ -49,7 +49,7 @@ test('the page lists the latest payments with links, and shows a dash without hi
   const recent = [sponsoredPayment(FIRST, SPONSOR)];
   const html = page({ network: TESTNET, sponsor: SPONSOR, history: { sponsored: 1, sponsored_today: 1, fees_ccd: '4.430978', recent, partial: false } });
   assert.match(html, /Latest payments/);
-  assert.ok(html.includes(`dhash=${FIRST.transactionHash}`));
+  assert.ok(html.includes(`/transaction/${FIRST.transactionHash}`));
   assert.match(html, /0\.001 CCD/);
   assert.doesNotMatch(page({ network: TESTNET, sponsor: SPONSOR }), /Latest payments/);
 });

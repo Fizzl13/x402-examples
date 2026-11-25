@@ -21,6 +21,8 @@
 //                     transaction themselves; see src/sponsor-first.js) | off
 //   PUBLIC_URL        optional: this service's https URL, named in /supported as kinds[].extra.prepare
 //   DEMO_PAY_TO       testnet only: the demo seller's payTo (default agent #993's wallet), or off
+//   JUDGE_BUYER_ADDRESS, JUDGE_BUYER_KEY  testnet only: a test account of this service's own that pays the demo seller
+//                     in the judge's run (GET /judge, src/judge.js); both unset: no judge page
 //   WALLET_PROXY      optional: Concordium wallet proxy for the payment history on the page (default per network)
 //   PORT              HTTP port (default 10000)
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
@@ -77,6 +79,10 @@ const app = createApp({
     // The owner's zero-knowledge proof (18 or older, EU resident), made with x402 Doctor's /concordium-proof.html.
     proof: readFileSync(new URL('./demo/concordium-proof.json', import.meta.url)),
   } : null,
+  // The judge's run: testnet, with the demo seller, paid from a test account this service holds the key of.
+  judge: network.endsWith('0c0b3fd0f27') && /^[1-9A-HJ-NP-Za-km-z]{50}$/.test(env.JUDGE_BUYER_ADDRESS?.trim() ?? '') && /^[0-9a-fA-F]{64}$/.test(env.JUDGE_BUYER_KEY?.trim() ?? '')
+    ? { buyer: env.JUDGE_BUYER_ADDRESS.trim(), signer: buildBasicAccountSigner(env.JUDGE_BUYER_KEY.trim()) }
+    : null,
 });
 // GET /mandate: the owner gives their agent a mandate and pulls it back (mandate/routes.js); our own node for this
 // network, the other made when first used. The phone kill switch is sponsored by this facilitator's sponsor, on its

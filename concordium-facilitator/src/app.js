@@ -1,6 +1,7 @@
 // The facilitator's HTTP API (x402 v2 facilitator routes): GET /supported, POST /verify, POST /settle, GET /health.
 // It sponsors only payments to the sellers in `sellers` (when given) and at most `dailyLimit` settlements a day, so a
 // stranger can't spend the sponsor's CCD on fees by paying themselves.
+import { createJudge, judgePage } from './judge.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment } from './scheme.js';
@@ -32,7 +33,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -179,6 +180,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       return withAgent(withBuyer(withIdentity(s.detail ? { ...s, errorMessage: String(s.detail), detail: undefined } : s, id), buyer), agent);
     } finally { settling.delete(key); }
   }
+
+  // The judge's run (src/judge.js): testnet, with the demo seller and a testnet buyer key of this service's own.
+  const judge = judgeKey && demo && identity ? createJudge({ network, node, identity, buyer: judgeKey.buyer, signer: judgeKey.signer, sponsor, demo, settle: (r, p, url) => settleOne(r, p, url), now }) : null;
 
   // The sponsor-first payload: the buyer's wallet already sent the transaction /prepare signed. Nothing is submitted
   // here; the transaction is checked on chain and used for at most one request.
@@ -392,6 +396,29 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (demo && req.method === 'GET' && path === '/.well-known/agent-card.json') {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...OPEN });
         return res.end(demo.card);
+      }
+      if (judge && req.method === 'GET' && path === '/judge') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        return res.end(judgePage());
+      }
+      if (judge && req.method === 'POST' && path === '/judge/run') {
+        const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
+        const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
+        const visitor = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+        const r = await judge.run((publicUrl || `${proto}://${host}`).replace(/\/+$/, ''), visitor);
+        return json(res, r.ok || r.steps ? 200 : 429, r);
+      }
+      // /demo/borrowed: a seller that shows the demo agent's badge but asks to be paid at another account. It exists
+      // only to be refused (the judge's run, and anyone checking it with x402 Doctor): it never takes a payment.
+      if (judge && req.method === 'GET' && path === '/demo/borrowed') {
+        const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
+        const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
+        const resource = { url: `${proto}://${host}${path}`, description: 'Demo: a seller showing a borrowed Verified by Concordium badge (its payTo is not the agent\'s wallet). It takes no payments.', mimeType: 'application/json' };
+        const requirements = { scheme: 'exact', network, amount: demo.amount ?? '1000', asset: demo.asset ?? 'CCD', payTo: judge.borrowedPayTo, maxTimeoutSeconds: 120, extra: { feePayer: sponsor } };
+        const paid = req.headers['payment-signature'] || req.headers['x-payment'];
+        const body = { x402Version: 2, error: paid ? 'this demo seller only exists to be refused; it takes no payments' : 'payment required', resource, accepts: [requirements] };
+        res.writeHead(402, { 'content-type': 'application/json', 'payment-required': Buffer.from(JSON.stringify(body)).toString('base64'), 'cache-control': 'no-store' });
+        return res.end(JSON.stringify(body));
       }
       // /demo/adult: the same seller, selling only to buyers who prove they are 18 or older (extra.buyerProof).
       const adult = path === '/demo/adult' && Boolean(buyerProof);

@@ -97,7 +97,7 @@ async function pay() {
     ok(`payment ${i}: verify valid, payer ${v.payer}`);
     const st = remote ? await post('/settle', body) : await settlePayment({ requirements: req, payload, sponsor: e('SPONSOR_ADDRESS'), sponsorSigner: buildBasicAccountSigner(e('SPONSOR_KEY')), node });
     if (!st.success) return fail(`payment ${i}: settle: ${st.errorReason} ${st.errorMessage ?? st.detail ?? ''} ${st.transaction}`);
-    ok(`payment ${i}: settled ${st.transaction} (https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=${st.transaction})`);
+    ok(`payment ${i}: settled ${st.transaction} (https://ccdexplorer.io/testnet/transaction/${st.transaction})`);
   }
 }
 
@@ -127,7 +127,7 @@ async function buy() {
   const { req, status, body } = await purchase(url);
   ok(`402: ${req.amount} ${req.asset} to ${req.payTo.slice(0, 8)}…, fee payer ${req.extra?.feePayer?.slice(0, 8)}…`);
   if (status !== 200) return fail(`paid request: ${status} ${body.error ?? ''}`);
-  ok(`paid: ${body.transaction} (https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=${body.transaction})`);
+  ok(`paid: ${body.transaction} (https://ccdexplorer.io/testnet/transaction/${body.transaction})`);
   const id = body.identity;
   ok(`seller: ${id?.outcome ?? 'not reported'}${id?.agent ? ` (agent ${id.agent.tokenId ?? id.agent.tokenAddress}: ${id.agent.outcome}${id.agent.reason ? `, ${id.agent.reason}` : ''})` : ''}`);
   // The demo seller serves its owner's zero-knowledge proof; a seller without one just has none to report.

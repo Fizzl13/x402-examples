@@ -3,8 +3,8 @@
 import { NETWORKS } from './scheme.js';
 
 const NAMES = {
-  'ccd:9dd9ca4d19e9393877d2c44b70f89acb': { name: 'Concordium mainnet', scan: 'https://ccdscan.io' },
-  'ccd:4221332d34e1694168c2a0c0b3fd0f27': { name: 'Concordium testnet', scan: 'https://testnet.ccdscan.io' },
+  'ccd:9dd9ca4d19e9393877d2c44b70f89acb': { name: 'Concordium mainnet', scan: 'https://ccdexplorer.io/mainnet' },
+  'ccd:4221332d34e1694168c2a0c0b3fd0f27': { name: 'Concordium testnet', scan: 'https://ccdexplorer.io/testnet' },
 };
 // The first payment this facilitator settled, per network (shown as proof it works).
 const FIRST = {
@@ -25,10 +25,10 @@ function recentTable(history, net, tx, acct) {
 
 export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sellersOnly = false, base = '', history = null, identityMode = 'report', demo = false, buyerProof = false, statement = false, feeCredit = null }) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
-  const net = NAMES[network] ?? { name: network, scan: 'https://ccdscan.io' };
+  const net = NAMES[network] ?? { name: network, scan: 'https://ccdexplorer.io/mainnet' };
   const first = FIRST[network];
-  const tx = (h) => `${net.scan}/?dcount=1&dentity=transaction&dhash=${h}`;
-  const acct = (a) => `${net.scan}/?dcount=1&dentity=account&daddress=${a}`;
+  const tx = (h) => `${net.scan}/transaction/${h}`;
+  const acct = (a) => `${net.scan}/account/${a}`;
   const url = base || 'https://&lt;this host&gt;';
   const requirements = JSON.stringify({
     scheme: 'exact', network, amount: '10000', asset: 'CCD', payTo: '<your Concordium account>',
