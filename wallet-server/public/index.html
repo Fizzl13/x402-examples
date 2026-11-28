@@ -288,6 +288,17 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .hello .ccdtag { margin-left: 0; font-family: "Lexend", Arial, sans-serif; }
 #app:not([data-tab="overview"]) .hello { display: none; }
 .agentccd .ccdtag { margin-left: 0; margin-right: 6px; }
+.extras { margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 14px; }
+.agentrow .extras { margin: 4px 16px 12px; }
+.extras > summary { cursor: pointer; list-style: none; padding: 10px 14px; font-size: 12px; font-weight: 700; color: var(--soft); }
+.extras > summary::-webkit-details-marker { display: none; }
+.extras > summary::before { content: "+ "; color: var(--mint); }
+.extras[open] > summary::before { content: "– "; }
+.extras > summary span { color: var(--dim); font-weight: 400; margin-left: 4px; }
+.extra { padding: 10px 14px 12px; border-top: 1px solid var(--line); }
+.extra b { color: var(--text); font-size: 13px; }
+.extra p { margin: 3px 0 8px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.agentrow .extra .btns { padding: 0; }
 .ccdtag { font-size: 10px; font-weight: 700; letter-spacing: 1.2px; border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; white-space: nowrap; text-transform: uppercase; }
 .ccdtag.ok { color: #8fd3ff; } .ccdtag.mid { color: var(--amber); } .ccdtag.bad { color: var(--rose); }
 .newtag { font-size: 10px; font-weight: 700; letter-spacing: 1.5px; color: #021; background: var(--amber); border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: middle; }
@@ -1111,6 +1122,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   let CCD_ID = false; // Concordium ID (the owner proves who they are, src/concordium-id.js): set from /api/config below
   let CCD_BADGES = false; // an agent's own Concordium badge, made here (src/concordium-agent-badge.js)
   const openAgents = new Set(); // compact agent rows the owner opened (kept through the refresh)
+  const openExtras = new Set(); // agents whose "Optional extras" box is open (kept through the refresh)
   const triedSite = new Set(); // agents without a site we tried to fill in once (this page load)
 
   let api = async function (method, path, body) {
@@ -2779,7 +2791,10 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     try { await api("POST", `/api/approvals/${encodeURIComponent(b.dataset.id)}`, { decision: b.dataset.decision }); } finally { refresh(); }
   });
   // Compact rows: remember which ones are open, so the refresh every few seconds doesn't close them.
-  $("#agents").addEventListener("toggle", (e) => { const d = e.target.closest("details[data-agent]"); if (d) d.open ? openAgents.add(d.dataset.agent) : openAgents.delete(d.dataset.agent); }, true);
+  $("#agents").addEventListener("toggle", (e) => {
+    if (e.target.matches?.("details.extras")) { const x = e.target; x.open ? openExtras.add(x.dataset.extras) : openExtras.delete(x.dataset.extras); return; }
+    const d = e.target.closest("details[data-agent]"); if (d) d.open ? openAgents.add(d.dataset.agent) : openAgents.delete(d.dataset.agent);
+  }, true);
   $("#agentFilter").addEventListener("input", () => { if (state) render(); });
   // The on-chain limit for one agent: turned on from the owner's own wallet (an approval, then the limit), checked,
   // topped up by the server's charger, stopped. Messages are kept per agent, so the list's refresh doesn't wipe them.
@@ -3343,28 +3358,37 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       const st = a.paused ? ["paused", "var(--dim)"] : pending.some((p) => p.agent === a.id) ? ["waiting for you", "var(--amber)"] : ["active", "var(--mint)"];
       const spent = Object.entries(a.spent || {}).map(([t, v]) => `${t === "USDC" ? money(v) : v} ${t}`).join(" · ") || "nothing yet";
       const host = (() => { try { return a.site ? new URL(a.site).host : null; } catch { return null; } })();
-      const siteLine = `<div class="note agentsite">${host ? `<a href="${esc(a.site)}" target="_blank" rel="noopener noreferrer nofollow">${esc(host)} ↗</a> · <button class="link" type="button" data-act="site" data-id="${esc(a.id)}" data-site="${esc(a.site)}">change</button>` : `<button class="link" type="button" data-act="site" data-id="${esc(a.id)}" data-site="">+ Link the app or website this agent runs in (optional)</button>`}</div>`;
+      // Each optional feature is either set (a status line) or offered once, in plain words, under "Optional extras".
+      const offers = [];
+      const offer = (title, text, actions) => offers.push(`<div class="extra"><b>${title}</b><p>${text}</p><div class="btns">${actions}</div></div>`);
+      const siteLine = host ? `<div class="note agentsite">Runs in: <a href="${esc(a.site)}" target="_blank" rel="noopener noreferrer nofollow">${esc(host)} ↗</a> · <button class="link" type="button" data-act="site" data-id="${esc(a.id)}" data-site="${esc(a.site)}">change</button></div>` : "";
+      if (!host) offer("Where it runs", "Add the app or website this agent works in, so you can tell your agents apart.", `<button class="button ghost small" type="button" data-act="site" data-id="${esc(a.id)}" data-site="">Add</button>`);
       // The agent's mandate (x402 authority draft): budget, sellers, until when, what for; the wallet holds it to them.
       const md = a.mandate;
       const sellers = (r) => (r[0] === "*" ? "any seller" : r.length === 1 ? `${r[0].slice(0, 6)}…${r[0].slice(-4)}` : `${r.length} sellers`);
       const mandateLine = !s.mandates ? "" : md
         ? `<div class="note agentmandate">Mandate: <b style="color:#fff">${esc(money(md.left))} of ${esc(money(md.cap))} left</b>${md.perPayment ? ` · max ${esc(money(md.perPayment))} per payment` : ""} · ${esc(sellers(md.recipients))} · ${md.expired ? `<span style="color:var(--amber)">expired ${esc(md.notAfter.slice(0, 10))}</span>` : `until ${esc(md.notAfter.slice(0, 10))}`} · for: ${esc(md.purpose)} · <button class="link" type="button" data-act="mandate" data-id="${esc(a.id)}">new</button> · <button class="link" type="button" data-act="mandate-end" data-id="${esc(a.id)}">end</button></div>`
-        : `<div class="note agentmandate"><button class="link" type="button" data-act="mandate" data-id="${esc(a.id)}">+ Give this agent a mandate: a budget, which sellers, until when (optional)</button></div>`;
+        : "";
+      if (s.mandates && !md) offer("Spending mandate", "Give this agent a budget, the sellers it may pay and an end date. It can't pay outside them.", `<button class="button ghost small" type="button" data-act="mandate" data-id="${esc(a.id)}">Set up</button>`);
       // The on-chain limit (src/allowance.js): the owner's USDC stays in their wallet, and the agent's wallet is topped
       // up to a small float within a limit a day that the chain keeps, so a leaked key can take at most that.
       const om = onchainMsg.get(a.id);
-      const onchainLine = !s.onchain ? "" : `<div class="note agentonchain" id="oc-${esc(a.id)}">${a.allowanceOwner
-        ? `On-chain limit: <b style="color:var(--mint)">on</b>, from your wallet ${esc(a.allowanceOwner.slice(0, 6))}…${esc(a.allowanceOwner.slice(-4))} · <button class="link" type="button" data-act="onchain-check" data-id="${esc(a.id)}">check</button> · <button class="link" type="button" data-act="onchain-topup" data-id="${esc(a.id)}">top up now</button> · <button class="link" type="button" data-act="onchain-stop" data-id="${esc(a.id)}">stop</button>`
-        : `<button class="link" type="button" data-act="onchain-on" data-id="${esc(a.id)}">+ Put this agent's limit on the chain: your USDC stays in your wallet, and a leaked key can take at most the limit (optional)</button>`}${om ? `<div class="msg ${esc(om.cls)}" role="status">${esc(om.text)}</div>` : ""}</div>`;
+      const onchainLine = !s.onchain || !a.allowanceOwner ? "" : `<div class="note agentonchain" id="oc-${esc(a.id)}">On-chain limit: <b style="color:var(--mint)">on</b>, from your wallet ${esc(a.allowanceOwner.slice(0, 6))}…${esc(a.allowanceOwner.slice(-4))} · <button class="link" type="button" data-act="onchain-check" data-id="${esc(a.id)}">check</button> · <button class="link" type="button" data-act="onchain-topup" data-id="${esc(a.id)}">top up now</button> · <button class="link" type="button" data-act="onchain-stop" data-id="${esc(a.id)}">stop</button>${om ? `<div class="msg ${esc(om.cls)}" role="status">${esc(om.text)}</div>` : ""}</div>`;
+      if (s.onchain && !a.allowanceOwner) offer("Limit on the blockchain", "Your USDC stays in your own wallet. If this agent's key ever leaks, it can take at most this limit.", `<button class="button ghost small" type="button" data-act="onchain-on" data-id="${esc(a.id)}">Turn on</button><div id="oc-${esc(a.id)}" style="flex-basis:100%">${om ? `<div class="msg ${esc(om.cls)}" role="status">${esc(om.text)}</div>` : ""}</div>`);
       // The agent's Concordium badge: linked only when its registry owner is the owner's proven Concordium ID.
       const cb = a.concordium;
-      const badgeLine = !(CCD_ID || cb) ? "" : `<div class="note agentccd">${cb
-        ? `<span class="ccdtag ok" title="Agent #${esc(cb.tokenId ?? "?")} in Concordium's Agent Registry (${esc(cb.network)}), owned by the account you proved your identity with">✓ Concordium #${esc(cb.tokenId ?? "?")}</span>owned by ${me?.concordiumId ? `you (${esc(me.concordiumId.name ?? me.concordiumId.firstName)})` : "your Concordium ID"}${cb.walletBound ? " · this agent's wallet is bound to the badge" : ""} · <button class="link" type="button" data-act="badge-remove" data-id="${esc(a.id)}">remove</button>`
-        : me?.concordiumId && CCD_BADGES && ["register", "pin"].includes(a.concordiumCard?.stage) ? `Making its own Concordium badge · <a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">continue</a>`
-        : me?.concordiumId && CCD_BADGES ? `<a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">+ Give this agent its own Concordium badge</a> · <button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">or link one it has</button>`
-        : me?.concordiumId ? `<button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">+ Link this agent's Concordium badge (optional)</button>`
-        : `<a href="#ccdIdCard" style="text-decoration:underline">Link your Concordium ID</a> to add this agent's Concordium badge (optional)`}</div>`;
-      const buttons = `${siteLine}${badgeLine}${mandateLine}${onchainLine}<div class="btns"><button class="button ${a.paused ? "primary" : "ghost"} small" data-act="pause" data-id="${esc(a.id)}" data-paused="${a.paused}">${a.paused ? "Resume" : "Pause"}</button><button class="button ghost small" data-act="remove" data-id="${esc(a.id)}">Remove</button></div>`;
+      const making = me?.concordiumId && CCD_BADGES && ["register", "pin"].includes(a.concordiumCard?.stage);
+      const badgeLine = cb
+        ? `<div class="note agentccd"><span class="ccdtag ok" title="Agent #${esc(cb.tokenId ?? "?")} in Concordium's Agent Registry (${esc(cb.network)}), owned by the account you proved your identity with">✓ Concordium #${esc(cb.tokenId ?? "?")}</span>owned by ${me?.concordiumId ? `you (${esc(me.concordiumId.name ?? me.concordiumId.firstName)})` : "your Concordium ID"}${cb.walletBound ? " · this agent's wallet is bound to the badge" : ""} · <button class="link" type="button" data-act="badge-remove" data-id="${esc(a.id)}">remove</button></div>`
+        : making ? `<div class="note agentccd">Making its own Concordium badge · <a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">continue</a></div>` : "";
+      if (!cb && !making && CCD_ID) {
+        const why = "A public badge from Concordium that shows a verified person stands behind this agent. Sellers can check it before they serve your agent.";
+        if (me?.concordiumId && CCD_BADGES) offer("Verified badge", why, `<a class="button primary small" href="/concordium-agent?agent=${encodeURIComponent(a.id)}">Make one (free)</a><button class="button ghost small" type="button" data-act="badge" data-id="${esc(a.id)}">I already have one</button>`);
+        else if (me?.concordiumId) offer("Verified badge", why, `<button class="button ghost small" type="button" data-act="badge" data-id="${esc(a.id)}">Add its badge</button>`);
+        else offer("Verified badge", `${why} First prove who you are, once, with your Concordium wallet.`, `<a class="button ghost small" href="#ccdIdCard">Prove who I am</a>`);
+      }
+      const extras = offers.length ? `<details class="extras" data-extras="${esc(a.id)}"${openExtras.has(a.id) ? " open" : ""}><summary>Optional extras <span>${offers.length}</span></summary>${offers.join("")}</details>` : "";
+      const buttons = `${siteLine}${badgeLine}${mandateLine}${onchainLine}${extras}<div class="btns"><button class="button ${a.paused ? "primary" : "ghost"} small" data-act="pause" data-id="${esc(a.id)}" data-paused="${a.paused}">${a.paused ? "Resume" : "Pause"}</button><button class="button ghost small" data-act="remove" data-id="${esc(a.id)}">Remove</button></div>`;
       if (compact) return `<details class="card agentrow" data-agent="${esc(a.id)}"${openAgents.has(a.id) ? " open" : ""}><summary><span class="rowdot" style="color:${st[1]}" aria-hidden="true"></span><span class="name">${esc(a.name)}</span><span class="state" style="color:${st[1]}">${st[0]}</span><span class="meta">spent ${esc(spent)} · seen ${a.lastSeen ? time(a.lastSeen) : "never"}</span></summary>${buttons}</details>`;
       return `<article class="card agent"><header><span class="tag">${esc(a.name)}</span><span class="state" style="color:${st[1]}"><span class="dot"></span>${st[0]}</span></header><div class="note">spent this window: <b style="color:#fff">${esc(spent)}</b></div><div class="note">last seen: ${a.lastSeen ? time(a.lastSeen) : "never"}</div>${buttons}</article>`;
     }).join("") : `<div class="card empty">No agent called “${esc(q)}”.</div>`) : `<div class="card empty">No agents yet. Connect your AI assistant below: the easiest way is a code from your agent, no keys to copy.</div>`;
