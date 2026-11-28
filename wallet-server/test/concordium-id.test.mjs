@@ -136,11 +136,15 @@ test("the dashboard: Hello, Joe; an agent's badge only when the registry names t
     assert.equal((await call("PUT", `/api/agents/${agent.id}/concordium`, { badge: BADGE_OK })).status, 409, "no Concordium ID yet");
 
     const ch = (await call("POST", "/api/concordium-id/challenge", { network: "mainnet", account: ACCOUNT })).body;
-    const linked = await call("POST", "/api/concordium-id", { nonce: ch.nonce, presentation: presentation(ch.challenge) });
+    // As the identity has it (mainnet, 28 Nov 2026): every given name, in capitals. Greeted as "Frits" everywhere.
+    const linked = await call("POST", "/api/concordium-id", { nonce: ch.nonce, presentation: presentation(ch.challenge, { name: "FRITS HERMAN" }) });
     assert.equal(linked.status, 200);
-    assert.equal(linked.body.concordiumId.firstName, "Joe");
+    assert.equal(linked.body.concordiumId.firstName, "FRITS HERMAN");
+    assert.equal(linked.body.concordiumId.name, "Frits", "the proof page greets with it");
+    assert.equal((await call("GET", "/api/concordium-id")).body.linked.name, "Frits");
     const me = (await call("GET", "/api/me")).body;
-    assert.equal(me.concordiumId.firstName, "Joe");
+    assert.equal(me.concordiumId.firstName, "FRITS HERMAN");
+    assert.equal(me.concordiumId.name, "Frits", "the dashboard greets with it");
     assert.deepEqual(me.concordiumId.facts, ["adult"]);
     assert.equal(me.concordiumId.credential, undefined, "only what the page shows");
 

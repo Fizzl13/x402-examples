@@ -2,6 +2,7 @@
 // dashboard uses /api/* with the session cookie (the owner with the password,
 // customers with their wallet); Telegram posts button taps and /start links
 // to /telegram/webhook. Every request works only on its own account.
+import { friendlyName } from "./concordium-id.js";
 import express from "express";
 import { PASS_TIERS } from "./pass.js";
 import { PAY_CHAINS } from "./accounts.js";
@@ -527,7 +528,9 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
   // ---------- Concordium ID: the person behind the account, proven with their own Concordium wallet ----------
   // (src/concordium-id.js; the page /concordium-id asks the wallet). The first name greets them on the dashboard, and
   // an agent's Concordium badge is linked only when the registry names that same account as the agent's owner.
-  const shownId = (id) => id ? { firstName: id.firstName, facts: id.facts ?? [], network: id.network, account: id.account, provedAt: id.provedAt } : null;
+  // The greeting is worked out from the proven first name each time: the stored record keeps the name only as the
+  // identity has it ("FRITS HERMAN"), so a greeting saved with it would be lost (28 Nov 2026, the first real link).
+  const shownId = (id) => id ? { firstName: id.firstName, name: friendlyName(id.firstName) ?? id.firstName, facts: id.facts ?? [], network: id.network, account: id.account, provedAt: id.provedAt } : null;
   const noId = (res) => res.status(503).json({ error: "unavailable", message: "Concordium ID isn't turned on on this server." });
   owner.get("/concordium-id", wrap(async (req, res) => res.set("cache-control", "no-store").json({ enabled: !!concordiumId?.enabled, linked: shownId(await accounts.concordiumIdOf(req.account)), walletConnect: wcProjectId })));
   owner.post("/concordium-id/challenge", wrap(async (req, res) => {
