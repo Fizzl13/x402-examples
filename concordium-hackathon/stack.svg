@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" font-family="Inter, Helvetica, Arial, sans-serif">
+  <rect width="1200" height="560" fill="#0b1416"/>
+  <text x="600" y="48" text-anchor="middle" font-size="28" font-weight="700" fill="#e8f3f0">Trusted payments for AI agents on Concordium</text>
+
+  <!-- Agent -->
+  <rect x="40" y="200" width="200" height="160" rx="18" fill="#12221f" stroke="#2b4a43" stroke-width="2"/>
+  <text x="140" y="250" text-anchor="middle" font-size="22" font-weight="700" fill="#e8f3f0">AI agent</text>
+  <text x="140" y="280" text-anchor="middle" font-size="15" fill="#9fb8b1">wants to pay an</text>
+  <text x="140" y="300" text-anchor="middle" font-size="15" fill="#9fb8b1">x402 seller</text>
+  <text x="140" y="335" text-anchor="middle" font-size="14" fill="#61f5c3">owner approves on phone</text>
+
+  <!-- Seller -->
+  <rect x="960" y="200" width="200" height="160" rx="18" fill="#12221f" stroke="#2b4a43" stroke-width="2"/>
+  <text x="1060" y="250" text-anchor="middle" font-size="22" font-weight="700" fill="#e8f3f0">Seller</text>
+  <text x="1060" y="280" text-anchor="middle" font-size="15" fill="#9fb8b1">402: price, payTo,</text>
+  <text x="1060" y="300" text-anchor="middle" font-size="15" fill="#9fb8b1">USDR or CCD</text>
+  <text x="1060" y="335" text-anchor="middle" font-size="14" fill="#61f5c3">badge #, ZK proof</text>
+
+  <!-- Layers -->
+  <g>
+    <rect x="290" y="90" width="620" height="120" rx="18" fill="#0f2a25" stroke="#61f5c3" stroke-width="2"/>
+    <text x="320" y="128" font-size="15" font-weight="700" fill="#61f5c3">1 · CHECK</text>
+    <text x="320" y="156" font-size="20" font-weight="700" fill="#e8f3f0">x402 Doctor reads the seller's Concordium identity</text>
+    <text x="320" y="184" font-size="15" fill="#9fb8b1">badge Active · card hash on chain · endpoint listed · payTo = agent wallet or CIS-8 key</text>
+  </g>
+  <g>
+    <rect x="290" y="226" width="620" height="120" rx="18" fill="#0f2a25" stroke="#61f5c3" stroke-width="2"/>
+    <text x="320" y="264" font-size="15" font-weight="700" fill="#61f5c3">2 · PAY</text>
+    <text x="320" y="292" font-size="20" font-weight="700" fill="#e8f3f0">The facilitator sponsors the fee (no CCD needed)</text>
+    <text x="320" y="320" font-size="15" fill="#9fb8b1">x402 exact scheme · sponsor first for wallets · one ticket, used once · limits</text>
+  </g>
+  <g>
+    <rect x="290" y="362" width="620" height="120" rx="18" fill="#0f2a25" stroke="#61f5c3" stroke-width="2"/>
+    <text x="320" y="400" font-size="15" font-weight="700" fill="#61f5c3">3 · PROVE</text>
+    <text x="320" y="428" font-size="20" font-weight="700" fill="#e8f3f0">Zero-knowledge facts about both sides</text>
+    <text x="320" y="456" font-size="15" fill="#9fb8b1">seller: adult, EU, tied to payTo · buyer: what the seller asks · agent statement</text>
+  </g>
+
+  <!-- arrows -->
+  <path d="M240 280 H 282" stroke="#61f5c3" stroke-width="3" fill="none" marker-end="url(#a)"/>
+  <path d="M910 280 H 952" stroke="#61f5c3" stroke-width="3" fill="none" marker-end="url(#a)"/>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#61f5c3"/></marker></defs>
+
+  <text x="600" y="522" text-anchor="middle" font-size="15" fill="#9fb8b1">Concordium mainnet: Agent Registry (CIS-8004) · CIS-8 key binding · sponsored transactions · PLTs (USDR) · identity credentials</text>
+</svg>
