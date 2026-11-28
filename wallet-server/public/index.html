@@ -3082,7 +3082,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const rf = !p.demo && p.proof?.kind === "concordium-receipt" ? p.refund : null;
     const units = (a) => { const n = Number(a); return Number.isFinite(n) ? `${n / 1e6} ${esc(p.proof?.receipt?.asset ?? "")}` : esc(a); };
     const refundStep = rf?.state === "refunded"
-      ? ["ok", "Refunded", `${rf.amount ? `${units(rf.amount)} back in your account` : "the money is back in your account"}${rf.at ? `, ${esc(full(rf.at))}` : ""} · ${ext(`${p.proof.receipt?.network === "ccd:4221332d34e1694168c2a0c0b3fd0f27" ? "https://testnet.ccdscan.io" : "https://ccdscan.io"}/?dcount=1&dentity=transaction&dhash=${encodeURIComponent(rf.refundTx)}`, "view the refund")}`]
+      ? ["ok", "Refunded", `${rf.amount ? `${units(rf.amount)} back in your account` : "the money is back in your account"}${rf.at ? `, ${esc(full(rf.at))}` : ""} · ${ext(`https://ccdexplorer.io/${p.proof.receipt?.network === "ccd:4221332d34e1694168c2a0c0b3fd0f27" ? "testnet" : "mainnet"}/transaction/${encodeURIComponent(rf.refundTx)}`, "view the refund")}`]
       : rf?.state === "asked"
         ? ["wait", "Refund asked", `${esc(REFUND_WHY[rf.reason] ?? rf.reason)}. x402 Doctor keeps the request under the seller's account and checks the chain for the money coming back.`]
         : rf?.state === "not_filed"
