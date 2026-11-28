@@ -1,0 +1,86 @@
+{
+  "buyer": "3cPiLFVr1AJSWTESGvSi34QbgqMoGNPnyDbAYP1XmynA6Uf1RB",
+  "payTo": "3ykgHcAoGQtrJk2uWJCgY4ov5HY5iu7ntbL3kmEcSg9biDv8NT",
+  "feePayer": "3iTPzqyZt1HtwbRuAV9QJBpMpKUc3XtKnm3vc72woo8r37P2Lt",
+  "CCD": {
+    "transaction": {
+      "version": 1,
+      "signatures": {
+        "sender": {},
+        "sponsor": {
+          "0": {
+            "0": "012fd06f6012af85578036f4502513b8536e4af015d4460707afede46db94a0c339c415a314a095bd2398a54ca96e1804e7b2c60f465187a1da3fbe8da89b807"
+          }
+        }
+      },
+      "header": {
+        "sender": "3cPiLFVr1AJSWTESGvSi34QbgqMoGNPnyDbAYP1XmynA6Uf1RB",
+        "nonce": 4,
+        "expiry": 1794355320,
+        "executionEnergyAmount": 300,
+        "numSignatures": 1,
+        "sponsor": {
+          "account": "3iTPzqyZt1HtwbRuAV9QJBpMpKUc3XtKnm3vc72woo8r37P2Lt",
+          "numSignatures": 1
+        }
+      },
+      "payload": {
+        "type": "transferWithMemo",
+        "toAddress": "3ykgHcAoGQtrJk2uWJCgY4ov5HY5iu7ntbL3kmEcSg9biDv8NT",
+        "memo": "004cd8185848784678343032723a39363731343563613038656134316334373164336366336364343533623135383365323266373233376137343166343962356563366366636538636563336235",
+        "amount": "50000"
+      }
+    },
+    "receipt": {
+      "kind": "x402-concordium-receipt",
+      "v": 1,
+      "network": "ccd:9dd9ca4d19e9393877d2c44b70f89acb",
+      "asset": "CCD",
+      "amount": "50000",
+      "payTo": "3ykgHcAoGQtrJk2uWJCgY4ov5HY5iu7ntbL3kmEcSg9biDv8NT",
+      "resource": "https://seller.example/fix",
+      "ticket": "MDMLXoyGcn5V8v3SbfkpWUpQBsUehmJq"
+    },
+    "memo": "x402r:967145ca08ea41c471d3cf3cd453b1583e22f7237a741f49b5ec6cfce8cec3b5"
+  },
+  "USDR": {
+    "transaction": {
+      "version": 1,
+      "signatures": {
+        "sender": {},
+        "sponsor": {
+          "0": {
+            "0": "fc73ef4c82d91a8bc9a9d185fb09e1568dd16ebb4694ee91c4e6b4ed74aee81d89a6b491d26eb6df97499d8bb5b843eeb04e786b836aa1a9a79953a46c2fbe02"
+          }
+        }
+      },
+      "header": {
+        "sender": "3cPiLFVr1AJSWTESGvSi34QbgqMoGNPnyDbAYP1XmynA6Uf1RB",
+        "nonce": 4,
+        "expiry": 1794355320,
+        "executionEnergyAmount": 400,
+        "numSignatures": 1,
+        "sponsor": {
+          "account": "3iTPzqyZt1HtwbRuAV9QJBpMpKUc3XtKnm3vc72woo8r37P2Lt",
+          "numSignatures": 1
+        }
+      },
+      "payload": {
+        "type": "tokenUpdate",
+        "tokenId": "USDR",
+        "operations": "81a1687472616e73666572a3646d656d6fd8185848784678343032723a6265303734616439363039366465643933383635356463643062363032386264613335363562393366646666393438643363313131653633653933623435326566616d6f756e74c4822519c35069726563697069656e74d99d73a201d99d71a1011903970358208841c78b69e0f185e26cf873d11b142758ac19a558a775704248db1975b19389"
+      }
+    },
+    "receipt": {
+      "kind": "x402-concordium-receipt",
+      "v": 1,
+      "network": "ccd:9dd9ca4d19e9393877d2c44b70f89acb",
+      "asset": "USDR",
+      "amount": "50000",
+      "payTo": "3ykgHcAoGQtrJk2uWJCgY4ov5HY5iu7ntbL3kmEcSg9biDv8NT",
+      "resource": "https://seller.example/fix",
+      "ticket": "ZsbVKCtOnhf_PicpnYVUZBRSGz_fAitB"
+    },
+    "memo": "x402r:be074ad96096ded938655dcd0b6028bda3565b93fdff948d3c111e63e93b452e"
+  }
+}

@@ -1,0 +1,151 @@
+{
+ "_how": "Made with @concordium/web-sdk 13.0.0-alpha.2 the way ccd-agent-kit's ccd-chain-client builds and serializes them (buildTransactionWithSponsorship + serializeUnsignedAccountTransactionHex): sender 412JXB\u2026KbmutiKb, nonce 5. transfer_signed is a finalized block item with one dummy signature.",
+ "transfer": {
+  "hex": "00008b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000500000000000001f500000029000000006afd86c0036bbc78019582b43fc480c81f975b9bc2bfc7e4c4e01696b0272c541c329e12e90000000000000001",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "spends": [
+    {
+     "token": "CCD",
+     "amount": "0.000001",
+     "to": "3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"
+    }
+   ]
+  }
+ },
+ "transfer_memo": {
+  "hex": "00008b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca0000000000000005000000000000020000000034000000006afd86c0166bbc78019582b43fc480c81f975b9bc2bfc7e4c4e01696b0272c541c329e12e9000978343032723a6162630000000000f42400",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "spends": [
+    {
+     "token": "CCD",
+     "amount": "16",
+     "to": "3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"
+    }
+   ]
+  }
+ },
+ "transfer_sponsored": {
+  "hex": "03000000018b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca0000000000000005000000000000027b00000029000000006afd86c0f5afdc02148f44fdea9d5666105265433fe1d5350126d229381b9b11636d45e8036bbc78019582b43fc480c81f975b9bc2bfc7e4c4e01696b0272c541c329e12e900000000002625a0",
+  "expect": {
+   "version": 1,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "sponsor": "4owvMHZSKsPW8QGYUEWSdgqxfoPBh3ZwPameBV46pSvmeHDkEe",
+   "spends": [
+    {
+     "token": "CCD",
+     "amount": "2.5",
+     "to": "3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"
+    }
+   ]
+  }
+ },
+ "plt_transfer": {
+  "hex": "00008b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000500000000000002b1000000e5000000006afd86c01b0455534452000000db82a16d746f6b656e5472616e73666572a4646d656d6fd8184a6978343032723a64656665746f6b656e645553445266616d6f756e74c482251a0016e36069726563697069656e74d99d73a201d99d71a1011903970358206bbc78019582b43fc480c81f975b9bc2bfc7e4c4e01696b0272c541c329e12e9a16d746f6b656e5472616e73666572a365746f6b656e645553445266616d6f756e74c482251a0003d09069726563697069656e74d99d73a201d99d71a101190397035820f5afdc02148f44fdea9d5666105265433fe1d5350126d229381b9b11636d45e8",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "spends": [
+    {
+     "token": "USDR",
+     "amount": "1.5",
+     "to": "3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"
+    },
+    {
+     "token": "USDR",
+     "amount": "0.25",
+     "to": "4owvMHZSKsPW8QGYUEWSdgqxfoPBh3ZwPameBV46pSvmeHDkEe"
+    }
+   ]
+  }
+ },
+ "plt_mint": {
+  "hex": "00008b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000500000000000001f90000002d000000006afd86c01b04555344520000002381a169746f6b656e4d696e74a265746f6b656e645553445266616d6f756e74c4822105",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "unknown": [
+    "mint"
+   ]
+  }
+ },
+ "register_data": {
+  "hex": "00008b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000500000000000001d100000005000000006afd86c0150002cafe",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "spends": []
+  }
+ },
+ "update_contract": {
+  "hex": "00008b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000500000000000075fb0000002b000000006afd86c00200000000002dc6c000000000000032020000000000000000000d636973322e7472616e73666572000100",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "unknown": [
+    "update_contract"
+   ]
+  }
+ },
+ "plt_lock_send": {
+  "hex": "00008b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000500000000000002d9000000a9000000006afd86c01b00000000a381a1686c6f636b53656e64a5646c6f636bd99fd88307050065746f6b656e645553445266616d6f756e74c482251a000aae6066736f75726365d99d73a201d99d71a1011903970358208b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca69726563697069656e74d99d73a201d99d71a1011903970358206bbc78019582b43fc480c81f975b9bc2bfc7e4c4e01696b0272c541c329e12e9",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "spends": [
+    {
+     "token": "USDR",
+     "amount": "0.7",
+     "to": "3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"
+    }
+   ]
+  }
+ },
+ "transfer_signed": {
+  "hex": "00010001000040abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab8b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000500000000000001f500000029000000006afd86c0036bbc78019582b43fc480c81f975b9bc2bfc7e4c4e01696b0272c541c329e12e90000000000000001",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "spends": [
+    {
+     "token": "CCD",
+     "amount": "0.000001",
+     "to": "3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"
+    }
+   ]
+  }
+ },
+ "workshop_transfer_signed": {
+  "hex": "00010001000040178b078b93153603be741efe75b1e6735d55c5fb3704f420c5e063a902362d1939eb541f19794b207bd7338e0a3a3fa94e16febfd4ca1c239352e0a3ba759d088b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000600000000000001f500000029000000006afdcb40036bbc78019582b43fc480c81f975b9bc2bfc7e4c4e01696b0272c541c329e12e90000000000000001",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "spends": [
+    {
+     "token": "CCD",
+     "amount": "0.000001",
+     "to": "3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"
+    }
+   ]
+  },
+  "source": "Signed by ccd-agent-kit's ccd-signer and submitted by ccd-chain-client in Concordium workshop 6 (18 Nov 2026, testnet). Its SHA-256 is the on-chain transaction hash a7c3cb33096b836e034b50a1564c718b02042d3191c4bad87a9bfaea4772cb91 (finalized: 1 microCCD, 412JXB\u2026KbmutiKb to 3mC9tN\u20269cfxeCKA)."
+ },
+ "workshop_transfer": {
+  "hex": "00008b23a692589d4b9fec6a5b3aa6b62922dc76c94c84598efee9ca64790c9c2cca000000000000000600000000000001f500000029000000006afdcb40036bbc78019582b43fc480c81f975b9bc2bfc7e4c4e01696b0272c541c329e12e90000000000000001",
+  "expect": {
+   "version": 0,
+   "sender": "412JXBQktjjPne6TFaAv332kvUQK55JCWuZPgBF6kBKbmutiKb",
+   "spends": [
+    {
+     "token": "CCD",
+     "amount": "0.000001",
+     "to": "3mC9tNFNDhTLJNjHHEdrjkqvcCDLDbff1ceA1b9xah9cfxeCKA"
+    }
+   ]
+  },
+  "source": "The same transaction with its signature map emptied, as sign_transaction receives it."
+ }
+}

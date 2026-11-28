@@ -1,6 +1,7 @@
 // Payments from the connector (src/connector.js), signed by the owner in their own wallet. The app asks (pay_x402);
 // the server reads the API's 402, takes its USDC-on-Base offer (and its USDC-on-Solana one, signed in a Solana wallet:
-// see src/connector-solana.js; and its RLUSD-on-XRPL one, signed in Xaman: see src/connector-xaman.js), checks the
+// see src/connector-solana.js; its RLUSD-on-XRPL one, signed in Xaman: see src/connector-xaman.js; and its Concordium
+// one, signed and sent by the Concordium Browser Wallet: see src/connector-concordium.js), checks the
 // payout address against the OFAC list,
 // looks the seller up in x402 Doctor's Trust Index and checks the owner's balance, then makes a payment request.
 // The owner gets a link (Telegram, the installed app, and from the agent) to a page where their own wallet signs one
@@ -32,6 +33,10 @@ import { isPrivateAddress } from "./catalog.js";
 import { xrplOffer, signWindow, paymentTx, checkSigned, createXaman, createXrplReader, XRPL_MAINNET } from "./connector-xaman.js";
 import { solanaOffer, paymentMessage, unsignedTransaction, checkSigned as checkSolana, createSolanaReader, signatureOf, SOLANA_MAINNET } from "./connector-solana.js";
 import { isSolanaAddress } from "./solana.js";
+import { CONCORDIUM_MAINNET, concordiumOffers, isConcordiumAccount, buyerChallenge, proofProblem, prepareAt, preparedProblem, label as concordiumLabel, BUYER_PROOF_EXTENSION } from "./connector-concordium.js";
+import { findSent } from "./concordium-find.js";
+import { WALLET_PROXY } from "./concordium-id.js";
+import { createCcdRate } from "./ccd-rate.js";
 import { AuthCaptureEvmScheme } from "@x402/evm/auth-capture/client";
 
 export const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -191,7 +196,9 @@ async function readText(res, limit) {
   return text;
 }
 
-export function createPayments({ accounts, store, usage, csp, approveHtml, presignUrl, doctorUrl = "https://x402-doctor.fizzl.eu", baseRpc = "https://mainnet.base.org", xaman = null, xrplRpc, solanaRpc, fetch: fetchImpl = globalThis.fetch, sellerFetch = globalThis.fetch, lookup = (h) => dnsLookup(h, { all: true }), allowPrivate = false, statusWaitMs = STATUS_WAIT_MS, paidTimeoutMs = PAID_TIMEOUT_MS, retryPauseMs = RETRY_PAUSE_MS, version = "0", now = () => Date.now(), refusals = undefined, cardBuy = false }) {
+export function createPayments({ accounts, store, usage, csp, approveHtml, presignUrl, doctorUrl = "https://x402-doctor.fizzl.eu", baseRpc = "https://mainnet.base.org", xaman = null, xrplRpc, solanaRpc, fetch: fetchImpl = globalThis.fetch, sellerFetch = globalThis.fetch, lookup = (h) => dnsLookup(h, { all: true }), allowPrivate = false, statusWaitMs = STATUS_WAIT_MS, paidTimeoutMs = PAID_TIMEOUT_MS, retryPauseMs = RETRY_PAUSE_MS, walletProxy = WALLET_PROXY, ccdRate = undefined, version = "0", now = () => Date.now(), refusals = undefined, cardBuy = false, walletConnectProjectId = null }) {
+  // CCD on Concordium mainnet in dollars (src/ccd-rate.js), read only when a seller asks CCD.
+  const ccdUsd = ccdRate === undefined ? createCcdRate({ walletProxy: walletProxy?.mainnet, eurPerUsd: process.env.CONCORDIUM_EUR_PER_USD, fetch: fetchImpl, now }) : ccdRate;
   // With Coinbase Onramp on (ONRAMP_KEY), a wallet without enough USDC can be topped up with a card from the dashboard.
   const cardHint = (origin) => (cardBuy ? ` No crypto yet? Buy USDC with a card at ${origin}/?fund=1 (Coinbase sends it straight to the wallet on Base; Fizzl never holds the money).` : "");
   // The seller hears why the connector didn't ask the owner to pay, when its 402 names a refusal url on its own site
@@ -223,7 +230,16 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   const solana = createSolanaReader({ rpcUrl: solanaRpc, fetch: fetchImpl });
   const checked = new Map(); // request id -> when Xaman was last asked
   // The approve page also shows Xaman's QR code.
-  const approveCsp = csp.replace(/img-src ([^;]*)/, "img-src $1 https://xumm.app");
+  // The Concordium Wallet for Web puts its API (window.concordium) into the page with chrome.scripting in the page's own
+  // world, so it runs under this CSP; without 'unsafe-eval' and 'wasm-unsafe-eval' it stops before window.concordium
+  // exists (tested with the real wallet, 7 Nov 2026). The page already allows inline scripts, so this adds little.
+  // With a WalletConnect project id the page can also pay with the Concordium wallet app on a phone: the sign client
+  // talks to WalletConnect's relay (and its verify service) from the page.
+  const wcId = /^[0-9a-f]{32}$/.test(String(walletConnectProjectId ?? "")) ? walletConnectProjectId : null;
+  const WC_CONNECT = "wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org https://verify.walletconnect.com";
+  const WC_FRAME = "https://verify.walletconnect.org https://verify.walletconnect.com";
+  let approveCsp = csp.replace(/img-src ([^;]*)/, "img-src $1 https://xumm.app").replace(/script-src ([^;]*)/, "script-src $1 'unsafe-eval' 'wasm-unsafe-eval'");
+  if (wcId) approveCsp = approveCsp.replace(/connect-src ([^;]*)/, `connect-src $1 ${WC_CONNECT}`).replace(/frame-ancestors/, `frame-src ${WC_FRAME}; frame-ancestors`);
 
   // The OFAC list presign-guard serves (GET /v1/sanctions), read every 6 hours. null: it couldn't be read.
   let sanctions = { at: 0, set: null };
@@ -336,22 +352,30 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     const base = baseOffer(challenge) ?? escrowOffer(challenge);
     const sol = solanaOffer(challenge);
     const xrpl = xm ? xrplOffer(challenge) : null;
-    if (!base && !sol && !xrpl) tellSeller(account, challenge, url, "network_unsupported", "Fizzl Agent Wallet pays USDC on Base or Solana, or RLUSD on the XRP Ledger").catch(() => {});
-    if (!base && !sol && !xrpl) return { error: `This API doesn't take USDC on Base or Solana${xm ? " or RLUSD on the XRP Ledger" : ""}, which is what the connector pays with for now. It offers: ${offered(challenge).join(", ") || "nothing readable"}. Need it? Tell Fizzl with the feedback tool (free).` };
+    // CCD on mainnet is valued at the chain's own rate (src/ccd-rate.js), asked only when the seller offers CCD there.
+    const asksCcd = Array.isArray(challenge?.accepts) && challenge.accepts.some((a) => a?.network === CONCORDIUM_MAINNET && String(a?.asset).toUpperCase() === "CCD");
+    const ccds = concordiumOffers(challenge, { allowHttp: allowPrivate, usdPerCcd: asksCcd && ccdUsd ? await ccdUsd.usdPerCcd() : null });
+    const ccd = ccds[0] ?? null;
+    if (!base && !sol && !xrpl && !ccd) tellSeller(account, challenge, url, "network_unsupported", "Fizzl Agent Wallet pays USDC on Base or Solana, RLUSD on the XRP Ledger, or USDR or CCD on Concordium").catch(() => {});
+    if (!base && !sol && !xrpl && !ccd) return { error: `This API doesn't take USDC on Base or Solana${xm ? " or RLUSD on the XRP Ledger" : ""}, which is what the connector pays with for now. It offers: ${offered(challenge).join(", ") || "nothing readable"}. Need it? Tell Fizzl with the feedback tool (free).` };
     // An escrowed offer may cost up to MAX_ESCROW_USD; everything else up to MAX_PRICE_USD.
     const within = (price, escrowed = false) => price <= Math.min(cap, escrowed ? MAX_ESCROW_USD : MAX_PRICE_USD);
     let offer = base && within(usd(base.amount), !!base.escrow) ? base : null;
     const onSol = sol && within(sol.price) ? sol : null;
     const onXrpl = xrpl && within(xrpl.price) ? xrpl : null;
-    if (!offer && !onSol && !onXrpl) {
-      const asked = Math.min(...[base && usd(base.amount), sol?.price, xrpl?.price].filter(Boolean));
+    // Every Concordium offer within the limits, in the seller's order: the first is asked first, the others when the
+    // owner's account holds too little of it (the prepare step below).
+    const ccdOk = ccds.filter((o) => within(o.price));
+    const onCcd = ccdOk[0] ?? null;
+    if (!offer && !onSol && !onXrpl && !onCcd) {
+      const asked = Math.min(...[base && usd(base.amount), sol?.price, xrpl?.price, ccd?.price].filter(Boolean));
       const most = base?.escrow ? MAX_ESCROW_USD : MAX_PRICE_USD;
       // No detail: the owner's limit is private (refusal extension 0.4-draft); the seller knows its own price.
       tellSeller(account, challenge, url, "price_above_limit", null).catch(() => {});
       return { error: asked > most ? `This API asks $${asked}, more than the connector pays${base?.escrow ? " for an escrowed payment" : ""} (at most $${most}).` : `This API asks $${asked}, above max_price_usd ($${Math.min(cap, most)}). Ask your user before raising it (at most $${most}${base?.escrow ? ", held in escrow until the seller delivers" : ""}).` };
     }
     const owner = await accounts.payer(account);
-    const payTos = [offer?.payTo, onSol?.payTo, onXrpl?.payTo].filter(Boolean);
+    const payTos = [offer?.payTo, onSol?.payTo, onXrpl?.payTo, onCcd?.payTo].filter(Boolean);
     const [listed, record, balance, budgets] = await Promise.all([Promise.all(payTos.map((a) => sanctioned(a))), sellerRecord(url, account), owner && offer ? usdcBalance(owner) : null, spendingOf(account)]);
     const hit = payTos.find((_, i) => listed[i]);
     if (hit) return { error: `This API's payout address ${hit} is on the OFAC sanctions list. Nothing was asked or paid.` };
@@ -359,24 +383,25 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     // answered self_send_not_allowed only after they had signed). A wallet can't pay itself: leave Base out before asking.
     let selfOnBase = false;
     if (owner && offer && sameEvm(owner, offer.payTo)) {
-      if (!onSol && !onXrpl) return { error: `This API pays out to your user's own wallet ${short(owner)} on Base, and a wallet can't pay itself. Nothing was asked or paid. To test it, link another wallet to the account.` };
+      if (!onSol && !onXrpl && !onCcd) return { error: `This API pays out to your user's own wallet ${short(owner)} on Base, and a wallet can't pay itself. Nothing was asked or paid. To test it, link another wallet to the account.` };
       offer = null;
       selfOnBase = true;
     }
     let lowOnBase = false;
     if (owner && offer && balance !== null && balance < BigInt(offer.amount)) {
-      if (!onSol && !onXrpl) return { error: `Your user's wallet ${short(owner)} has $${usd(balance)} USDC on Base, less than the $${usd(offer.amount)} this API asks. They can add USDC on Base to that address and ask again.${cardHint(origin)}` };
+      if (!onSol && !onXrpl && !onCcd) return { error: `Your user's wallet ${short(owner)} has $${usd(balance)} USDC on Base, less than the $${usd(offer.amount)} this API asks. They can add USDC on Base to that address and ask again.${cardHint(origin)}` };
       offer = null; // too little USDC on Base: the other ways only
       lowOnBase = true;
     }
-    const price = offer ? usd(offer.amount) : onSol ? onSol.price : onXrpl.price;
-    const checks = checksOf({ screened: listed.every((x) => x === false), record, owner, offer, balance, lowOnBase, selfOnBase, price, budget: budgets?.find((b) => b.token === (offer || onSol ? "USDC" : "RLUSD")) ?? budgets?.find((b) => b.token === "USDC") ?? null });
+    const price = offer ? usd(offer.amount) : onSol ? onSol.price : onXrpl ? onXrpl.price : onCcd.price;
+    const token = offer || onSol ? "USDC" : onXrpl ? "RLUSD" : onCcd.asset;
+    const checks = checksOf({ screened: listed.every((x) => x === false), record, owner, offer, balance, lowOnBase, selfOnBase, price, budget: budgets?.find((b) => b.token === token) ?? budgets?.find((b) => b.token === "USDC") ?? null });
     const previous = await store.peekOnce("conpay-uncertain", requestKey(account, method, url, sendBody ?? null)).catch(() => null);
 
     let r = {
       id: randomBytes(24).toString("base64url"), account, agentId: agent.id, agentName: agent.name, status: "waiting", origin,
       url, method, headers: h, body: sendBody ?? null, reason: typeof reason === "string" ? reason.trim().slice(0, 300) || null : null,
-      offer, sol: onSol, xrpl: onXrpl, idExt: paymentIdDeclaration(challenge), previous: previous ?? null, price, from: owner && offer ? getAddress(owner) : null, pick: !owner, screened: listed.every((x) => x === false), record, checks, createdAt: now(), expiresAt: now() + WAIT_MS,
+      offer, sol: onSol, xrpl: onXrpl, ccd: onCcd, ccdMore: ccdOk.slice(1), idExt: paymentIdDeclaration(challenge), previous: previous ?? null, price, from: owner && offer ? getAddress(owner) : null, pick: !owner, screened: listed.every((x) => x === false), record, checks, createdAt: now(), expiresAt: now() + WAIT_MS,
     };
     await putReq(r);
     const host = new URL(url).host;
@@ -387,7 +412,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
       if (token) r = await startXaman(r, token).catch((err) => { console.warn(`[connector] xaman: ${err.message}`); return r; });
       pushed = !!r.xaman?.pushed;
     }
-    await accounts.tellOwner(account, { title: `${agent.name} asks you to sign $${price}`, text: `✍️ ${agent.name} wants to pay $${price} ${offer || onSol ? "USDC" : "RLUSD"} to ${host}${r.reason ? ` for "${r.reason}"` : ""}. Nothing is paid until you sign it ${pushed ? "in Xaman (it's in your app now) or " : ""}in your own wallet (valid 15 minutes).${previous ? ` ⚠️ ${again(previous)}` : ""}`, url: `/approve/${r.id}`, tag: `connector-${r.id}` });
+    await accounts.tellOwner(account, { title: `${agent.name} asks you to sign $${price}`, text: `✍️ ${agent.name} wants to pay ${onCcd?.testnet && !offer && !onSol && !onXrpl ? `test ${token}` : `$${price} ${token}`} to ${host}${r.reason ? ` for "${r.reason}"` : ""}. Nothing is paid until you sign it ${pushed ? "in Xaman (it's in your app now) or " : ""}in your own wallet (valid 15 minutes).${previous ? ` ⚠️ ${again(previous)}` : ""}`, url: `/approve/${r.id}`, tag: `connector-${r.id}` });
     usage.record("connector", { account, input: { tool: "pay_x402", host }, usd: price, result: { status: "waiting" } });
     return { ...agentView(r, origin), next: "Give your user the approve_url (it was also sent to their phone if they linked Telegram or the app): they sign the payment in their own wallet. Then call payment_status with payment_id; it waits up to 25 seconds per call." };
   }
@@ -406,7 +431,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
   }
   function agentView(r, origin) {
     const base = { payment_id: r.id, price_usd: r.price, seller: new URL(r.url).host };
-    if (OPEN.has(r.status)) return { status: "waiting_for_owner", ...base, approve_url: `${origin}/approve/${r.id}`, expires_in_s: Math.max(0, Math.round((r.expiresAt - now()) / 1000)), pay_with: [...(r.offer ? ["USDC on Base"] : []), ...(r.sol ? ["USDC on Solana (Phantom)"] : []), ...(r.xrpl ? ["RLUSD on the XRP Ledger (Xaman)"] : [])], ...(r.checks ? { checks: r.checks } : {}), ...(r.xaman?.pushed ? { note: "The payment is also in your user's Xaman app." } : {}), ...(r.previous ? { warning: `${again(r.previous)} Tell your user before they sign this one.`, previous_payment_id: r.previous.id } : {}) };
+    if (OPEN.has(r.status)) return { status: "waiting_for_owner", ...base, approve_url: `${origin}/approve/${r.id}`, expires_in_s: Math.max(0, Math.round((r.expiresAt - now()) / 1000)), pay_with: [...(r.offer ? ["USDC on Base"] : []), ...(r.sol ? ["USDC on Solana (Phantom)"] : []), ...(r.xrpl ? ["RLUSD on the XRP Ledger (Xaman)"] : []), ...(r.ccd ? [concordiumLabel(r.ccd, r.ccdMore ?? [])] : [])], ...(r.checks ? { checks: r.checks } : {}), ...(r.xaman?.pushed ? { note: "The payment is also in your user's Xaman app." } : {}), ...(r.previous ? { warning: `${again(r.previous)} Tell your user before they sign this one.`, previous_payment_id: r.previous.id } : {}) };
     if (r.status === "paying") return { status: "paying", ...base };
     if (r.status === "expired") return { status: "expired", ...base, note: "Your user didn't sign within 15 minutes. Nothing was paid; ask again if it's still needed." };
     if (r.status === "denied") return { status: "denied", ...base, note: "Your user said no. Nothing was paid." };
@@ -426,16 +451,17 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
 
   // ---------- the owner's page: see, sign or say no ----------
   // How it is (or would first be) paid: what the page shows above the options.
-  const via = (r) => r.paidWith ?? (r.offer ? "base" : r.sol ? "solana" : "xrpl");
+  const via = (r) => r.paidWith ?? (r.offer ? "base" : r.sol ? "solana" : r.xrpl ? "xrpl" : "concordium");
   const VIA = {
     base: (r) => ({ token: "USDC", network: "Base", payTo: r.offer.payTo }),
     solana: (r) => ({ token: "USDC", network: "Solana", payTo: r.sol.payTo }),
     xrpl: (r) => ({ token: "RLUSD", network: "XRP Ledger", payTo: r.xrpl.payTo }),
+    concordium: (r) => ({ token: r.ccd.asset, network: r.ccd.networkName, payTo: r.ccd.payTo }),
   };
   const ownerView = (r) => ({
     status: r.status, agent: r.agentName, seller: new URL(r.url).host, url: r.url, method: r.method, reason: r.reason,
     price: r.price, ...VIA[via(r)](r), from: r.from, pick: !!r.pick, screened: r.screened, record: r.record,
-    options: { base: r.offer ? { price: usd(r.offer.amount), payTo: r.offer.payTo, ...(r.offer.escrow ? { escrow: r.offer.escrow } : {}) } : null, solana: r.sol ? { price: r.sol.price, payTo: r.sol.payTo } : null, xrpl: r.xrpl ? { price: r.xrpl.price, payTo: r.xrpl.payTo, seconds: signWindow(r.xrpl).seconds } : null },
+    options: { base: r.offer ? { price: usd(r.offer.amount), payTo: r.offer.payTo, ...(r.offer.escrow ? { escrow: r.offer.escrow } : {}) } : null, solana: r.sol ? { price: r.sol.price, payTo: r.sol.payTo } : null, xrpl: r.xrpl ? { price: r.xrpl.price, payTo: r.xrpl.payTo, seconds: signWindow(r.xrpl).seconds } : null, concordium: r.ccd ? { price: r.ccd.price, payTo: r.ccd.payTo, asset: r.ccd.asset, assets: [r.ccd.asset, ...(r.ccdMore ?? []).map((o) => o.asset)], amount: r.ccd.amount, network: r.ccd.networkName, testnet: r.ccd.testnet, feePayer: r.ccd.feePayer, facts: r.ccd.facts, walletConnect: wcId } : null },
     xaman: r.xaman && OPEN.has(r.status) ? { url: r.xaman.url, qr: r.xaman.qr, pushed: r.xaman.pushed, until: r.xaman.until } : null,
     paidWith: r.paidWith ?? null, note: r.note ?? null, expiresAt: r.expiresAt, error: r.error ?? null, warning: r.previous && OPEN.has(r.status) ? again(r.previous) : null,
     result: r.result ? { httpStatus: r.result.httpStatus, settlement: r.result.settlement ?? null, receipt: !!r.result.purchaseId, injection: !!r.result.check?.injection, delivered: r.result.check?.delivered ?? null } : null,
@@ -478,6 +504,18 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     return { name: "payment-signature", value, network: XRPL_MAINNET, token: "RLUSD", payTo: r.xrpl.payTo, receipt: { chainId: XRPL_MAINNET, to: r.xrpl.payTo, amount: r.xrpl.units, from: signer, method: "xrplPayment" }, landed: async () => (hash ? xrplLedger.landed(hash) : null) };
   }
 
+  // Sponsor first: the owner's wallet already sent the transaction; the seller is paid with its hash and the ticket the
+  // facilitator gave this server (never the page), and the buyer proof when the seller asks for one.
+  function concordiumPayment(r, hash) {
+    // The agent's own badge, when the paying account is its owner or agent wallet (wallet.badgeFor): the seller's
+    // facilitator holds it against the registry and the account that signed ("concordium-agent").
+    const ext = { ...(extensions(r).extensions ?? {}), ...(r.ccdTx.proof ? { [BUYER_PROOF_EXTENSION]: r.ccdTx.proof } : {}), ...(r.ccdTx.badge ? { "concordium-agent": { ...r.ccdTx.badge, network: r.ccd.network } } : {}) };
+    const value = b64({ x402Version: 2, ...(r.ccd.resource ? { resource: r.ccd.resource } : {}), accepted: r.ccd.accepted, payload: { submittedTransaction: { hash, ticket: r.ccdTx.ticket } }, ...(Object.keys(ext).length ? { extensions: ext } : {}) });
+    // The provable receipt (src/concordium-receipt.js), kept with the purchase: the transfer's memo is its fingerprint.
+    const proof = r.ccdTx.receipt ? { kind: "concordium-receipt", receipt: r.ccdTx.receipt, tx: hash } : null;
+    return { name: "payment-signature", value, network: r.ccd.network, token: r.ccd.asset, payTo: r.ccd.payTo, sent: hash, receipt: { chainId: r.ccd.network, to: r.ccd.payTo, amount: r.ccd.amount, decimals: Number.isInteger(r.ccd.accepted.extra?.decimals) ? r.ccd.accepted.extra.decimals : 6, budget: r.ccd.testnet ? `${r.ccd.asset}-testnet` : r.ccd.asset, from: r.ccdTx.from, method: "concordiumTransfer", ...(proof ? { proof } : {}) }, landed: async () => true };
+  }
+
   // The paid request, with the owner's signature as the x402 payment; sent once more with the same payment when the
   // API doesn't answer (see the top of this file).
   async function pay(r, p) {
@@ -495,6 +533,10 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
       try {
         ({ res, text } = await send());
       } catch (err) {
+        if (p.sent) {
+          await markUncertain(r, "settled_no_answer");
+          return { status: "settled_no_answer", error: `Your wallet sent the payment (${p.sent.slice(0, 12)}…), but the API didn't answer, also not when it was asked once more. The receipt is in your Purchases; ask the seller for the answer with it.`, result: { httpStatus: null, settlement: { transaction: p.sent, network: p.network }, purchaseId: await receipt(r, p, { error: "paid, but the API didn't answer" }) } };
+        }
         await markUncertain(r, "outcome_unknown");
         return { status: "outcome_unknown", error: `The API didn't answer after the payment was signed, also not when it was sent once more with the same payment (${err?.name === "TimeoutError" ? `${Math.round(paidTimeoutMs / 1000)} seconds each` : "not reachable"}). It may still have taken the payment, once at most: look for ${r.price} ${p.token} to ${short(p.payTo)} in your wallet.` };
       }
@@ -503,6 +545,11 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     const settlement = response?.transaction ? { transaction: String(response.transaction).slice(0, 100), network: String(response.network ?? p.network).slice(0, 60) } : null;
     if (res.status === 402) {
       const why = response?.errorReason ?? unb64(res.headers.get("payment-required") ?? "")?.error ?? null;
+      // Sponsor first: the money moved when the wallet sent it, whatever the seller says now.
+      if (p.sent) {
+        await markUncertain(r, "settled_no_answer");
+        return { status: "settled_no_answer", error: `Your wallet sent the payment (${p.sent.slice(0, 12)}…), but the API refused it${why ? ` (${String(why).slice(0, 200)})` : ""}. The receipt is in your Purchases; ask the seller for the answer or a refund with it.`, result: { httpStatus: 402, settlement: { transaction: p.sent, network: p.network }, purchaseId: await receipt(r, p, { error: `the API refused a payment that was sent${why ? `: ${why}` : ""}` }) } };
+      }
       // The retry refused: the first try may have settled the payment before its answer got lost.
       const landed = retried ? await p.landed?.().catch(() => null) ?? null : false;
       if (landed) await markUncertain(r, "settled_no_answer");
@@ -702,6 +749,96 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
       console.warn(`[connector] xaman: ${err.message}`);
       res.status(502).json({ error: "xaman", message: "Xaman or the XRP Ledger can't be reached right now. Try again in a minute." });
     }
+  });
+  // The Concordium Browser Wallet: the sponsored transaction for the connected account, prepared by the seller's
+  // facilitator (with the buyer proof when the seller asks for one), then the hash of the one the wallet sent.
+  const remembered = (account, ccdAccount) => store.peekOnce("ccd-proof", `${account}:${ccdAccount}`).catch(() => null);
+  router.post("/connector/payments/:id/concordium", async (req, res) => {
+    res.set("cache-control", "no-store");
+    const r = await getReq(req.params.id);
+    if (!r) return res.status(404).json({ error: "not_found", message: "This payment request doesn't exist or has expired." });
+    if (!OPEN.has(r.status)) return res.status(409).json({ error: r.status, message: `This payment request is ${r.status}.`, view: ownerView(r) });
+    if (!r.ccd) return res.status(409).json({ error: "no_concordium", message: "This API isn't paid on Concordium.", view: ownerView(r) });
+    // Sponsor first, the money moves before the seller answers: a seller x402 Doctor's last scan judged no_go is not
+    // paid this way at all (the other ways sign an authorization the seller can only settle by answering).
+    if (r.record?.verdict === "no_go") return res.status(403).json({ error: "seller_no_go", message: "x402 Doctor's last check of this seller says no_go. On Concordium your wallet sends the money before the seller answers, so Fizzl doesn't pay it that way. Nothing was sent." });
+    const from = isConcordiumAccount(req.body?.from) ? req.body.from : null;
+    if (!from) return res.status(400).json({ error: "no_wallet", message: "Connect the Concordium account you want to pay with." });
+    if (from === r.ccd.payTo || from === r.ccd.feePayer) return res.status(400).json({ error: "wrong_wallet", message: "That account belongs to the seller. Pay from your own account." });
+    let proof = null;
+    if (r.ccd.facts.length) {
+      proof = req.body?.proof ?? (await remembered(r.account, from));
+      if (!proof) return res.json({ needProof: { facts: r.ccd.facts, challenge: buyerChallenge(r.ccd.networkKey, from), network: r.ccd.networkKey } });
+      const bad = proofProblem(proof, r.ccd, from);
+      if (bad) return res.status(400).json({ error: "bad_proof", message: bad });
+    }
+    const problem = await urlProblem(r.ccd.prepare);
+    if (problem) return res.status(400).json({ error: "bad_facilitator", message: `The seller's facilitator: ${problem}` });
+    let offer = r.ccd;
+    let p = await prepareAt(offer, from, proof, { fetch: sellerFetch, ua: UA });
+    // That account holds too little of the first thing the seller asks (USDR at x402 Doctor): its other Concordium
+    // options in its own order (CCD), on the same network and asking no more proof than this one.
+    for (const alt of p.insufficient ? r.ccdMore ?? [] : []) {
+      if (alt.networkKey !== offer.networkKey || alt.facts.some((f) => !r.ccd.facts.includes(f)) || from === alt.payTo || from === alt.feePayer || (await urlProblem(alt.prepare))) continue;
+      const q = await prepareAt(alt, from, proof, { fetch: sellerFetch, ua: UA });
+      if (q.error && q.insufficient) continue;
+      p = q;
+      offer = alt;
+      break;
+    }
+    if (p.error) {
+      // A remembered proof the facilitator refuses is dropped, so the page asks for a new one.
+      if (proof && !req.body?.proof && /buyer_proof|prove/i.test(p.error)) await store.putOnce("ccd-proof", `${r.account}:${from}`, null, 1).catch(() => {});
+      return res.status(400).json({ error: "prepare", message: p.error });
+    }
+    const bad = preparedProblem(p.transaction, offer, from, Math.floor(now() / 1000));
+    if (bad) return res.status(400).json({ error: "bad_transaction", message: bad });
+    if (proof && req.body?.proof) await store.putOnce("ccd-proof", `${r.account}:${from}`, proof, 30 * 86_400).catch(() => {});
+    // memo and at: to find the payment on chain if the page never reports it (/concordium/find, src/concordium-find.js).
+    const switched = offer !== r.ccd ? { ccd: offer, ccdMore: (r.ccdMore ?? []).filter((o) => o !== offer && o.asset !== offer.asset), price: offer.price } : {};
+    const badge = await accounts.walletFor(r.account).badgeFor(r.agentId, from, (switched.ccd ?? r.ccd).networkKey).catch(() => null);
+    await putReq({ ...r, ...switched, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry, receipt: p.receipt ?? null, memo: typeof p.memo === "string" && /^x402r?:[0-9a-f]{64}$/.test(p.memo) ? p.memo : null, ...(badge ? { badge } : {}), at: now() } });
+    res.json({ from, transaction: p.transaction, expect: { payTo: offer.payTo, amount: offer.amount, asset: offer.asset, feePayer: offer.feePayer, ...(p.memo ? { memo: p.memo } : {}) } });
+  });
+  // The hash of the transaction the owner's wallet sent: the seller is paid with it and the ticket. Once per request.
+  async function sentWith(r, hash, res, { found = false } = {}) {
+    if (!(await store.claimTx(`connector:${r.id}`))) return res.status(409).json({ error: "paying", message: "This payment is already being sent.", view: ownerView(r) });
+    await putReq({ ...r, status: "paying", from: r.ccdTx.from, paidWith: "concordium" });
+    const out = await pay(r, concordiumPayment(r, hash));
+    const done = { ...r, ...out, from: r.ccdTx.from, paidWith: "concordium", ccdHash: hash, paidAt: now() };
+    await putReq(done);
+    if (r.xaman?.uuid && xm) xm.cancel(r.xaman.uuid);
+    usage.record("connector", { account: r.account, input: { tool: "signed", host: new URL(r.url).host, via: found ? "concordium-found" : "concordium" }, usd: r.ccd.price, result: { status: out.status, httpStatus: out.result?.httpStatus ?? null } });
+    res.json({ ...ownerView(done), ...(found ? { found: true } : {}) });
+  }
+  router.post("/connector/payments/:id/concordium/sent", async (req, res) => {
+    res.set("cache-control", "no-store");
+    const r = await getReq(req.params.id);
+    if (!r) return res.status(404).json({ error: "not_found", message: "This payment request doesn't exist or has expired." });
+    if (r.status !== "signing" || !r.ccdTx) return res.status(409).json({ error: r.status, message: OPEN.has(r.status) ? "Ask for the transaction to sign first." : `This payment request is ${r.status}.`, view: ownerView(r) });
+    const hash = typeof req.body?.hash === "string" && /^[0-9a-fA-F]{64}$/.test(req.body.hash) ? req.body.hash.toLowerCase() : null;
+    if (!hash) return res.status(400).json({ error: "bad_hash", message: "That isn't a Concordium transaction hash." });
+    return sentWith(r, hash, res);
+  });
+  // The page's wallet answer never came (the Concordium app on the same iPhone: Safari is paused while the app is in
+  // front, and the WalletConnect reply can get lost). The page asks this while it waits: the payment found on chain by
+  // its memo (src/concordium-find.js), then paid like /sent. { found: false } until then; once the request is past
+  // signing, its status and view (the page shows it).
+  router.post("/connector/payments/:id/concordium/find", async (req, res) => {
+    res.set("cache-control", "no-store");
+    const r = await getReq(req.params.id);
+    if (!r) return res.status(404).json({ error: "not_found", message: "This payment request doesn't exist or has expired." });
+    if (r.status !== "signing" || !r.ccdTx) return res.json({ found: false, status: r.status, view: ownerView(r) });
+    if (!r.ccdTx.memo) return res.json({ found: false, status: r.status });
+    const receiptUrl = r.ccdTx.receipt && /\/prepare$/.test(r.ccd.prepare) ? r.ccd.prepare.replace(/\/prepare$/, "/receipt") : null;
+    let hash = null;
+    try {
+      hash = await findSent({ walletProxy: walletProxy?.[r.ccd.networkKey], from: r.ccdTx.from, memo: r.ccdTx.memo, asset: r.ccd.asset, payTo: r.ccd.payTo, receipt: r.ccdTx.receipt, receiptUrl: receiptUrl && !(await urlProblem(receiptUrl)) ? receiptUrl : null, since: r.ccdTx.at ?? 0, fetch: fetchImpl, sellerFetch });
+    } catch { /* not found this time */ }
+    if (!hash) return res.json({ found: false, status: r.status });
+    const now2 = await getReq(r.id); // the wallet's own answer may have come meanwhile
+    if (now2?.status !== "signing") return res.json({ found: false, status: now2?.status, view: now2 ? ownerView(now2) : null });
+    return sentWith(now2, hash, res, { found: true });
   });
   router.post("/connector/payments/:id/deny", async (req, res) => {
     res.set("cache-control", "no-store");

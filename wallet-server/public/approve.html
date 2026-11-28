@@ -94,20 +94,27 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     if (key === shown && v.xaman) { poll = setTimeout(load, 2500); return; }
     shown = key;
     view = v;
-    const o = v.options ?? { base: { price: v.price, payTo: v.payTo }, solana: null, xrpl: null };
-    const ways = [o.base && "USDC on Base", o.solana && "USDC on Solana", o.xrpl && "RLUSD on the XRP Ledger"].filter(Boolean);
+    const o = v.options ?? { base: { price: v.price, payTo: v.payTo }, solana: null, xrpl: null, concordium: null };
+    const c = o.concordium;
+    // The seller's Concordium tokens this wallet pays, in its order: the next one when the account holds too little.
+    const ccdAssets = c ? (Array.isArray(c.assets) && c.assets.length ? c.assets : [c.asset]).join(" or ") : "";
+    const ccdWay = c && (c.testnet ? `test ${ccdAssets} on Concordium testnet` : `${ccdAssets} on Concordium`);
+    const ways = [o.base && "USDC on Base", o.solana && "USDC on Solana", o.xrpl && "RLUSD on the XRP Ledger", ccdWay].filter(Boolean);
+    // Test money on Concordium testnet has no dollar price: show the amount itself.
+    const testOnly = c?.testnet && !o.base && !o.solana && !o.xrpl;
     const open = v.status === "waiting" || v.status === "signing";
     const rec = v.record;
     const record = !rec ? "x402 Doctor didn't answer" : !rec.known ? "not in x402 Doctor's Trust Index yet" : `paid out on ${rec.payableDays} of the ${rec.days} days x402 Doctor checked it${rec.verdict ? ` (last check: ${rec.verdict})` : ""}`;
     const recClass = rec?.verdict === "no_go" ? "bad" : rec?.verdict === "caution" ? "warn" : rec?.known ? "good" : "warn";
     const card = `<div class="card">
       <p style="margin:0"><b>${esc(v.agent)}</b> ${v.status === "done" || v.status === "settled_no_answer" ? "paid" : v.status === "outcome_unknown" ? "may have paid" : v.status === "failed" || v.status === "paying" ? "is paying" : "wants to pay"}</p>
-      <div class="big">$${esc(v.price)} <span style="font-size:18px">${open && ways.length > 1 ? ways.join(" or ").replace(/USDC on Base or USDC on Solana/, "USDC on Base or Solana") : `${esc(v.token)} on ${v.network === "XRP Ledger" ? "the " : ""}${esc(v.network)}`}</span></div>
+      <div class="big">${testOnly ? `${esc(Number(c.amount) / 1e6)}` : `$${esc(v.price)}`} <span style="font-size:18px">${open && ways.length > 1 ? ways.join(" or ").replace(/USDC on Base or USDC on Solana/, "USDC on Base or Solana") : `${esc(v.token)} on ${v.network === "XRP Ledger" ? "the " : ""}${esc(v.network)}`}</span></div>
       <p style="margin:0 0 12px">to <b>${esc(v.seller)}</b>${v.reason ? ` for “${esc(v.reason)}”` : ""}</p>
       <dl>
         <dt>API</dt><dd>${esc(v.method)} ${esc(v.url)}</dd>
-        <dt>Paid to</dt><dd>${open && ways.length > 1 ? [o.base && `${esc(short(o.base.payTo))} on Base`, o.solana && `${esc(short(o.solana.payTo))} on Solana`, o.xrpl && `${esc(short(o.xrpl.payTo))} on the XRP Ledger`].filter(Boolean).join(", ") : esc(short(v.payTo))}</dd>
-        <dt>From</dt><dd>${open ? [o.base && (v.pick ? "the Ethereum wallet you sign with" : `your wallet ${esc(short(v.from))}`), o.solana && "the Solana wallet you sign with", o.xrpl && "the account you sign with in Xaman"].filter(Boolean).join(", or ") : v.from ? `your ${v.paidWith === "xrpl" ? "XRPL account" : v.paidWith === "solana" ? "Solana wallet" : "wallet"} ${esc(short(v.from))}` : "nothing was signed"}</dd>
+        <dt>Paid to</dt><dd>${open && ways.length > 1 ? [o.base && `${esc(short(o.base.payTo))} on Base`, o.solana && `${esc(short(o.solana.payTo))} on Solana`, o.xrpl && `${esc(short(o.xrpl.payTo))} on the XRP Ledger`, c && `${esc(short(c.payTo))} on ${esc(c.network)}`].filter(Boolean).join(", ") : esc(short(v.payTo))}</dd>
+        <dt>From</dt><dd>${open ? [o.base && (v.pick ? "the Ethereum wallet you sign with" : `your wallet ${esc(short(v.from))}`), o.solana && "the Solana wallet you sign with", o.xrpl && "the account you sign with in Xaman", c && "the account you pay with in the Concordium Wallet"].filter(Boolean).join(", or ") : v.from ? `your ${v.paidWith === "xrpl" ? "XRPL account" : v.paidWith === "solana" ? "Solana wallet" : v.paidWith === "concordium" ? "Concordium account" : "wallet"} ${esc(short(v.from))}` : "nothing was signed"}</dd>
+        ${c?.facts?.length ? `<dt>Buyer proof</dt><dd>the seller sells only to buyers who prove: ${esc(c.facts.map((f) => FACT[f] || f).join(", "))}</dd>` : ""}
         ${o.base?.escrow ? `<dt>Escrow</dt><dd class="good">held in escrow: the seller only gets it once it delivers, by ${esc(new Date(o.base.escrow.captureDeadline * 1000).toLocaleString())}; if it doesn't, the USDC can be returned to you</dd>` : ""}
         <dt>Sanctions</dt><dd class="${v.screened ? "good" : "warn"}">${v.screened ? "not on the OFAC sanctions list" : "the OFAC list couldn't be read"}</dd>
         <dt>Seller</dt><dd class="${recClass}">${esc(record)}</dd>
@@ -135,12 +142,19 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
         ? `<div class="opt"><p><b>Waiting for Xaman.</b> ${x.pushed ? "It's in your Xaman app: sign" : "Sign"} it there within ${secs} seconds.</p>
           <div class="row"><a class="btn pri" href="${esc(x.url)}">Open Xaman</a></div><img class="qr" src="${esc(x.qr)}" alt="QR code to scan with Xaman" width="180" height="180"></div>`
         : `<div class="opt">${both ? `<p><b>RLUSD on the XRP Ledger</b>, $${esc(o.xrpl.price)}, signed in Xaman</p>` : ""}<div class="row"><button class="btn${o.base || o.solana ? "" : " pri"}" id="xaman" type="button">Sign in Xaman</button></div></div>`;
+      const ext = !!window.concordium, app = !!c?.walletConnect, solo = !(o.base || o.solana || o.xrpl);
+      const ccdBlock = !c ? "" : `<div class="opt">${both ? `<p><b>${esc(ccdWay)}</b>${c.testnet ? "" : `, $${esc(c.price)}`}, in the Concordium Wallet</p>` : ""}
+        ${ext || app ? "" : '<p class="note">No Concordium Wallet in this browser. Open this page in Chrome with Concordium Wallet for Web installed.</p>'}
+        <div class="row">${ext ? `<button class="btn${solo ? " pri" : ""}" id="concordium" type="button">Pay with Concordium Wallet</button>` : ""}${app ? `<button class="btn${solo && !ext ? " pri" : ""}" id="concordiumPhone" type="button">Pay with the Concordium app</button>` : ""}${ext || app ? "" : '<a class="btn" href="https://chromewebstore.google.com/detail/concordium-wallet/mnnkpffndmickbiakofclnpoiajlegmg" target="_blank" rel="noopener">Get Concordium Wallet</a>'}</div><div id="wc" style="margin-top:14px"></div>
+        <p class="note">Your wallet sends this payment itself, once you approve it there; the seller's facilitator pays the fee${(c.assets ?? [c.asset]).some((a) => String(a).toUpperCase() === "CCD") ? "" : ", so you need no CCD"}. Once sent it can't be taken back, so check the seller above first.${c.facts?.length ? " The wallet first makes a zero-knowledge proof of what the seller asks: it shows only that, not your name, birth date or address. Fizzl keeps it for your next payment from that account (30 days)." : ""}${app ? " The Concordium app on a phone makes that proof only in a wallet set up with a recovery phrase." : ""}</p></div>`;
       $("body").innerHTML = card + `<p>Nothing is paid until you sign. Your signature allows exactly this amount to exactly this seller, for a few minutes, and nothing else. Fizzl never holds a key.</p>
-        ${v.warning ? `<p class="bad">⚠️ ${esc(v.warning)}</p>` : ""}${v.note ? `<p class="warn">${esc(v.note)}</p>` : ""}${baseBlock}${solBlock}${xamanBlock}
+        ${v.warning ? `<p class="bad">⚠️ ${esc(v.warning)}</p>` : ""}${v.note ? `<p class="warn">${esc(v.note)}</p>` : ""}${baseBlock}${solBlock}${xamanBlock}${ccdBlock}
         <div class="row" style="margin-top:14px"><button class="btn" id="deny" type="button">No</button></div><p class="note">Valid for ${left} more minute${left === 1 ? "" : "s"}.</p>`;
       if ($("sign")) $("sign").onclick = sign;
       if ($("xaman")) $("xaman").onclick = xaman;
       if ($("solana")) $("solana").onclick = signSolana;
+      if ($("concordium")) $("concordium").onclick = () => payConcordium(false);
+      if ($("concordiumPhone")) $("concordiumPhone").onclick = () => payConcordium(true);
       $("deny").onclick = deny;
       if (x) poll = setTimeout(load, 2500);
       return;
@@ -152,7 +166,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       $("body").innerHTML = card + `<p class="good">Paid. ${esc(v.agent)} got the answer${v.result?.httpStatus ? ` (HTTP ${esc(v.result.httpStatus)})` : ""}.</p>
         ${v.result?.injection ? '<p class="bad">The answer contains instructions aimed at your agent. It was told to treat it as data only.</p>' : ""}
         ${v.result?.delivered === "no" ? '<p class="warn">The answer doesn\'t look like what was paid for. See the receipt.</p>' : ""}
-        <div class="row">${tx ? `<a class="btn" href="${String(v.result.settlement.network).startsWith("xrpl") ? "https://livenet.xrpl.org/transactions/" : String(v.result.settlement.network).startsWith("solana") ? "https://solscan.io/tx/" : "https://basescan.org/tx/"}${esc(tx)}" target="_blank" rel="noopener">The transaction</a>` : ""}<a class="btn" href="/#/purchases">Your receipts</a></div>`;
+        <div class="row">${tx ? `<a class="btn" href="${String(v.result.settlement.network).startsWith("xrpl") ? "https://livenet.xrpl.org/transactions/" : String(v.result.settlement.network).startsWith("solana") ? "https://solscan.io/tx/" : String(v.result.settlement.network) === "ccd:4221332d34e1694168c2a0c0b3fd0f27" ? "https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=" : String(v.result.settlement.network).startsWith("ccd:") ? "https://ccdscan.io/?dcount=1&dentity=transaction&dhash=" : "https://basescan.org/tx/"}${esc(tx)}" target="_blank" rel="noopener">The transaction</a>` : ""}<a class="btn" href="/#/purchases">Your receipts</a></div>`;
       return;
     }
     // Paid without an answer, or maybe paid: never shown as "Not paid".
@@ -213,6 +227,193 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     } catch (e) {
       msg(/reject|denied|cancel/i.test(String(e?.message)) || e?.code === 4001 ? "You didn't sign. Nothing was paid; you can still sign or say no." : `Your wallet said: ${e?.message || e}`, "warn");
     } finally { for (const b of document.querySelectorAll("button")) b.disabled = false; }
+  }
+
+  // Concordium: the facilitator's sponsored transaction for the account the wallet connects, checked here, then
+  // signed and sent by the wallet; first a buyer proof when the seller asks for one.
+  const FACT = { adult: "18 or older", "eu-residence": "lives in the EU", "eu-nationality": "EU nationality", "id-document-valid": "a valid ID document", "outside-embargo": "not from Cuba, Iran or North Korea" };
+  const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
+  const loadSdk = () => window.ConcordiumSdk ? Promise.resolve(window.ConcordiumSdk) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script");
+    sc.src = "/app/concordium.js";
+    sc.onload = () => resolve(window.ConcordiumSdk);
+    sc.onerror = () => reject(new Error("the Concordium tools didn't load"));
+    document.head.appendChild(sc);
+  });
+  // The transfer in the prepared transaction, read with the SDK: exactly the payment on this page, or why not.
+  function transferProblem(sdk, tx, expect, account) {
+    if (sdk.AccountAddress.toBase58(tx.header.sender) !== account) return "it is from another account";
+    if (!tx.header.sponsor || sdk.AccountAddress.toBase58(tx.header.sponsor.account) !== expect.feePayer) return "it isn't sponsored by the seller's facilitator";
+    const p = tx.payload;
+    let to, amount, asset;
+    if (p.toAddress && p.amount) { to = sdk.AccountAddress.toBase58(p.toAddress); amount = String(p.amount.microCcdAmount); asset = "CCD"; }
+    else if (p.tokenId) {
+      const ops = sdk.parseTokenUpdatePayload(p).operations;
+      if (ops.length !== 1 || !ops[0]?.transfer) return "it does more than one transfer";
+      to = sdk.AccountAddress.toBase58(ops[0].transfer.recipient.address);
+      amount = String(ops[0].transfer.amount.value);
+      asset = p.tokenId.value;
+    } else return "it isn't a transfer";
+    if (to !== expect.payTo) return `it pays ${short(to)}, not ${short(expect.payTo)}`;
+    if (amount !== String(expect.amount) || (String(expect.asset).toUpperCase() === "CCD" ? asset !== "CCD" : asset !== expect.asset)) return "it is for another amount";
+    // The memo: this purchase's receipt fingerprint ("x402r:" + its SHA-256), so the receipt kept with the purchase
+    // proves it later. The memo's bytes are CBOR around that text, for CCD and for a token alike.
+    if (expect.memo) {
+      const m = p.memo ?? (p.tokenId ? sdk.parseTokenUpdatePayload(p).operations[0]?.transfer?.memo : null);
+      const bytes = m?.data ?? m?.content;
+      const text = bytes ? Array.from(bytes, (c) => String.fromCharCode(c)).join("") : "";
+      if ((text.match(/x402r?:[0-9a-f]{64}/) || [])[0] !== expect.memo) return "its memo isn't this purchase's receipt";
+    }
+    return null;
+  }
+  // Two ways to the owner's Concordium wallet: Concordium Wallet for Web in this browser (window.concordium), or the
+  // Concordium wallet app on a phone over WalletConnect (a QR code, or a link that opens the app on the same phone).
+  // Both get the same transaction, checked here first; the app gets it as the Java SDK's JSON (ConcordiumSdk.forPhone).
+  class Stop extends Error {}
+  const fromJson = (v) => typeof v === "string" ? JSON.parse(v) : v;
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script");
+    sc.src = src;
+    sc.onload = () => resolve(window[name]);
+    sc.onerror = () => reject(new Error(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  function browserWallet(net) {
+    const w = window.concordium;
+    return {
+      async connect() {
+        const accounts = await w.requestAccounts();
+        const account = Array.isArray(accounts) ? accounts[0] : accounts;
+        const chain = String((await w.getSelectedChain?.()) || "");
+        if (account && chain && !chain.startsWith(GENESIS[net])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${net} and try again.`);
+        return account;
+      },
+      async prove(challenge, statements) {
+        const vp = await w.requestVerifiablePresentation(challenge, statements);
+        return JSON.parse(typeof vp === "string" ? vp : typeof vp?.toString === "function" && vp.toString() !== "[object Object]" ? vp.toString() : JSON.stringify(vp));
+      },
+      send: async (account, tx) => String(await w.sendSponsoredTransaction(account, tx)),
+      close() {},
+    };
+  }
+  // The Concordium wallet app's own links: on Android cryptox-wc://wc?uri= connects and cryptox-wc://r?requestId= brings
+  // it up for a request; on iPhone concordiumwallet://wc?uri= connects and concordiumwallet:// opens it.
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const appConnect = (uri) => `${IOS ? "concordiumwallet" : "cryptox-wc"}://wc?uri=${encodeURIComponent(uri)}`;
+  const appOpen = (requestId) => IOS ? "concordiumwallet://" : requestId ? `cryptox-wc://r?requestId=${requestId}` : "cryptox-wc://";
+  const within = (ms, promise, said) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Stop(said)), ms))]);
+  function phoneWallet(net, projectId) {
+    const chainId = `ccd:${net}`;
+    let client = null, session = null, requestId = null;
+    const show = (html) => { if ($("wc")) $("wc").innerHTML = html; };
+    const ask = async (method, params) => {
+      requestId = null;
+      const answer = client.request({ topic: session.topic, chainId, request: { method, params } });
+      setTimeout(() => show(`<p class="note">On this phone:</p><div class="row" style="margin-top:6px"><a class="btn pri" href="${esc(appOpen(requestId))}">Open the Concordium app</a></div>`), 300);
+      try { return fromJson(await answer); } finally { show(""); }
+    };
+    return {
+      async connect() {
+        const SignClient = await loadScript("/app/concordium-wc.js", "WalletConnectSignClient");
+        const away = "WalletConnect can't be reached right now, so the Concordium app can't be asked. Try again in a minute.";
+        client = await within(20000, SignClient.init({ projectId, telemetryEnabled: false, metadata: { name: "Fizzl Agent Wallet", description: "Approve what your AI agent pays", url: location.origin, icons: [`${location.origin}/app/icon-192.png`] } }), away);
+        client.on("session_request_sent", (e) => { requestId = e?.id ?? null; });
+        const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [chainId], methods: ["request_verifiable_presentation", "sign_and_send_sponsored_transaction"], events: [] } } }), away);
+        show(`<p>Scan this with the Concordium wallet app${net === "testnet" ? " (testnet)" : ""}: use Scan QR on its accounts screen, not the phone's camera (that may open another wallet). Or open the app on this phone:</p><div class="row" style="margin-top:6px"><a class="btn pri" href="${esc(appConnect(uri))}">Open the Concordium app</a></div><img class="qr" src="${esc(window.WalletConnectQr(uri))}" alt="QR code to scan with the Concordium wallet app" width="180" height="180">`);
+        msg("Connect an account in the Concordium app…");
+        session = await approval();
+        show("");
+        return String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
+      },
+      async prove(challenge, statements) {
+        const r = await ask("request_verifiable_presentation", { paramsJson: JSON.stringify({ challenge, credentialStatements: statements }) });
+        return fromJson(r?.verifiablePresentationJson);
+      },
+      async send(_account, tx) {
+        const r = await ask("sign_and_send_sponsored_transaction", window.ConcordiumSdk.forPhone(tx));
+        return String(r?.hash ?? "");
+      },
+      close() {
+        show("");
+        if (client && session) client.disconnect({ topic: session.topic, reason: { code: 6000, message: "User disconnected." } }).catch(() => {});
+      },
+    };
+  }
+  // While the wallet is asked: does the server see the payment on chain (POST …/concordium/find)? Every 4 seconds, and
+  // at once when the page is shown again. found resolves with { answer } once the server found and paid it, or once the
+  // request is past signing (its view); never otherwise.
+  function findOnChain() {
+    let stopped = false, timer = null;
+    let onShow = () => {};
+    const found = new Promise((resolve) => {
+      const look = async () => {
+        if (stopped) return;
+        clearTimeout(timer);
+        try {
+          const j = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/find`);
+          if (stopped) return;
+          if (j.found && j.agent) { stopped = true; msg("Your wallet's answer didn't come back; found your payment on chain by its memo. Getting your answer from the API…"); return resolve({ answer: j }); }
+          if (j.status && !["signing", "paying"].includes(j.status) && j.view) { stopped = true; return resolve({ answer: { view: j.view, message: "This payment is already handled." } }); }
+        } catch { /* ask again */ }
+        if (!stopped) timer = setTimeout(look, 4000);
+      };
+      onShow = () => { if (document.visibilityState === "visible") look(); };
+      document.addEventListener("visibilitychange", onShow);
+      timer = setTimeout(look, 4000);
+    });
+    return { found, stop() { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", onShow); } };
+  }
+  async function payConcordium(phone) {
+    const c = view.options.concordium;
+    const net = c.testnet ? "testnet" : "mainnet";
+    const wallet = phone ? phoneWallet(net, c.walletConnect) : browserWallet(net);
+    const where = phone ? "the Concordium app" : "your wallet";
+    for (const b of document.querySelectorAll("button")) b.disabled = true;
+    try {
+      const sdk = await loadSdk();
+      const account = await wallet.connect();
+      if (!account) { msg("Your wallet didn't share an account.", "warn"); return; }
+      const ask = (proof) => api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium`, { from: account, ...(proof ? { proof } : {}) });
+      let t = await ask();
+      if (t.needProof) {
+        msg(`Confirm the proof in ${where}…`);
+        const facts = t.needProof.facts;
+        const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+        const statements = new sdk.Web3StatementBuilder().addForIdentityCredentials(Array.from({ length: 16 }, (_, i) => i), (b) => {
+          if (facts.includes("adult")) b.addMinimumAge(18);
+          if (facts.includes("eu-residence")) b.addEUResidency();
+          if (facts.includes("eu-nationality")) b.addEUNationality();
+          if (facts.includes("id-document-valid")) b.addRange("idDocExpiresAt", today, "99991231");
+          if (facts.includes("outside-embargo")) { b.addNonMembership("nationality", ["CU", "IR", "KP"]); b.addNonMembership("countryOfResidence", ["CU", "IR", "KP"]); } // the facilitator's EMBARGOED
+        }).getStatements();
+        const presentation = await wallet.prove(t.needProof.challenge, statements);
+        t = await ask({ type: "concordium-x402-buyer-proof", version: 1, network: t.needProof.network, account, proves: facts, challenge: t.needProof.challenge, created: new Date().toISOString(), presentation });
+      }
+      if (!t.transaction) { if (t.view) render(t.view); msg(t.message || "This request can't be paid now.", "warn"); return; }
+      const tx = sdk.Transaction.signableFromJSON(t.transaction);
+      const bad = transferProblem(sdk, tx, t.expect, account);
+      if (bad) { msg(`The prepared payment doesn't match this page (${bad}). Nothing was sent.`, "bad"); return; }
+      msg(`Approve the payment in ${where}…`);
+      // Whichever comes first: the wallet's answer, or this server finding the payment on chain by its memo. With the
+      // Concordium app on the same iPhone, Safari is paused while the app is in front and the reply can get lost.
+      const finder = findOnChain();
+      let r;
+      try {
+        const first = await Promise.race([wallet.send(account, tx).then((hash) => ({ hash })), finder.found]);
+        if (first.hash) {
+          msg("Sent. Getting your answer from the API…");
+          r = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/sent`, { hash: first.hash });
+        } else r = first.answer;
+      } finally { finder.stop(); }
+      msg("");
+      if (r.agent) render(r); else { if (r.view) render(r.view); msg(r.message || "That didn't work. Try again.", "bad"); }
+    } catch (e) {
+      const said = String(e?.message ?? e);
+      msg(e instanceof Stop ? said : /reject|denied|cancel|closed|expired/i.test(said) ? "You didn't approve it. Nothing was paid; you can still pay or say no." : `Your wallet said: ${said}`, "warn");
+    } finally {
+      wallet.close();
+      for (const b of document.querySelectorAll("button")) b.disabled = false;
+    }
   }
 
   async function xaman() {

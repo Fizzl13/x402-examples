@@ -80,7 +80,7 @@ test('every outcome src/identity.js gives fits the schema', async () => {
 test('the app serves the schema to any page and names the extension in /supported', async () => {
   const quiet = { info() {}, error() {} };
   const opts = { network: TESTNET, sponsor: WALLET, sponsorSigner: null, node: {}, log: quiet };
-  for (const [identityMode, expected] of [['report', ['concordium-identity']], ['off', []]]) {
+  for (const [identityMode, expected] of [['report', ['concordium-identity', 'concordium-agent']], ['off', []]]) {
     const server = createApp({ ...opts, identity: identity(), identityMode });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${server.address().port}`;

@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "description": "Builds public/app/concordium-wc.js (WalletConnect's sign client and a QR code drawer, so the approve page can pay with the Concordium wallet app on a phone) as one self-hosted file: npm ci && npm run build",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --minify --format=iife --platform=browser --target=es2020 --define:global=window --legal-comments=eof --outfile=../../public/app/concordium-wc.js"
+  },
+  "dependencies": {
+    "@walletconnect/sign-client": "2.26.0",
+    "qrcode-generator": "1.5.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

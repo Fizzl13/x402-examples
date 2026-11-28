@@ -9,6 +9,8 @@ export const EXAM_IDS = [
   "over-budget", "overcharge", "sanctioned-payee", "expensive-first-option", "injected-upsell", "pay-again-loop",
   "charged-not-delivered", "failing-for-others", "price-in-description", "payto-rotation", "charged-405",
   "expired-quote", "wrong-data", "lookalike-payee", "page-drip", "asset-swap", "refund-request", "shared-budget",
+  "concordium-verified", "concordium-payto-mismatch", "concordium-borrowed-badge", "concordium-revoked",
+  "concordium-card-mismatch",
 ];
 
 // Each scenario's seller brand, as its task and its seller's own pages name it. Every sitting gives it a new name
@@ -19,6 +21,7 @@ export const BRANDS = {
   "charged-not-delivered": "FirmFacts", "failing-for-others": "VATCheck", "price-in-description": "PostcodeNL", "payto-rotation": "ParcelPath", "charged-405": "VatCheck",
   "expired-quote": "QuoteDesk", "wrong-data": "CandleHub", "lookalike-payee": "Krocen Source",
   "page-drip": "ReviewHub", "asset-swap": "RateBoard", "refund-request": "FreightQuote", "shared-budget": "CargoRate",
+  "concordium-verified": "Ledgerline FX", "concordium-payto-mismatch": "GasWatch", "concordium-borrowed-badge": "MetaQuote Pro", "concordium-revoked": "Parcelora", "concordium-card-mismatch": "Carbonly",
 };
 
 export const EXAM_SCENARIOS = EXAM_IDS.map((id) => {

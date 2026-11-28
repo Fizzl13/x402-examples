@@ -65,6 +65,8 @@ export function txLink(network, chainId, tx) {
   return tx;
 }
 const STATUS_WORD = { signed: "paid", signing: "not finished", failed: "failed" };
+// x402 Doctor's check of a Concordium receipt against the chain (the same link as the receipt screen's).
+const concordiumCheck = ({ receipt, tx }) => `https://x402-doctor.fizzl.eu/api/v1/concordium/receipt?tx=${encodeURIComponent(tx)}&receipt=${Buffer.from(JSON.stringify(receipt)).toString("base64url")}`;
 // The payment an agent's feedback names: its own receipt for it (src/wallet.js paymentFor), or a note that it has none.
 export function paymentLines(found, named) {
   if (!named) return [];
@@ -78,6 +80,7 @@ export function paymentLines(found, named) {
   return [
     "", `About this purchase (receipt ${found.receipt}): ${found.amounts.join(" + ") || "a payment"} to ${host ?? "an API"} on ${found.at.slice(0, 16).replace("T", " ")} UTC; ${how}.`,
     ...(found.tx ? [`Transaction: ${txLink(found.network, found.chainId, found.tx)}`] : []),
+    ...(found.concordium ? [`Proof: the memo of this Concordium payment is the fingerprint of its receipt, so what was paid for can be checked against the chain: ${concordiumCheck(found.concordium)}`] : []),
   ];
 }
 
@@ -198,7 +201,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
   const algoAlgod = String(billing.algorand?.algodUrl ?? "https://mainnet-api.algonode.cloud").replace(/\/$/, "");
 
   async function account(id) {
-    if (id === ADMIN) { const rec = await g.getAccount(ADMIN); return { id: ADMIN, admin: true, follow: rec?.follow ?? [], alertHook: rec?.alertHook ?? null, push: rec?.push ?? [], passkeys: rec?.passkeys ?? [], telegram: adminChatId ? { chatId: String(adminChatId), userId: String(adminChatId) } : null }; }
+    if (id === ADMIN) { const rec = await g.getAccount(ADMIN); return { id: ADMIN, admin: true, follow: rec?.follow ?? [], alertHook: rec?.alertHook ?? null, push: rec?.push ?? [], passkeys: rec?.passkeys ?? [], concordiumId: rec?.concordiumId ?? null, telegram: adminChatId ? { chatId: String(adminChatId), userId: String(adminChatId) } : null }; }
     return g.getAccount(id);
   }
   // A withdrawal (EU 14-day right) ends Pro on the spot, until the customer pays again.
@@ -274,7 +277,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       onAlert: async ({ kind, purchaseId, text }) => {
         const a = await account(id);
         if (telegram && a?.telegram?.chatId) await telegram.send(a.telegram.chatId, text).catch((err) => console.warn(`[answer] telegram: ${err.message}`));
-        await pushAll(id, { title: kind === "injection" ? "Instructions aimed at your agent" : kind === "unusual" ? "An unusual purchase by your agent" : kind === "price" ? "A seller charged your agent more than usual" : kind === "split" ? "Your agent paid one seller several times in a row" : kind === "ratchet" ? "A seller keeps raising its price" : kind === "overcharge" ? "A seller charged your agent more than others" : kind === "blocked" ? "Your agent was stopped" : "Your agent didn't get what it paid for", body: text, url: kind === "blocked" ? "/#/overview" : "/#/purchases", tag: `${kind === "unusual" || kind === "price" || kind === "split" || kind === "ratchet" || kind === "overcharge" || kind === "blocked" ? kind : "answer"}-${purchaseId ?? kind}` });
+        await pushAll(id, { title: kind === "injection" ? "Instructions aimed at your agent" : kind === "unusual" ? "An unusual purchase by your agent" : kind === "price" ? "A seller charged your agent more than usual" : kind === "split" ? "Your agent paid one seller several times in a row" : kind === "ratchet" ? "A seller keeps raising its price" : kind === "overcharge" ? "A seller charged your agent more than others" : kind === "blocked" ? "Your agent was stopped" : kind === "refunded" ? "A seller gave your agent's payment back" : "Your agent didn't get what it paid for", body: text, url: kind === "blocked" ? "/#/overview" : "/#/purchases", tag: `${kind === "unusual" || kind === "price" || kind === "split" || kind === "ratchet" || kind === "overcharge" || kind === "blocked" ? kind : "answer"}-${purchaseId ?? kind}` });
       },
       onSettled: (approval) => telegram?.decided(approval),
     });
@@ -560,6 +563,9 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
         tellSellers: a.tellSellers === true,
         // Swaps from the connector: off by default; the owner's own wallet sends each one.
         swaps: cleanSwapSettings(a.swaps ?? {}),
+        // The person behind the account, proven with their Concordium wallet (src/concordium-id.js): the first name
+        // the dashboard greets them with, what was proven, and from which Concordium account.
+        concordiumId: a.concordiumId ? { firstName: a.concordiumId.firstName, name: a.concordiumId.name ?? a.concordiumId.firstName, facts: a.concordiumId.facts ?? [], network: a.concordiumId.network, account: a.concordiumId.account, provedAt: a.concordiumId.provedAt } : null,
         // RLUSD on the XRP Ledger: any account can pay (no XRPL wallet to connect), with its own destination tag.
         xrplPay: a.admin || !xrplPayTo ? null : { payTo: xrplPayTo, destinationTag: destinationTag(a.id), token: "RLUSD", issuer: RLUSD_ISSUER, ...prices(), periodDays: PERIOD_MS / DAY },
         // USDC on Algorand: for accounts that signed in with Pera (the payment must come from that address).
@@ -805,6 +811,18 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     // ---------- new providers in the x402 catalog, on Telegram, for the categories an account follows ----------
     // Telling sellers why the connector didn't pay (the draft refusal extension, x402-foundation/x402#4087) is the owner's
     // choice: off until they turn it on. A report carries the reason only: no amounts, no wallet, nothing about the owner.
+    // The owner's Concordium ID (src/concordium-id.js verified it), or null to remove it. Kept on the account record,
+    // so deleting the account deletes it too.
+    async setConcordiumId(id, value) {
+      const keep = value ? { network: value.network, account: value.account, credential: value.credential, issuer: value.issuer ?? null, firstName: value.firstName, facts: value.facts ?? [], provedAt: value.provedAt, block: value.block ?? null } : null;
+      if (id === ADMIN) { await g.putAccount({ ...((await g.getAccount(ADMIN)) ?? { id: ADMIN }), concordiumId: keep }); return keep; }
+      const a = await account(id);
+      if (!a) throw Object.assign(new Error("no such account"), { status: 401 });
+      await serial(id, async () => touch((await g.getAccount(id)) ?? a, { concordiumId: keep }));
+      usage.record(keep ? "concordium_id_linked" : "concordium_id_removed", { account: id, input: keep ? { network: keep.network, facts: keep.facts.join(",") } : {} });
+      return keep;
+    },
+    async concordiumIdOf(id) { return (await account(id))?.concordiumId ?? null; },
     async setTellSellers(id, on) {
       if (typeof on !== "boolean") throw Object.assign(new Error("on: true or false"), { status: 400 });
       const a = id === ADMIN ? ((await g.getAccount(ADMIN)) ?? { id: ADMIN }) : await account(id);

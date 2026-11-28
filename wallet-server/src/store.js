@@ -21,10 +21,14 @@ export function memoryStore() {
   const accounts = new Map(), keyOwners = new Map(), approvalOwners = new Map(), claimed = new Set(), seen = new Map();
   const once = new Map(); // `${kind}:${id}` -> { value, until }
   const outreach = new Map(), contacted = new Set(), stopped = new Set(), sentPerDay = new Map();
+  const agentCards = new Map();
   const likes = new Map(), likedBy = new Map(); // site -> count; visitor-hash -> expiry (ms)
 
   const global = {
     // Outreach (src/outreach.js): drafts, who was mailed (once), who said stop, sends per UTC day.
+    // Agent Cards this server hosts for agents' own Concordium badges (src/concordium-agent-badge.js), by card id.
+    async putAgentCard(id, rec) { agentCards.set(id, structuredClone(rec)); },
+    async getAgentCard(id) { const r = agentCards.get(id); return r ? structuredClone(r) : null; },
     async putOutreach(d) { outreach.set(d.id, structuredClone(d)); },
     async getOutreach(id) { const d = outreach.get(id); return d ? structuredClone(d) : null; },
     async listOutreach() { return [...outreach.values()].map((d) => structuredClone(d)); },
@@ -132,6 +136,8 @@ export async function redisStore(url, { prefix = "aw:" } = {}) {
   const g = (s) => `${prefix}g:${s}`;
 
   const global = {
+    async putAgentCard(id, rec) { await client.hSet(g("agentcards"), id, JSON.stringify(rec)); },
+    async getAgentCard(id) { return json(await client.hGet(g("agentcards"), id)); },
     async putOutreach(d) { await client.hSet(g("outreach"), d.id, JSON.stringify(d)); },
     async getOutreach(id) { return json(await client.hGet(g("outreach"), id)); },
     async listOutreach() { return Object.values(await client.hGetAll(g("outreach"))).map(json); },

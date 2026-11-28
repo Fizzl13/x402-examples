@@ -13,17 +13,23 @@ protocol 10) through `@concordium/web-sdk` 12.
 
 | Route | What |
 |---|---|
-| `GET /supported` | `{ kinds: [{ x402Version: 2, scheme: "exact", network, extra: { feePayer } }], extensions: ["concordium-identity", "concordium-buyer-proof"] }` (each off with `IDENTITY=off` / `BUYER_PROOF=off`) |
+| `GET /supported` | `{ kinds: [{ x402Version: 2, scheme: "exact", network, extra: { feePayer, prepare } }], extensions: ["concordium-identity", "concordium-buyer-proof", "concordium-agent-mandate"] }` (each off with `IDENTITY=off` / `BUYER_PROOF=off`) |
+| `POST /prepare` | sponsor first: `{ paymentRequirements, sender }` → the transfer, signed by the sponsor, for a wallet that signs and sends it itself (the Concordium Browser Wallet's `sendSponsoredTransaction`), and a `ticket`; the seller is then paid with `{ submittedTransaction: { hash, ticket } }` ([SPEC](SPEC.md#sponsor-first-for-wallets-that-send-the-transaction-themselves-beyond-the-spec)). Off with `SPONSOR_FIRST=off` |
 | `POST /verify` | x402 v2 body `{ paymentPayload, paymentRequirements }` → `{ isValid, payer }` or `{ isValid: false, invalidReason, invalidMessage }` |
 | `POST /settle` | same body → `{ success, transaction, network, payer }` once the transfer is final on chain |
 | `GET /health` | `{ ok, network, sponsor, settled_today, daily_limit, sponsored, sponsored_today, fees_ccd }` |
 | `GET /identity` | `?url=<paid endpoint>&payTo=<account>`: what Concordium says about a seller (its identity credential; its agent in the Agent Registry) |
 | `GET /demo/paid` | testnet: a demo x402 seller (paid at agent #993's wallet), settled by this facilitator in-process; `GET /.well-known/agent-card.json` is its card, pinned in the Agent Registry |
 | `GET /demo/adult` | testnet: the same seller, adults only: its 402 asks for a buyer proof (`extra.buyerProof: ["adult"]`), and a payment without one is refused before anything is signed |
+| `GET /judge` | testnet, with `JUDGE_BUYER_ADDRESS` and `JUDGE_BUYER_KEY` set: one button, no wallet. An agent meets two sellers with the same Verified by Concordium badge: `/demo/borrowed` (payTo not the agent's wallet: Concordium says `mismatch`, refused, nothing signed) and `/demo/paid` (`verified-wallet`: paid 0.001 test CCD from this service's own test account, fee sponsored, transaction on CCDExplorer). `POST /judge/run` returns the steps; 5 runs an hour per visitor, 50 a day ([src/judge.js](src/judge.js)) |
+| `GET /demo/borrowed` | testnet, with the judge page: a seller showing agent #993's badge but asking to be paid at another account; it exists to be refused and never takes a payment |
 | `GET /schema/concordium-identity.json` | the JSON Schema of `extensions["concordium-identity"]` and of the /identity answer ([schema/concordium-identity.schema.json](schema/concordium-identity.schema.json)) |
 | `GET /.well-known/concordium-proof.json` | testnet: the demo seller's zero-knowledge proof (18 or older, EU resident), made in its owner's wallet |
 | `GET /payments` | the payments the sponsor account paid for, read from the chain (the wallet proxy's account history) |
+| `POST /receipt` | `{ receipt, tx }`: a sponsor-first payment's receipt (what `/prepare` returned: network, asset, amount, payTo, the resource bought, the ticket) against the chain: the memo is `x402r:` + the receipt's SHA-256, so the receipt and the hash prove the payment, while the chain shows nothing of what was bought. Free, read-only |
+| `POST /refund` | `{ receipt, tx, refund_tx }`: did `refund_tx` send that payment back? From the account that was paid to the account that paid, in the same asset, at least the amount; with the memo `x402refund:` + the same SHA-256 it names exactly this purchase (`matchedBy: "memo"`), without it a transfer back counts too (`"amount"`), with another purchase's memo it doesn't. x402 Doctor asks here for token refunds when it counts per seller whether refunds come. Free, read-only |
 | `GET /statement` | `?account=<the account an agent pays from>`: what that agent paid through this facilitator (when, to whom, how much, totals per asset) and who each payee is (identity-backed, provider, expired), read from the account's own history on chain |
+| `GET /mandate` | the owner's page (Concordium Wallet for Web): prove you are an adult, make your mandate registry, give your agent its mandate, watch a seller check it, and revoke it (also from the Concordium app on a phone, the fee sponsored by this facilitator on its own network; with `WALLETCONNECT_PROJECT_ID`). `?net=mainnet` for mainnet. `MANDATE_PAGE=off` turns it off |
 | `GET /` | a page for people: what it is, its live state, and the 402 option a seller adds |
 
 What `/verify` checks: one plain transfer of exactly `amount` of `asset` to `payTo`; this facilitator as sole sponsor;
@@ -50,11 +56,33 @@ SPONSOR_ADDRESS=… SPONSOR_KEY=… npm start
 | `CONCORDIUM_NODE` / `CONCORDIUM_PORT` | gRPC node, default `grpc.testnet.concordium.com:20000` |
 | `SELLERS` | comma-separated payTo accounts it sponsors (empty: any) |
 | `DAILY_LIMIT` | settlements a day (default 500) |
+| `FEE_CREDIT` | `on`: sellers not on `SELLERS` are sponsored too: `FEE_CREDIT_FREE_PER_DAY` (default 3) payments a day free, then from CCD they deposited with the sponsor (`GET /fees?payTo=`) |
 | `BUYER_DAILY_LIMIT` | sponsored payments per buyer account a day (default 10; 0 = no limit) |
 | `IDENTITY` | `report` (default): who the seller is rides along in /verify and /settle as `extensions["concordium-identity"]`; `agent`: sponsor only sellers paid at the wallet of a registered Concordium agent for that endpoint; `proof`: sponsor only sellers serving a verified zero-knowledge proof about the person behind their payTo (`/.well-known/concordium-proof.json`); `off` |
 | `BUYER_PROOF` | `on` (default): sellers may ask who stands behind the paying account (`extra.buyerProof`), and payments are sponsored only with a verified buyer proof (`paymentPayload.extensions["concordium-buyer-proof"]`); `off` |
 | `DEMO_PAY_TO` | testnet only: the demo seller's payTo (default agent #993's wallet), or `off` |
 | `WALLET_PROXY` | wallet proxy for the payment history (default: Concordium's, per network) |
+
+## An agent paying on its own: its owner's mandate
+
+An agent can pay from its own account without waking its owner each time, with a mandate its owner gave it: a
+Concordium Web3 ID credential (CIS-4) in a registry of the owner's own, made from Concordium's standard
+`credential_registry` (module `9630530e…`, on testnet and mainnet). The credential holds the most per payment, the
+most per day, the asset, the paying account and optionally a passed exam.fizzl.eu result. See [mandate/](mandate/).
+
+- The agent sends `extensions["concordium-agent-mandate"]` to `POST /prepare` with a `ticket` of its own (22 to 64
+  characters, new for every payment). Its presentation answers a challenge bound to the network, payer, payee, asset,
+  amount and that ticket; the transaction's memo commits to the ticket too, so a proof can't be reused.
+- The facilitator checks it before it sponsors and again at `/settle`: the registry is the standard one, the
+  credential is active (not revoked, not expired), the range proofs cover this amount and today's total (which the
+  facilitator counts itself, from Concordium's wallet proxy), and the owner's one-time proof that they are an adult.
+- The owner's kill switch: `revokeCredentialIssuer` from their wallet. From the next block every check refuses the
+  agent; a payment prepared before is not accepted at settlement.
+- A seller can ask for it (`extra.mandate: true`); a verified mandate also covers a seller's `extra.buyerProof` when
+  the owner's proven facts do. `MANDATE=off` turns it off.
+- The owner does all of it on `GET /mandate`; `scripts/mandate-e2e.mjs` runs that page in Chromium with a stand-in wallet and chain.
+- `scripts/mandate-pay.mjs`: one real testnet payment by an agent with its mandate, then one over its limit, which
+  the agent refuses itself.
 
 ## Buyer side
 

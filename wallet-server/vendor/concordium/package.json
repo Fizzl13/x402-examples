@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "description": "Builds public/app/concordium.js (the Concordium web SDK pieces the approve page uses to pay on Concordium) as one self-hosted file: npm ci && npm run build",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --minify --format=iife --platform=browser --target=es2020 --define:global=window --legal-comments=eof --outfile=../../public/app/concordium.js"
+  },
+  "dependencies": {
+    "@concordium/web-sdk": "12.0.2",
+    "buffer": "6.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

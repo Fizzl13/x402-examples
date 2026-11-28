@@ -1,0 +1,25 @@
+# Concordium pay guard (a Claude Code hook, Python standard library only): its tests against a local registry, card,
+# sellers, Doctor and wallet proxy, on every change. Nothing is paid and no secret is used.
+name: concordium-pay-guard
+
+on:
+  push:
+    branches: [main]
+    paths: ["concordium-pay-guard/**", ".github/workflows/concordium-pay-guard.yml"]
+  pull_request:
+    paths: ["concordium-pay-guard/**", ".github/workflows/concordium-pay-guard.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: python -I concordium-pay-guard/test_concordium_pay_guard.py

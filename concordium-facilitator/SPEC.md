@@ -57,7 +57,9 @@ Everything the spec's verification rules require, which this facilitator checks 
 Stricter than the spec (it allows that):
 
 - **Energy**: the transaction's energy is no more than a transfer needs, so the sponsor never pays for more.
-- **PLT state**: the token exists, isn't paused, and its allow/deny lists let this sender pay this recipient.
+- **PLT state**: the token exists, isn't paused, and its allow/deny lists let this sender pay this recipient. A
+  refusal says whose side it is: "the seller's payTo may not receive …" or "the buyer's account may not send …".
+  Sellers check beforehand with `GET /payto` (below).
 - **Seller allow-list** (`SELLERS`), a **daily limit** (`DAILY_LIMIT`) and a **limit per buyer account**
   (`BUYER_DAILY_LIMIT`, default 10), so strangers can't spend the sponsor's CCD on fees by paying themselves, and one
   buyer can't use up the day for everyone.
@@ -125,7 +127,10 @@ else about them. It lists the facts in its requirements:
 "extra": { "feePayer": "<this facilitator>", "buyerProof": ["adult"] }
 ```
 
-(`adult`, `eu-residence`, `eu-nationality`, `id-document-valid`; `{ "facts": [...] }` is accepted too.) The agent's
+(`adult`, `eu-residence`, `eu-nationality`, `id-document-valid`, `outside-embargo`; `{ "facts": [...] }` is accepted too.
+`outside-embargo`: neither a national nor a resident of Cuba, Iran or North Korea, the countries under a comprehensive
+US embargo (OFAC), proven with two non-membership statements, `nationality` and `countryOfResidence` not in
+`["CU", "IR", "KP"]`; a longer set still counts. Nothing about the country itself is revealed.) The agent's
 owner makes the proof once in their own wallet (https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer), for
 the challenge `sha256("concordium-x402-buyer-proof:v1|<network>|<account>")`, tied to the account the agent pays from:
 
@@ -148,6 +153,117 @@ A verified file is checked against the chain once per account and file for ten m
 The demo seller's `/demo/adult` (testnet) asks for `["adult"]` and also says so in the 402's top-level
 `extensions["concordium-buyer-proof"].info` (the facts, the challenge, where to make the proof).
 
+What a seller requires, apart from how it is proved. A requirement such as `adult` says nothing about how funds move,
+so besides `extra.buyerProof` (which the facilitator enforces, because `/verify` and `/settle` only see the payment
+requirements) the demo seller states it once in the 402's top-level `extensions["buyer-requirements"]` (x402 v2 keeps
+`extra` for scheme-specific keys and optional functionality in `extensions`, §5.1.2), where it covers every entry in
+`accepts`:
+
+```json
+"buyer-requirements": { "info": { "facts": ["adult"], "covers": "every entry in accepts",
+  "accepted": [{ "proof": "concordium-buyer-proof", "binding": "payer-account", "networks": ["ccd:…"], "make": "…" }] } }
+```
+
+`accepted` lists the ways of proving the facts that the seller takes, each with how its proof is bound. The
+Concordium proof above is bound to the paying account, so only a buyer paying from a Concordium account can meet it
+that way. Suggested by Marc Molas on x402-foundation/x402#4182.
+
+### A buyer paying on another network (v2)
+
+Most agents pay on Base, Solana or another chain. Their owner can still prove a fact with Concordium, in a v2 file
+bound to one seller and to the address the agent pays from:
+
+```
+challenge = sha256("concordium-x402-buyer-proof:v2|<concordium network>|<seller origin>|<payer network>|<payer address>")
+```
+
+The origin is the seller's scheme, host and port, lowercased; the payer network is CAIP-2 (`eip155:8453`,
+`solana:…`); EVM addresses are lowercased, others kept as they are. The owner makes it once per seller and address
+(x402 Doctor's `/concordium-proof.html?role=buyer&pay=other`), and the agent sends it with its payments as
+`paymentPayload.extensions["concordium-buyer-proof"]`:
+
+```json
+{ "type": "concordium-x402-buyer-proof", "version": 2, "network": "testnet", "origin": "https://shop.example",
+  "payer": { "network": "eip155:8453", "address": "0x…" }, "proves": ["adult"], "challenge": "…", "presentation": { … } }
+```
+
+The seller lists it in `buyer-requirements` with `"version": 2, "binding": "origin+payer"`, the payer networks it
+accepts, its origin and where to check it. Its own facilitator only sees the payment, so the seller checks the proof
+before it serves: in process with `createCrossNetworkBuyerCheck({ network, origin })` (src/proof.js), or by asking this
+facilitator, which settles nothing for it:
+
+```
+POST /buyer-proof/check  { "origin": "https://shop.example", "payer": { "network": "eip155:8453", "address": "0x…" },
+                           "facts": ["adult"], "proof": { …the v2 file… } }
+-> { "status": "verified", "payer": {…}, "facts": ["adult", …], "issuer": 0, "credential": "…", "required": ["adult"] }
+   or { "status": "missing" | "invalid", "reason": "…" }
+```
+
+The check is the v1 one without the account: the presentation is made for this challenge, holds one account
+credential, verifies against the chain (zero-knowledge proofs, credential active) and shows the facts asked. What that
+does and does not show:
+
+- a copied file buys nothing: it is worthless to another seller (origin) and from another address, and a payment from
+  that address is signed by its owner on its own chain;
+- without a key binding (below) there is no Concordium account to own the credential, so it shows that the
+  credential's holder vouched for this address, not that they control it (v1 shows both);
+- it is not bound to one request: the owner makes it by hand in their wallet, so per-request binding
+  (x402-foundation/wg-identity#46) would mean a wallet prompt for every payment. Per seller and address is what a
+  person can make;
+- it is not unlinkable: the presentation carries the credential id, so sellers comparing files can tell they come from
+  the same person. It reveals the facts, not who the person is.
+
+### Control of the paying address: the payer's key, bound with CIS-8 (binding `payer-key`)
+
+Concordium's CIS-8 External Key Registry binds a key on another chain (an EVM, Solana, Algorand or Stellar key) to a Concordium
+account; the registration is signed with that key, so only its holder can make it. When the v2 file also names the
+payer's key, the proof shows control, not only a vouch:
+
+```json
+"payer": { "network": "eip155:8453", "address": "0x…",
+           "key": { "namespace": "eip155:8453", "key_type": "secp256k1-uncompressed", "public_key_hex": "04…" } }
+```
+
+The check, after the v2 checks above:
+
+1. the key is the key of the paying address (EVM: keccak-256 of the uncompressed secp256k1 key; Solana: the ed25519
+   key itself; Algorand: base32 of the ed25519 key and its SHA-512/256 checksum; Stellar: the G… StrKey of the
+   ed25519 key). Algorand and Stellar are CIS-8 tier 2 (bound with a raw ed25519 signature, namespaces
+   `algorand:mainnet` and `stellar:pubnet`);
+2. the CIS-8 registry holds an active binding of that key (`owner_of_key`, read through Concordium's Agent Registry
+   service), to a Concordium account;
+3. the credential that proved the facts is one of that account's own.
+
+Then the answer has `"binding": "payer-key"`, the bound `account` and `"key": { "status": "bound", … }`; otherwise
+`"binding": "origin+payer"` and `key.status` says why not (`invalid`, `not-bound`, `other-account`, `not-read`). A seller
+that accepts only control lists `"binding": "payer-key", "via": "CIS-8"` in `buyer-requirements` and checks with
+`{ needBinding: 'payer-key' }` (or `"binding": "payer-key"` in `POST /buyer-proof/check`), which refuses anything else
+with the reason. Still per seller and address, and still linkable, as above.
+
+## Which agent is paying (beyond the spec): the buyer's badge
+
+An agent with its own badge in Concordium's Agent Registry can say so with the payment. The buyer's wallet (the Fizzl
+Agent Wallet does it when the paying account is the agent's owner or agent wallet) sends
+
+```json
+"extensions": { "concordium-agent": { "tokenAddress": "<the agent's CIS-8004 token address>", "tokenId": "5133", "network": "ccd:…" } }
+```
+
+Once the payment verifies, this facilitator (src/identity.js `buyerAgent`) asks the registry for that agent and holds it
+against the account that signed the transfer, so the claim can't be borrowed: `owner` (the paying account owns the
+agent), `agent-wallet` (it is the agent's registered wallet), `mismatch` (the badge is someone else's), `revoked`,
+`other-network` or `not-read`. The answer rides along in `/verify` and `/settle` as `extensions["concordium-agent"]`:
+`{ outcome, tokenAddress, tokenId, card, reason? }`, with the agent's anchored card URL. It never refuses a payment: the
+seller decides what a verified agent gets (a discount, a higher limit, or nothing). `/supported` lists it with
+`concordium-identity`.
+
+Without a badge from the wallet (any wallet, the official `@x402/concordium` client included), the facilitator asks
+Concordium's own account check, the registry service's `GET /v1/check-badge/<paying account>` (src/identity.js
+`payerAgents`), which agents the account that signed the transfer owns and whether each badge holds. The same extension
+then says `{ source: "account", outcome: "owns-agents", count, valid, agents: [{ tokenId, tokenAddress, status,
+badgeValid }] }` (at most five listed) or `{ source: "account", outcome: "no-agent" }`, or `not-read`. Read once per
+account for ten minutes; never a refusal.
+
 ## An agent's statement (beyond the spec)
 
 `GET /statement?account=<paying account>` answers what an agent paid through this facilitator: every transfer that
@@ -157,6 +273,76 @@ totals per asset (successful transfers only), and per payee how many payments an
 history on Concordium's wallet proxy (the latest 100 transactions; `partial: true` when there are more), so it needs
 no log of the facilitator's and holds after restarts. Every entry is a transfer the account itself signed.
 
+## Sponsor first, for wallets that send the transaction themselves (beyond the spec)
+
+The Concordium Browser Wallet signs a sponsored transaction only once the sponsor has signed it, and then sends it
+itself (`sendSponsoredTransaction`, as in Concordium's sponsored-transaction tutorial). So this facilitator also
+signs first:
+
+1. `POST /prepare` `{ paymentRequirements, sender, resource?, extensions? }`. It checks what `/settle` would (the
+   seller list, the identity policy, the buyer proof the requirements ask for, sent in
+   `extensions["concordium-buyer-proof"]`; the sender exists and can pay; for a PLT, the allow/deny lists), builds the
+   transfer from `sender` (its next nonce, an expiry within `maxTimeoutSeconds`, at most 300 s), with the memo
+   `"x402:" + sha256(ticket)` for a random `ticket`, signs it as sponsor and answers
+   `{ transaction (Transaction.toJSON), ticket, expiry, memo }`. Five asks per sender and nonce at most; each new one
+   counts toward `DAILY_LIMIT`.
+2. The buyer's wallet signs and sends it (`Transaction.signableFromJSON`, then `sendSponsoredTransaction`) and returns
+   its hash.
+3. The buyer pays the seller with the payload `{ "submittedTransaction": { "hash": "<hex>", "ticket": "<ticket>" } }`.
+   `/verify` and `/settle` read the transaction from the chain (waiting up to 30 s for finalization): successful,
+   sponsored by this facilitator, sent by neither `payTo` nor the sponsor, exactly one transfer of `amount` of `asset`
+   to `payTo`, its memo matching the ticket, landed within the last 3 minutes and after this facilitator started, and not used for a payment before.
+   `/settle` submits nothing; it marks the transaction used and answers `{ success, transaction: <hash>, payer }`.
+
+The hash is public once the transaction is on chain; the ticket is not (only its hash is in the memo), so only whoever
+asked for the transaction can pay with it. What changes for the buyer: the money moves when the wallet sends it,
+before the seller answers, so a buyer who wants the seller checked does that before asking. Used hashes are kept in
+memory, and a transaction that landed before the facilitator (re)started is refused, so none pays twice across a
+restart; the price is that a payment caught by a restart in those seconds gets no answer (the buyer keeps its receipt).
+
+## Who pays the fees (beyond the spec): fee credit
+
+Every transfer this facilitator sponsors costs its sponsor account a fee in CCD (about 5 CCD on mainnet). With
+`FEE_CREDIT=on`, sellers not on `SELLERS` are sponsored too: `FEE_CREDIT_FREE_PER_DAY` (default 3) payments a UTC day
+free, and after that the seller pays its fees in advance: it sends CCD from its payTo account to the sponsor, and
+each sponsored payment beyond the free ones is taken from that deposit. Both are read from the chain (the sponsor's
+history on Concordium's wallet proxy), so the balance needs no database and anyone can check it:
+`GET /fees?payTo=<account>` gives `free_left_today`, `deposited_ccd`, `charged_ccd`, `balance_ccd` and `ok`. A
+seller without a free payment left and without enough balance is refused `seller_fee_credit_needed`, with the how-to
+in `invalidMessage` / `errorMessage`.
+
+## Co-signed payments (beyond the spec): `extra.coSignAbove`
+
+A Concordium account can need more than one signature for every transaction: it holds several credentials (keys)
+and an account threshold, at the protocol level, with no smart contract. An owner who gives an agent such an account,
+with the agent's key and their own and threshold 2, signs every payment from it too. A seller that wants that for
+large payments names an amount in the requirements:
+
+```json
+"extra": { "feePayer": "…", "coSignAbove": "50000000" }
+```
+
+A payment above `coSignAbove` (atomic units of `asset`) from an account whose threshold is 1 is refused before
+anything is signed (`invalid_payload`, the message names the amount and the account's threshold). The threshold is
+read from the chain, and the signature check already demands that many credentials' signatures, so a 2-of-2 payment
+signed by one key fails as `invalid_exact_signature`. A verified or settled payment from an account with threshold 2
+or more carries `coSigned: { threshold, credentials }`. The same rule holds for sponsor first (`/prepare` and the
+submitted transaction). A co-signed account's transaction names how many signatures it carries (the header's
+`numSignatures`); `/prepare` sets it from the account's credentials.
+
+What it shows, honestly: that two (or more) separate keys signed; not who holds them. "An agent key and its owner's"
+is the setup we document, not something the chain can see.
+
+## Can this payTo be paid in a token? (beyond the spec): `GET /payto`
+
+Several PLTs on Concordium keep an allow list (only listed accounts may receive them) or a deny list. On mainnet on
+24 Nov 2026: USDR, EURR, VEUR, VCHF and VGBP have a deny list; eUSD, eEUR, eGBP, eSGD, eGOLD and USC an allow list
+too; t-USDC and t-USDT neither. A seller whose payTo is not on a token's allow list can still offer that token in a
+402, but every payment in it fails at the facilitator. `GET /payto?payTo=<account>` answers per token on this
+network: `{ asset, can_receive, why? }` (paused, on the deny list, or not on the allow list: the issuer adds
+accounts), plus `ccd.can_receive`. 404 for an account that doesn't exist. Read from the chain (the token list and
+settings cached ten minutes); nothing is signed.
+
 ## /settle
 
 Verify again, sign as sponsor (`Transaction.sponsor`), submit, wait for finalization, and return
@@ -165,4 +351,4 @@ Verify again, sign as sponsor (`Transaction.sponsor`), submit, wait for finaliza
 
 ## /supported
 
-`{ "kinds": [{ "x402Version": 2, "scheme": "exact", "network": "ccd:…", "extra": { "feePayer": "<account>" } }], "extensions": ["concordium-identity", "concordium-buyer-proof"], "signers": { "ccd:…": ["<account>"] } }`
+`{ "kinds": [{ "x402Version": 2, "scheme": "exact", "network": "ccd:…", "extra": { "feePayer": "<account>", "prepare": "https://<this service>/prepare" } }], "extensions": ["concordium-identity", "concordium-buyer-proof"], "signers": { "ccd:…": ["<account>"] } }`

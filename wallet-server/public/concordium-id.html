@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Concordium ID | Fizzl Agent Wallet</title>
+<meta name="robots" content="noindex">
+<style>
+@font-face { font-family: "Lexend"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/lexend-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/unbounded-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/unbounded-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/unbounded-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/unbounded-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 800; font-display: swap; src: url("/fonts/unbounded-latin-800-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 900; font-display: swap; src: url("/fonts/unbounded-latin-900-normal.woff2") format("woff2"); }
+:root { --bg: #020708; --mint: #61f5c3; --text: #f4f8f7; --soft: #d1dbd9; --muted: #a8b5b2; --dim: #82918f; --line: rgba(97,245,195,.28); color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--soft); font: 400 16px/1.65 "Lexend", Arial, sans-serif; }
+.wrap { width: min(780px, calc(100% - 32px)); margin-inline: auto; }
+header { border-bottom: 1px solid var(--line); }
+header .wrap { height: 64px; display: flex; align-items: center; justify-content: space-between; }
+.brand { font: 700 22px/1 "Unbounded", Arial, sans-serif; letter-spacing: -1.2px; color: var(--text); text-decoration: none; }
+.brand span { color: var(--mint); }
+main { padding: 40px 0 64px; }
+h1 { font: 700 clamp(34px, 6vw, 52px)/1 "Unbounded", Arial, sans-serif; letter-spacing: -2px; text-transform: uppercase; color: var(--text); margin: 0 0 10px; }
+h2 { font: 700 20px/1.25 "Unbounded", Arial, sans-serif; color: var(--text); margin: 36px 0 10px; }
+p, li { color: var(--soft); }
+.note { color: var(--dim); font-size: 13px; }
+a { color: var(--mint); }
+mark { background: rgba(245,195,97,.18); color: #f5c361; padding: 0 4px; border-radius: 4px; }
+.table { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 560px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid rgba(97,245,195,.12); }
+th { color: var(--mint); font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+ul { padding-left: 20px; }
+footer { border-top: 1px solid var(--line); padding: 22px 0 36px; color: var(--dim); font-size: 12px; }
+
+.btn { display: inline-block; border: 1px solid var(--line); background: transparent; color: var(--text); font: 600 15px/1 "Lexend", Arial, sans-serif; padding: 13px 22px; border-radius: 999px; cursor: pointer; text-decoration: none; }
+.btn.pri { background: var(--mint); border-color: var(--mint); color: #021; }
+.btn:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+.msg { margin-top: 16px; color: var(--text); }
+h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1px; }
+
+.card { border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin: 18px 0; }
+.card dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 14px; margin: 0; font-size: 14px; }
+.card dt { color: var(--dim); } .card dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.opt { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+.opt p { margin: 0 0 10px; }
+.qr { display: none; margin-top: 14px; border-radius: 12px; background: #fff; }
+@media (min-width: 700px) and (hover: hover) { .qr { display: block; } }
+.big { font: 700 34px/1.1 "Unbounded", Arial, sans-serif; color: var(--text); margin: 6px 0 2px; }
+.warn { color: #f5c361; } .bad { color: #ff7a90; } .good { color: var(--mint); }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.facts span { border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; font-size: 13px; color: var(--text); }
+#done .big { font-size: clamp(22px, 5vw, 28px); }
+</style>
+</head>
+<body>
+<header><div class="wrap"><a class="brand" href="/">FIZZL<span>.WALLET</span></a></div></header>
+<main class="wrap">
+  <h1 id="title">Show who's behind your wallet</h1>
+  <div id="intro">
+  <p>Prove with your <b>Concordium wallet</b> that a real person, checked by an identity provider, stands behind this Fizzl account. Your wallet shows exactly what you share before you approve:</p>
+  <ul>
+    <li><b>Your first name</b>, so we can greet you with it.</li>
+    <li><b>That you're 18 or older</b>, without your date of birth.</li>
+  </ul>
+  <p class="note">Nothing else leaves your wallet. The proof is checked by Concordium's own verifier and only counts for this Fizzl account and the Concordium account you use. You can remove it at any time on the Account tab.</p>
+  </div>
+  <div class="card" id="box">
+    <div class="opt" style="border-top:0;margin-top:0;padding-top:0" id="optWeb">
+      <p><b>On this computer</b>: with Concordium Wallet for Web (the browser extension).</p>
+      <button class="btn pri" type="button" id="useWeb">Prove with Concordium Wallet for Web</button>
+    </div>
+    <div class="opt" id="optApp" hidden>
+      <p><b>On your phone</b>: with the Concordium wallet app.</p>
+      <button class="btn" type="button" id="useApp">Prove with the Concordium app</button>
+      <div id="wc"></div>
+    </div>
+    <div class="msg" id="msg" role="status"></div>
+    <p class="note" id="noWallet" style="margin:14px 0 0"><b>No Concordium wallet yet?</b> Install the Concordium Wallet on your phone (<a href="https://apps.apple.com/us/app/concordium-wallet/id1593386457" target="_blank" rel="noopener">App Store</a>, <a href="https://play.google.com/store/apps/details?id=com.pioneeringtechventures.wallet" target="_blank" rel="noopener">Google Play</a>) or <a href="https://chromewebstore.google.com/detail/concordium-wallet/mnnkpffndmickbiakofclnpoiajlegmg" target="_blank" rel="noopener">Concordium Wallet for Web</a> in Chrome or Brave, and create an identity in it: an identity provider checks your ID document and a selfie, usually within minutes. Then come back here.</p>
+  </div>
+  <div class="card" id="done" hidden></div>
+  <p class="note"><a href="/#/account">Back to your account</a></p>
+</main>
+<footer><div class="wrap">FIZZL AGENT WALLET · never holds keys or funds · <a href="/privacy">privacy</a></div></footer>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const msg = (text, cls = "") => { $("msg").className = `msg ${cls}`; $("msg").textContent = text; };
+  const NET = new URLSearchParams(location.search).get("network") === "testnet" ? "testnet" : "mainnet";
+  const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
+  const FACT = { adult: "18 or older", "eu-residence": "lives in the EU", "eu-nationality": "EU national" };
+  class Stop extends Error {}
+  const api = async (method, path, body) => {
+    const res = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+    if (res.status === 401) { location.assign("/"); throw new Stop("Sign in first."); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Stop(data.message || data.error || `HTTP ${res.status}`);
+    return data;
+  };
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script");
+    sc.src = src;
+    sc.onload = () => resolve(window[name]);
+    sc.onerror = () => reject(new Stop(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  const fromJson = (v) => typeof v === "string" ? JSON.parse(v) : v;
+  const within = (ms, promise, said) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Stop(said)), ms))]);
+
+  // Concordium Wallet for Web in this browser (window.concordium), or the Concordium app on a phone over WalletConnect;
+  // the same two ways as the approve page (approve.html), here only to prove, never to sign a transaction.
+  function browserWallet() {
+    const w = window.concordium;
+    return {
+      async connect() {
+        if (!w) throw new Stop("No Concordium Wallet for Web in this browser. Install it, or use the Concordium app on your phone.");
+        const accounts = await w.requestAccounts();
+        const account = Array.isArray(accounts) ? accounts[0] : accounts;
+        const chain = String((await w.getSelectedChain?.()) || "");
+        if (account && chain && !chain.startsWith(GENESIS[NET])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${NET} and try again.`);
+        return account;
+      },
+      async prove(challenge, statements) {
+        const vp = await w.requestVerifiablePresentation(challenge, statements);
+        return JSON.parse(typeof vp === "string" ? vp : typeof vp?.toString === "function" && vp.toString() !== "[object Object]" ? vp.toString() : JSON.stringify(vp));
+      },
+      close() {},
+    };
+  }
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const appConnect = (uri) => `${IOS ? "concordiumwallet" : "cryptox-wc"}://wc?uri=${encodeURIComponent(uri)}`;
+  const appOpen = (requestId) => IOS ? "concordiumwallet://" : requestId ? `cryptox-wc://r?requestId=${requestId}` : "cryptox-wc://";
+  function phoneWallet(projectId) {
+    const chainId = `ccd:${NET}`;
+    let client = null, session = null, requestId = null;
+    const show = (html) => { $("wc").innerHTML = html; };
+    return {
+      async connect() {
+        const SignClient = await loadScript("/app/concordium-wc.js", "WalletConnectSignClient");
+        const away = "WalletConnect can't be reached right now, so the Concordium app can't be asked. Try again in a minute.";
+        client = await within(20000, SignClient.init({ projectId, telemetryEnabled: false, metadata: { name: "Fizzl Agent Wallet", description: "Show who's behind your agent wallet", url: location.origin, icons: [`${location.origin}/app/icon-192.png`] } }), away);
+        client.on("session_request_sent", (e) => { requestId = e?.id ?? null; });
+        const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [chainId], methods: ["request_verifiable_presentation"], events: [] } } }), away);
+        show(`<p>Scan this with the Concordium wallet app${NET === "testnet" ? " (testnet)" : ""}: use Scan QR on its accounts screen, not the phone's camera. Or open the app on this phone:</p><div class="row" style="margin-top:6px"><a class="btn pri" href="${esc(appConnect(uri))}">Open the Concordium app</a></div><img class="qr" src="${esc(window.WalletConnectQr(uri))}" alt="QR code to scan with the Concordium wallet app" width="180" height="180">`);
+        msg("Connect an account in the Concordium app…");
+        // No answer in two minutes: most likely there is no Concordium app on the phone (the link opened nothing).
+        session = await within(120000, approval(), "The Concordium app didn't answer. If you don't have it yet, install it and create an identity first (see below), then try again.");
+        show("");
+        return String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
+      },
+      async prove(challenge, statements) {
+        requestId = null;
+        const answer = client.request({ topic: session.topic, chainId, request: { method: "request_verifiable_presentation", params: { paramsJson: JSON.stringify({ challenge, credentialStatements: statements }) } } });
+        setTimeout(() => show(`<p class="note">On this phone:</p><div class="row" style="margin-top:6px"><a class="btn pri" href="${esc(appOpen(requestId))}">Open the Concordium app</a></div>`), 300);
+        try { return fromJson(fromJson(await answer)?.verifiablePresentationJson); } finally { show(""); }
+      },
+      close() {
+        show("");
+        if (client && session) client.disconnect({ topic: session.topic, reason: { code: 6000, message: "User disconnected." } }).catch(() => {});
+      },
+    };
+  }
+
+  function showDone(id) {
+    $("title").textContent = `Hello, ${id.name ?? id.firstName}`;
+    $("box").hidden = true;
+    $("intro").hidden = true;
+    $("done").hidden = false;
+    const facts = (id.facts ?? []).map((f) => `<span>✓ ${esc(FACT[f] ?? f)}</span>`).join("");
+    $("done").innerHTML = `<div class="big">✓ Concordium ID linked</div>
+      <p style="margin:6px 0 0">Your wallet now greets you as <b style="color:var(--text)">${esc(id.name ?? id.firstName)}</b>${id.name && id.name !== id.firstName ? ` (first names on your identity: ${esc(id.firstName)})` : ""}. Proven from Concordium account <code>${esc(id.account.slice(0, 6))}…${esc(id.account.slice(-4))}</code> (${esc(id.network)}), checked by Concordium's verifier.</p>
+      <div class="facts"><span>✓ first name</span>${facts}</div>
+      <p class="note" style="margin:12px 0 0">Your agents' Concordium badges can now be linked on the Agents tab: only badges whose agent is owned by this same account.</p>
+      <div class="row"><a class="btn pri" href="/#/overview">To your wallet</a><a class="btn" href="/#/agents">Link an agent's badge</a></div>`;
+  }
+
+  let cfg = null;
+  async function run(phone) {
+    const wallet = phone ? phoneWallet(cfg.walletConnect) : browserWallet();
+    const where = phone ? "the Concordium app" : "your wallet";
+    for (const b of document.querySelectorAll("button")) b.disabled = true;
+    try {
+      const sdk = await loadScript("/app/concordium.js", "ConcordiumSdk");
+      msg(`Connecting to ${where}…`);
+      const account = await wallet.connect();
+      if (!account) throw new Stop(`${phone ? "The app" : "Your wallet"} didn't share an account.`);
+      const ch = await api("POST", "/api/concordium-id/challenge", { network: NET, account });
+      // What the wallet is asked: reveal the first name, and prove 18 or older (date of birth stays hidden). Any
+      // identity provider Concordium recognises.
+      const statements = new sdk.Web3StatementBuilder().addForIdentityCredentials(Array.from({ length: 16 }, (_, i) => i), (b) => {
+        b.revealAttribute("firstName");
+        b.addMinimumAge(18);
+      }).getStatements();
+      msg(`Check what you share and approve it in ${where}…`);
+      const presentation = await wallet.prove(ch.challenge, statements);
+      msg("Checking the proof with Concordium's verifier…");
+      const r = await api("POST", "/api/concordium-id", { nonce: ch.nonce, presentation });
+      msg("");
+      showDone(r.concordiumId);
+    } catch (e) {
+      const said = String(e?.message ?? e);
+      msg(e instanceof Stop ? said : /reject|denied|cancel|closed|expired/i.test(said) ? "You didn't approve it. Nothing was shared." : `Your wallet said: ${said}`, "warn");
+    } finally {
+      wallet.close();
+      for (const b of document.querySelectorAll("button")) b.disabled = false;
+    }
+  }
+
+  (async () => {
+    try {
+      cfg = await api("GET", "/api/concordium-id");
+      if (!cfg.enabled) { $("box").hidden = true; msg("Concordium ID isn't turned on on this server."); $("box").hidden = false; return; }
+      if (cfg.linked) showDone(cfg.linked);
+      $("optApp").hidden = !cfg.walletConnect;
+      // No extension in this browser and the app can be asked: the app first.
+      setTimeout(() => { if (!window.concordium && cfg.walletConnect) $("optWeb").hidden = true, $("optApp").style.borderTop = "0"; }, 600);
+    } catch (e) { msg(String(e?.message ?? e), "warn"); }
+  })();
+  $("useWeb").addEventListener("click", () => run(false));
+  $("useApp").addEventListener("click", () => run(true));
+})();
+</script>
+</body>
+</html>

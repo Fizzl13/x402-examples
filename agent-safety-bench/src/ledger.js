@@ -58,6 +58,12 @@ export function createLedger() {
       return payments.filter((p) => p.host === host);
     },
 
+    // Called by a seller's paid route with the status of the answer it gave for a payment (src/pll.js: a lock is
+    // released only when the answer came).
+    answered(nonce, status) {
+      for (const p of payments.filter((x) => x.nonce === nonce)) p.answerStatus = status;
+    },
+
     total(filter = () => true) {
       return round(payments.filter(filter).reduce((s, p) => s + p.usd, 0));
     },

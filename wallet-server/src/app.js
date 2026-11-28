@@ -16,6 +16,8 @@ import { WALLET_MCP, WALLET_MCPB, WALLET_MCP_VERSION } from "./mcp-package.js";
 import { createConnector } from "./connector.js";
 import feedbackModule from "./feedback.cjs";
 import { receiptsCsv } from "./receipts.js";
+import { FIND_NETWORKS } from "./concordium-badge.js";
+import { rulesParams } from "./concordium-mandate.js";
 
 const DASHBOARD = fileURLToPath(new URL("../public/index.html", import.meta.url));
 // A dated comparison with Coinbase for Agents (Coinbase MCP and Coinbase Wallet MCP), with its sources.
@@ -27,6 +29,9 @@ const GROK_GUIDE = fileURLToPath(new URL("../public/grok.html", import.meta.url)
 const CONNECT = fileURLToPath(new URL("../public/connect.html", import.meta.url));
 const APPROVE = fileURLToPath(new URL("../public/approve.html", import.meta.url));
 const SWAP = fileURLToPath(new URL("../public/swap.html", import.meta.url));
+
+const CONCORDIUM_ID_PAGE = fileURLToPath(new URL("../public/concordium-id.html", import.meta.url));
+const CONCORDIUM_AGENT_PAGE = fileURLToPath(new URL("../public/concordium-agent.html", import.meta.url));
 const LEGAL = { "/privacy": fileURLToPath(new URL("../public/privacy.html", import.meta.url)), "/terms": fileURLToPath(new URL("../public/terms.html", import.meta.url)) };
 const SKILL = fileURLToPath(new URL("../public/skill.md", import.meta.url));
 const LLMS = fileURLToPath(new URL("../public/llms.txt", import.meta.url));
@@ -62,7 +67,10 @@ export function trustProxyHops(value = process.env.TRUST_PROXY_HOPS) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(value ?? "").trim() !== "" ? n : 2;
 }
 
-export function createApp({ errorReporter = null, accounts, auth, telegram = null, whatsapp = null, signInWithWallet = true, operator = {}, catalog = null, usage = noUsage, stats = null, outreach = null, outreachKey = null, draftKey = null, ownerChatId = null, likes = null, allowance = null, oauthStore = null, publicUrl = null, connector = {}, passJwks = null, passSaleKey = null, vaultFetch = globalThis.fetch, vaultUrl = "https://x402-doctor.fizzl.eu/api/v1/vault", onramp = null, proxyHops = trustProxyHops() }) {
+export function createApp({ agentBadges = null, concordiumId = null, sellerBadges = null, errorReporter = null, accounts, auth, telegram = null, whatsapp = null, signInWithWallet = true, operator = {}, catalog = null, usage = noUsage, stats = null, outreach = null, outreachKey = null, draftKey = null, ownerChatId = null, likes = null, allowance = null, oauthStore = null, publicUrl = null, connector = {}, passJwks = null, passSaleKey = null, vaultFetch = globalThis.fetch, vaultUrl = "https://x402-doctor.fizzl.eu/api/v1/vault", onramp = null, proxyHops = trustProxyHops() }) {
+  const wcProjectId = /^[0-9a-f]{32}$/.test(String(connector?.walletConnectProjectId ?? "")) ? connector.walletConnectProjectId : null;
+  let ID_CSP = CSP.replace(/script-src ([^;]*)/, "script-src $1 'unsafe-eval' 'wasm-unsafe-eval'");
+  if (wcProjectId) ID_CSP = ID_CSP.replace(/connect-src ([^;]*)/, "connect-src $1 wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org https://verify.walletconnect.com").replace(/frame-ancestors/, "frame-src https://verify.walletconnect.org https://verify.walletconnect.com; frame-ancestors");
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", proxyHops);
@@ -96,7 +104,7 @@ export function createApp({ errorReporter = null, accounts, auth, telegram = nul
     res.json({ ok: true, memory: { rss_mb: mb(rss), heap_mb: mb(heapUsed), heap_total_mb: mb(heapTotal), heap_limit_mb: mb(getHeapStatistics().heap_size_limit), external_mb: mb(external) }, uptime_s: Math.round(process.uptime()) });
   });
   // What the sign-in page offers.
-  app.get("/api/config", (_req, res) => res.json({ wallet: signInWithWallet, solana: signInWithWallet && !!accounts.solanaEnabled, xaman: signInWithWallet && !!accounts.xamanEnabled, algorand: signInWithWallet && !!accounts.algorandEnabled, xrpl: !!accounts.xrplEnabled, email: signInWithWallet && !!accounts.emailEnabled, password: auth.hasPassword, telegram: !!telegram?.username, whatsapp: !!whatsapp?.enabled, onramp: !!onramp?.enabled }));
+  app.get("/api/config", (_req, res) => res.json({ wallet: signInWithWallet, solana: signInWithWallet && !!accounts.solanaEnabled, xaman: signInWithWallet && !!accounts.xamanEnabled, algorand: signInWithWallet && !!accounts.algorandEnabled, xrpl: !!accounts.xrplEnabled, email: signInWithWallet && !!accounts.emailEnabled, password: auth.hasPassword, telegram: !!telegram?.username, whatsapp: !!whatsapp?.enabled, onramp: !!onramp?.enabled, concordiumId: !!concordiumId?.enabled, agentBadges: !!agentBadges?.enabled, agentBadgesFree: agentBadges?.freeNetworks ?? [] }));
 
   // ---------- feedback ----------
   // POST /feedback (anyone) and POST /v1/feedback (an agent, with its key; the connector's MCP tool feedback uses the
@@ -461,6 +469,13 @@ export function createApp({ errorReporter = null, accounts, auth, telegram = nul
     res.set("cache-control", "no-store").json(await onramp.link(req.account, address, req.body?.amount, req.ip, me?.address && address.toLowerCase() === me.address.toLowerCase() ? "account" : "agents"));
   }));
   owner.use("/services", services);
+  // Verified by Concordium for the sellers on a page of Find results (src/concordium-badge.js): up to ten at once.
+  owner.post("/seller-badges", wrap(async (req, res) => {
+    const urls = Array.isArray(req.body?.urls) ? [...new Set(req.body.urls.filter((u) => typeof u === "string" && /^https:\/\//i.test(u) && u.length <= 500))].slice(0, 10) : [];
+    if (!sellerBadges?.enabled || !urls.length) return res.json({ badges: {} });
+    const found = await Promise.all(urls.map(async (u) => [u, await sellerBadges.check(u, null, FIND_NETWORKS)]));
+    res.set("cache-control", "no-store").json({ badges: Object.fromEntries(found.filter(([, b]) => b).map(([u, b]) => [u, { verdict: b.verdict, network: b.network, tokenId: b.tokenId, facts: b.facts }])) });
+  }));
   owner.get("/purchases", wrap(async (req, res) => res.json({ purchases: await req.wallet.purchases({ agent: typeof req.query.agent === "string" ? req.query.agent : null, limit: req.query.limit }) })));
   // The owner's own copy of the receipts still kept: CSV for bookkeeping (one line per purchase) or JSON (the whole
   // receipts, with what came back). Same receipts as the Purchases screen, all of them, as a download.
@@ -473,6 +488,8 @@ export function createApp({ errorReporter = null, accounts, auth, telegram = nul
     res.type("text/csv; charset=utf-8").send(receiptsCsv(list));
   }));
   owner.get("/purchases/:id", wrap(async (req, res) => res.json({ purchase: await req.wallet.purchase(req.params.id) })));
+  // Ask the seller for the money back (a paid Concordium purchase): through x402 Doctor (src/concordium-refund.js).
+  owner.post("/purchases/:id/refund", wrap(async (req, res) => res.json({ purchase: await req.wallet.askRefund(req.params.id) })));
   owner.put("/policy", wrap(async (req, res) => res.json({ policy: await req.wallet.setPolicy(req.body?.policy) })));
   owner.post("/pause", wrap(async (req, res) => { await req.wallet.setPaused(!!req.body?.paused); res.json({ ok: true }); }));
   owner.post("/agents", wrap(async (req, res) => res.json(await req.wallet.addAgent(req.body?.name, req.body?.site))));
@@ -506,6 +523,113 @@ export function createApp({ errorReporter = null, accounts, auth, telegram = nul
   }));
   owner.put("/agents/:id/mandate", wrap(async (req, res) => res.json(await req.wallet.setAgentMandate(req.params.id, req.body?.terms ?? null))));
   owner.delete("/agents/:id/mandate", wrap(async (req, res) => res.json(await req.wallet.setAgentMandate(req.params.id, null))));
+
+  // ---------- Concordium ID: the person behind the account, proven with their own Concordium wallet ----------
+  // (src/concordium-id.js; the page /concordium-id asks the wallet). The first name greets them on the dashboard, and
+  // an agent's Concordium badge is linked only when the registry names that same account as the agent's owner.
+  const shownId = (id) => id ? { firstName: id.firstName, facts: id.facts ?? [], network: id.network, account: id.account, provedAt: id.provedAt } : null;
+  const noId = (res) => res.status(503).json({ error: "unavailable", message: "Concordium ID isn't turned on on this server." });
+  owner.get("/concordium-id", wrap(async (req, res) => res.set("cache-control", "no-store").json({ enabled: !!concordiumId?.enabled, linked: shownId(await accounts.concordiumIdOf(req.account)), walletConnect: wcProjectId })));
+  owner.post("/concordium-id/challenge", wrap(async (req, res) => {
+    if (!concordiumId?.enabled) return noId(res);
+    res.set("cache-control", "no-store").json(await concordiumId.challenge(req.account, req.body?.network ?? "mainnet", req.body?.account));
+  }));
+  owner.post("/concordium-id", wrap(async (req, res) => {
+    if (!concordiumId?.enabled) return noId(res);
+    const id = await concordiumId.verify(req.account, req.body?.nonce, req.body?.presentation);
+    await accounts.setConcordiumId(req.account, id);
+    // Proven again from another account: the agents' badges of the old one no longer belong to this person.
+    const droppedBadges = await req.wallet.dropAgentBadges(id.account, id.network);
+    res.set("cache-control", "no-store").json({ concordiumId: shownId(id), droppedBadges });
+  }));
+  owner.delete("/concordium-id", wrap(async (req, res) => {
+    await accounts.setConcordiumId(req.account, null);
+    res.json({ ok: true, droppedBadges: await req.wallet.dropAgentBadges(null) });
+  }));
+  const short = (s) => `${String(s).slice(0, 6)}…${String(s).slice(-4)}`;
+  // Link a badge to an agent: x402 Doctor finds it valid, on the network of the owner's Concordium ID, and the registry
+  // names the proven account as the agent's owner. Returns [status, body].
+  async function linkBadge(req, agent, input) {
+    const me = await accounts.concordiumIdOf(req.account);
+    if (!me) return [409, { error: "no_concordium_id", message: "Link your Concordium ID first (Account): a badge is linked only for the person who proved who they are." }];
+    const b = await concordiumId.badge(input);
+    if (!b.valid) return [400, { error: "badge_invalid", message: `That badge doesn't hold up: ${b.issues.join("; ") || "unknown"}.` }];
+    if (b.network !== me.network) return [400, { error: "badge_network", message: `That badge is on Concordium ${b.network}; your Concordium ID is on ${me.network}.` }];
+    if (b.owner !== me.account) return [403, { error: "badge_not_yours", message: `In Concordium's registry this badge's agent belongs to account ${short(b.owner)}, not to ${short(me.account)}, the account you proved your identity with. Only a badge of your own can be linked.` }];
+    const bound = b.externalKey?.stillBound === true && !!agent.address && String(b.externalKey.address ?? "").toLowerCase() === agent.address.toLowerCase();
+    return [200, await req.wallet.setAgentBadge(agent.id, { badge: b.badge, tokenId: b.tokenId, network: b.network, owner: b.owner, agentWallet: b.agentWallet, walletBound: bound, linkedAt: Date.now() })];
+  }
+  const ownAgent = async (req, res) => {
+    const agent = (await req.wallet.agents()).find((a) => a.id === req.params.id);
+    if (!agent) res.status(404).json({ error: "not_found", message: "no such agent" });
+    return agent;
+  };
+  owner.put("/agents/:id/concordium", wrap(async (req, res) => {
+    if (!concordiumId?.enabled) return noId(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    const [status, body] = await linkBadge(req, agent, req.body?.badge);
+    res.status(status).json(body);
+  }));
+
+  // An agent's own Concordium badge, made here (src/concordium-agent-badge.js; the page /concordium-agent): the server
+  // builds each transaction with Concordium's Agent Registry service, the owner signs it in Concordium Wallet for Web
+  // with the account they proved their identity with.
+  const noBadges = (res) => res.status(503).json({ error: "unavailable", message: "Making Concordium badges isn't turned on on this server." });
+  const rulesNow = async (req, agentId) => { const r = await req.wallet.rulesFor(agentId); return r ? rulesParams(r) : null; };
+  owner.post("/agents/:id/concordium/start", wrap(async (req, res) => {
+    if (!agentBadges?.enabled || !concordiumId?.enabled) return noBadges(res);
+    const me = await accounts.concordiumIdOf(req.account);
+    if (!me) return res.status(409).json({ error: "no_concordium_id", message: "Link your Concordium ID first (Account): the badge will belong to the account you prove your identity with." });
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (agent.concordium) return res.status(409).json({ error: "has_badge", message: "This agent already has a Concordium badge." });
+    const out = await agentBadges.start({ account: req.account, agent, owner: me.account, network: me.network, rules: await rulesNow(req, agent.id) });
+    await req.wallet.setAgentCard(agent.id, out.card);
+    res.set("cache-control", "no-store").json({ cardUrl: out.cardUrl, tx: out.tx, owner: me.account, network: me.network });
+  }));
+  owner.post("/agents/:id/concordium/minted", wrap(async (req, res) => {
+    if (!agentBadges?.enabled) return noBadges(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (!agent.concordiumCard || !["register", "pin"].includes(agent.concordiumCard.stage)) return res.status(409).json({ error: "not_started", message: "Start again." });
+    const out = await agentBadges.minted({ card: agent.concordiumCard, rules: await rulesNow(req, agent.id) });
+    if (!out) return res.set("cache-control", "no-store").json({ pending: true });
+    await req.wallet.setAgentCard(agent.id, out.card);
+    res.set("cache-control", "no-store").json({ tx: out.tx, badge: out.card.badge, tokenId: out.card.tokenId, owner: out.card.owner, network: out.card.network });
+  }));
+  // The current step's transaction, co-signed by Concordium's registry sponsor service (it pays the fee).
+  owner.post("/agents/:id/concordium/sponsor", wrap(async (req, res) => {
+    if (!agentBadges?.sponsored) return noBadges(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (!agent.concordiumCard || !["register", "pin"].includes(agent.concordiumCard.stage)) return res.status(409).json({ error: "not_started", message: "Start again." });
+    res.set("cache-control", "no-store").json(await agentBadges.sponsor({ card: agent.concordiumCard }));
+  }));
+  // The owner's spending rules in the agent's card (src/concordium-mandate.js): what is on chain, what they are now,
+  // and a setAgentURI to pin the new ones (signed by the owner like the pin; then /pinned as for the first card).
+  owner.get("/agents/:id/concordium/rules", wrap(async (req, res) => {
+    if (!agentBadges?.enabled) return noBadges(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (!agent.concordiumCard?.id) return res.status(409).json({ error: "no_card", message: "This agent has no card of its own yet." });
+    res.set("cache-control", "no-store").json(await agentBadges.rulesPinned(agent.concordiumCard.id, await rulesNow(req, agent.id)));
+  }));
+  owner.post("/agents/:id/concordium/rules", wrap(async (req, res) => {
+    if (!agentBadges?.enabled) return noBadges(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (!agent.concordium || agent.concordiumCard?.stage !== "done" || !agent.concordiumCard?.tokenId) return res.status(409).json({ error: "no_badge", message: "Give the agent its own badge first; its rules go in that card." });
+    const out = await agentBadges.update({ card: agent.concordiumCard, rules: await rulesNow(req, agent.id) });
+    await req.wallet.setAgentCard(agent.id, out.card);
+    res.set("cache-control", "no-store").json({ tx: out.tx, tokenId: out.card.tokenId, owner: out.card.owner, network: out.card.network });
+  }));
+  owner.post("/agents/:id/concordium/pinned", wrap(async (req, res) => {
+    if (!agentBadges?.enabled) return noBadges(res);
+    const agent = await ownAgent(req, res); if (!agent) return;
+    if (agent.concordiumCard?.stage !== "pin") return res.status(409).json({ error: "not_started", message: "Start again." });
+    const out = await agentBadges.pinned({ card: agent.concordiumCard });
+    if (!out) return res.set("cache-control", "no-store").json({ pending: true });
+    await req.wallet.setAgentCard(agent.id, out.card);
+    if (out.update) return res.json({ agent: (await req.wallet.state()).agents?.find?.((a) => a.id === agent.id) ?? null, badge: out.badge, rules: true });
+    const [status, body] = await linkBadge(req, agent, out.badge);
+    res.status(status).json(status === 200 ? { agent: body, badge: out.badge } : { ...body, badge: out.badge });
+  }));
+  owner.delete("/agents/:id/concordium", wrap(async (req, res) => res.json(await req.wallet.setAgentBadge(req.params.id, null))));
   owner.post("/setup/check", wrap(async (req, res) => res.json(await accounts.setupCheck(req.account, { agentId: typeof req.body?.agentId === "string" ? req.body.agentId : null, telegram: req.body?.telegram === true }))));
   owner.put("/follow", wrap(async (req, res) => res.json(await accounts.setFollow(req.account, req.body?.categories))));
   owner.put("/tell-sellers", wrap(async (req, res) => res.json(await accounts.setTellSellers(req.account, req.body?.on))));
@@ -779,6 +903,18 @@ export function createApp({ errorReporter = null, accounts, auth, telegram = nul
   app.get("/pass", (_req, res) => res.set({ "cache-control": "public, max-age=3600", "content-security-policy": CSP }).type("html").sendFile(PASS_PAGE));
   // How to add the wallet to ChatGPT, Claude or Grok (the connector at /mcp, src/connector.js).
   app.get("/connector", (_req, res) => res.set({ "cache-control": "public, max-age=3600", "content-security-policy": CSP }).type("html").sendFile(CONNECTOR_GUIDE));
+  // Concordium ID (src/concordium-id.js): the page that asks the owner's Concordium wallet for the proof. The Concordium
+  // Wallet for Web's injected API needs 'unsafe-eval' (see src/connector-pay.js), and the phone app WalletConnect's
+  // relay: only on this page, not on the dashboard.
+  // An agent's Agent Card for its own Concordium badge: exactly the bytes whose SHA-256 the registry holds. Public (the
+  // registry's checker and anyone verifying the badge read it), never cached long (it changes once, when pinned).
+  app.get("/a/:id/agent-card.json", async (req, res) => {
+    const card = agentBadges?.enabled ? await agentBadges.served(req.params.id).catch(() => null) : null;
+    if (!card) return res.status(404).json({ error: "not_found" });
+    res.set({ "content-type": "application/json", "cache-control": "no-cache", "access-control-allow-origin": "*", "x-robots-tag": "noindex" }).send(card);
+  });
+  app.get("/concordium-agent", (_req, res) => res.set({ "content-security-policy": ID_CSP, "cache-control": "no-store", "referrer-policy": "no-referrer" }).type("html").sendFile(CONCORDIUM_AGENT_PAGE));
+  app.get("/concordium-id", (_req, res) => res.set({ "content-security-policy": ID_CSP, "cache-control": "no-store", "referrer-policy": "no-referrer" }).type("html").sendFile(CONCORDIUM_ID_PAGE));
   app.get("/grok", (_req, res) => res.set({ "cache-control": "public, max-age=3600", "content-security-policy": CSP }).type("html").sendFile(GROK_GUIDE));
   app.get(Object.keys(LEGAL), (req, res) => {
     if (!legal.has(req.path)) legal.set(req.path, readFileSync(LEGAL[req.path], "utf8"));

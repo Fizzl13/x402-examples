@@ -284,6 +284,12 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .follow[open] { padding-bottom: 14px; }
 .follow:not([open]) { gap: 0; }
 .follow .chips button.on { border-color: var(--mint); color: #02100c; background: var(--mint); }
+.hello { margin: 16px 0 14px; font: 600 clamp(20px, 4vw, 26px)/1.25 "Unbounded", Arial, sans-serif; letter-spacing: -.5px; color: var(--text); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.hello .ccdtag { margin-left: 0; font-family: "Lexend", Arial, sans-serif; }
+#app:not([data-tab="overview"]) .hello { display: none; }
+.agentccd .ccdtag { margin-left: 0; margin-right: 6px; }
+.ccdtag { font-size: 10px; font-weight: 700; letter-spacing: 1.2px; border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; white-space: nowrap; text-transform: uppercase; }
+.ccdtag.ok { color: #8fd3ff; } .ccdtag.mid { color: var(--amber); } .ccdtag.bad { color: var(--rose); }
 .newtag { font-size: 10px; font-weight: 700; letter-spacing: 1.5px; color: #021; background: var(--amber); border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: middle; }
 .chips .newchip { border-color: var(--amber); color: var(--amber); }
 .hit .url { font: 12px/1.4 ui-monospace, Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
@@ -384,6 +390,40 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .receipt details.tech { padding: 14px 22px 4px; }
 .receipt details.tech dl { padding: 12px 0 18px; }
 .receipt .sep { grid-column: 1 / -1; border-top: 1px dashed var(--line); margin: 4px 0; }
+/* Protocol-Level Lock, simulated (src/pll-sim.js): what a Concordium lock would have done with this payment */
+.receipt .pll { gap: 14px; background: radial-gradient(120% 140% at 0% 0%, rgba(97,245,195,.07), transparent 60%); }
+.receipt .pll-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.receipt .pll-head .tag { display: inline-flex; align-items: center; gap: 8px; }
+.receipt .pll-head .tag svg { width: 15px; height: 15px; }
+.receipt .pll-sim { font: 700 10px/1 var(--body); letter-spacing: 1.5px; text-transform: uppercase; color: var(--violet); border: 1px dashed currentColor; border-radius: 999px; padding: 5px 10px; white-space: nowrap; }
+.receipt .pll-say { margin: 0; font-size: 15px; line-height: 1.55; color: var(--soft); }
+.receipt .pll-say b { color: var(--text); }
+.receipt .pll.s-returned .pll-say b { color: var(--mint); }
+.pll-track { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; position: relative; }
+.pll-track li { position: relative; display: grid; justify-items: center; align-content: start; text-align: center; gap: 4px; padding: 0 4px; min-width: 0; }
+/* the line between the stages: two half-segments per stage that stop at the dot's edge, so they never cross it */
+.pll-track li::before, .pll-track li::after { content: ""; position: absolute; top: 17px; height: 2px; background: currentColor; opacity: .55; }
+.pll-track li::before { left: 0; right: calc(50% + 22px); }
+.pll-track li::after { left: calc(50% + 22px); right: 0; }
+.pll-track li:first-child::before, .pll-track li:last-child::after { display: none; }
+.pll-track li.k-dim::before, .pll-track li.k-dim::after, .pll-track li.k-wait::after { background: var(--line); opacity: 1; }
+.pll-track .dot { position: relative; z-index: 1; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid currentColor; background-color: #041210; font-weight: 700; font-size: 15px; }
+.pll-track .dot svg { width: 16px; height: 16px; }
+.pll-track b { font-size: 12px; color: var(--text); letter-spacing: .2px; }
+.pll-track span { font-size: 11px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.pll-track .k-ok { color: var(--mint); } .pll-track .k-ok .dot { background-image: linear-gradient(rgba(97,245,195,.16), rgba(97,245,195,.16)); }
+.pll-track .k-home { color: var(--mint); } .pll-track .k-home .dot { background: var(--mint); color: #02100c; box-shadow: 0 0 18px rgba(97,245,195,.55); }
+.pll-track .k-bad { color: var(--rose); } .pll-track .k-bad .dot { background-image: linear-gradient(rgba(255,122,144,.14), rgba(255,122,144,.14)); }
+.pll-track .k-wait { color: var(--cyan); } .pll-track .k-wait .dot { animation: pllpulse 1.6s ease-in-out infinite; }
+.pll-track .k-dim { color: var(--dim); } .pll-track .k-dim b { color: var(--dim); }
+@keyframes pllpulse { 50% { box-shadow: 0 0 0 6px rgba(90,209,255,.12); } }
+@media (prefers-reduced-motion: reduce) { .pll-track .k-wait .dot { animation: none; } }
+.receipt .pll-why { margin: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(2,10,10,.45); font-size: 13px; color: var(--soft); }
+.receipt .pll-how summary { color: var(--mint); font-size: 12px; letter-spacing: .3px; }
+.receipt .pll-how ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--soft); }
+.pllchip { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--mint); border-radius: 999px; color: var(--mint); font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; vertical-align: middle; white-space: nowrap; }
+.pllchip.k-wait { color: var(--cyan); border-color: var(--cyan); }
+@media (max-width: 420px) { .pll-track span { display: none; } }
 .status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; font: 700 10px/1 var(--display); letter-spacing: 2px; text-transform: uppercase; }
 .s-signed { color: var(--mint); } .s-signing { color: var(--cyan); } .s-failed { color: var(--rose); }
 @media (max-width: 480px) { .receipt dl, .receipt dl.facts { grid-template-columns: 1fr; gap: 2px; } .receipt .sub .item dl.facts { grid-template-columns: minmax(0, 84px) minmax(0, 1fr); gap: 4px 10px; } .receipt .sub .item dd { margin-bottom: 0; } .receipt dd { margin-bottom: 10px; } .receipt .headline .big { font-size: 22px; } }
@@ -761,6 +801,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <button type="button" role="tab" data-go="stats" aria-selected="false" id="statsTab" hidden><span class="ti" aria-hidden="true">▤</span><span>Stats</span></button>
     </nav>
 
+    <p class="hello" id="hello" hidden></p>
     <div class="card pushbar" id="linkBar" hidden></div>
     <div class="fund" id="fundedBar" role="status" hidden></div>
     <div class="card pushbar" id="pushBar" hidden><span>📱 Get approvals as a notification on this phone, and approve with one tap.</span><button class="button primary small" type="button" data-push="on">Turn on</button><button class="link" type="button" id="pushBarLater">Later</button></div>
@@ -894,6 +935,13 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
           <p class="note" id="ruleOff" hidden style="margin-top:8px">The AI check is off on this server, so this rule isn't checked yet.</p>
         </div>
         <div class="card">
+          <span class="tag">ONLY VERIFIED SELLERS, ABOVE AN AMOUNT</span>
+          <p class="note" style="margin:10px 0 10px">Optional. Above this amount, a seller must be <b style="color:var(--text)">verified by Concordium</b> (a badge in its Agent Card, an identity-verified owner, and the payout address tied to it); otherwise you're asked first. A seller whose badge doesn't hold up is always stopped.</p>
+          <div class="save" style="gap:10px;flex-wrap:wrap"><label class="note" for="verifiedAbove">Ask me above</label>
+            <select id="verifiedAbove"><option value="">off</option><option value="0">any amount</option><option value="0.1">$0.10</option><option value="1">$1</option><option value="5">$5</option></select>
+            <button class="button small" id="saveVerified">Save</button><span class="note" id="verifiedMsg"></span></div>
+        </div>
+        <div class="card">
           <span class="tag">ALL RULES</span>
           <p class="note" style="margin:10px 0 12px">Other tokens (ETH, BNB, POL or any token by address), an allow list and the window. Same format as presign-guard-wallet's <code>limits</code>.</p>
           <details><summary>Edit as JSON</summary>
@@ -1018,6 +1066,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <div class="card addrline" id="addrLine" hidden></div>
       <div class="account">
         <article class="card" id="planCard"></article>
+        <article class="card" id="ccdIdCard" hidden></article>
         <article class="card" id="tgCard"></article>
         <article class="card" id="waCard" hidden></article>
         <article class="card" id="appCard" hidden></article>
@@ -1059,6 +1108,8 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   const time = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   let state = null, editing = false, timer = null, howtoSet = false;
   let CARD_BUY = false; // Buy USDC with a card (Coinbase Onramp): set from /api/config below (always on in the demo)
+  let CCD_ID = false; // Concordium ID (the owner proves who they are, src/concordium-id.js): set from /api/config below
+  let CCD_BADGES = false; // an agent's own Concordium badge, made here (src/concordium-agent-badge.js)
   const openAgents = new Set(); // compact agent rows the owner opened (kept through the refresh)
   const triedSite = new Set(); // agents without a site we tried to fill in once (this page load)
 
@@ -1158,6 +1209,22 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     };
     D.events.forEach((e) => { if (e.type === "signed") { const a = D.agents.find((x) => x.name === e.agent); e.purchase = receipt({ agentName: e.agent, agentId: a?.id, amt: parseFloat(e.amounts[0]), to: e.to, method: e.method, at: e.at }); e.what = D.receipts[e.purchase].what?.description ?? null; } });
     D.approvals.forEach((a) => { a.purchase = { url: WHAT[a.to]?.[0], description: WHAT[a.to]?.[1] }; });
+    // Two Concordium purchases (USDR on mainnet, a seller verified by Concordium), with what a Protocol-Level Lock would
+    // have done (simulated): one delivered, released to the seller; one answered with an error, kept with the buyer.
+    {
+      const ccdTx = () => hex(64).slice(2);
+      const ccdBuy = ({ id, agentName, agentId, url, description, http, content, pll, at }) => {
+        D.receipts[id] = { id, demo: true, agent: agentId, agentName, method: "concordiumTransfer", chainId: "ccd:9dd9ca4d19e9393877d2c44b70f89acb", to: "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J", amounts: ["0.05 USDR"], what: { url, description },
+          verdict: null, approval: null, status: "signed", seller: { concordium: { verdict: "verified", tokenId: url.includes("tidecast") ? "7201" : "7202", network: "mainnet", summary: "Verified by Concordium: active agent, anchored card, payout address bound" } },
+          outcome: { httpStatus: http, ...(content ? { content } : {}) }, pll: { sim: "fizzl-pll-sim/1", amount: "50000", asset: "USDR", destination: "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J", ...pll }, createdAt: at, updatedAt: at };
+        return id;
+      };
+      const ok = ccdBuy({ id: "pu_demo_ccd_ok", agentName: "research-agent", agentId: "ag_r", url: "https://api.quaymeter.example/v1/depth?quay=maasvlakte-2", description: "Water depth at the Maasvlakte 2 quay", http: 200, content: { contentType: "application/json", body: JSON.stringify({ quay: "Maasvlakte 2", depth_m: 19.6, reading_id: "QM-DEPTH-7731" }, null, 2) }, pll: { state: "released" }, at: t0 - 6 * min });
+      const bad = ccdBuy({ id: "pu_demo_ccd_bad", agentName: "research-agent", agentId: "ag_r", url: "https://api.tidecast.example/v1/forecast?port=rotterdam", description: "Tomorrow's tide forecast for Rotterdam", http: 500, content: { contentType: "application/json", body: "{\"error\":\"internal error\"}" }, pll: { state: "returned", reason: "not_delivered", why: "the seller didn't deliver what was paid for" }, at: t0 - 3 * min });
+      D.events.push({ at: t0 - 3 * min, type: "signed", agent: "research-agent", method: "concordiumTransfer", amounts: ["0.05 USDR"], to: "api.tidecast.example", verdict: null, purchase: bad, what: "Tomorrow's tide forecast for Rotterdam" });
+      D.events.push({ at: t0 - 6 * min, type: "signed", agent: "research-agent", method: "concordiumTransfer", amounts: ["0.05 USDR"], to: "api.quaymeter.example", verdict: null, purchase: ok, what: "Water depth at the Maasvlakte 2 quay" });
+      D.events.sort((a, b) => b.at - a.at);
+    }
     const BUYS = [["research-agent", "ag_r", 0.10, "ichimoku-signal.fizzl.eu"], ["support-agent", "ag_s", 0.02, "buy.fizzl.eu"], ["trading-bot", "ag_t", 0.01, "presign-guard.fizzl.eu"], ["research-agent", "ag_r", 0.05, "x402-doctor.fizzl.eu"]];
     const BIG = [["trading-bot", "ag_t", 6, "Jupiter", "sendTransaction"], ["research-agent", "ag_r", 12.5, "sentiment.example", "signTypedData"], ["support-agent", "ag_s", 7.5, "translate.example", "signTypedData"]];
     let tick = 0;
@@ -1688,6 +1755,31 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <p class="note" style="margin:0">Next $${esc(price)} on <b style="color:#fff">${esc(day(a.nextCharge))}</b>. Approved for ${esc(a.monthsApproved)} more month${a.monthsApproved === 1 ? "" : "s"}${low ? ` <span style="color:var(--amber)">(renew soon)</span>` : ""}.${a.balanceUsdc !== null && a.balanceUsdc < price ? ` <span style="color:var(--amber)">Your wallet has ${esc(a.balanceUsdc)} USDC on Base: top it up before then.</span>` : ""}</p>
       <div class="btns">${low ? `<button class="button small" type="button" data-auto="renew">Renew approval · 12 months</button>` : ""}<button class="button ghost small" type="button" data-auto="off">Turn off</button></div><div class="msg" id="autoMsg" role="status"></div></div>`;
   }
+  // Concordium ID: the person behind the account, proven with their own Concordium wallet on /concordium-id. Home
+  // greets them by the first name their identity carries; agents' badges can then be linked (only their own).
+  const CCD_ID_FACT = { adult: "18 or older", "eu-residence": "lives in the EU", "eu-nationality": "EU national" };
+  function renderCcdId() {
+    const id = me?.concordiumId ?? null;
+    $("#hello").hidden = !id;
+    if (id) $("#hello").innerHTML = `<span>Hello, ${esc(id.name ?? id.firstName)}</span><span class="ccdtag ok" title="Proven with your Concordium wallet: an identity provider checked who you are">✓ Concordium ID</span>`;
+    const card = $("#ccdIdCard");
+    card.hidden = DEMO || (!CCD_ID && !id);
+    if (card.hidden) return;
+    card.innerHTML = id
+      ? `<span class="tag">CONCORDIUM ID · LINKED</span><div class="big" style="font-size:22px" title="First name on your identity: ${esc(id.firstName)}">${esc(id.name ?? id.firstName)}</div>
+        <p class="note" style="margin:0">Proven with your Concordium wallet on ${esc(day(id.provedAt))}, from account <code>${esc(id.account.slice(0, 6))}…${esc(id.account.slice(-4))}</code> (${esc(id.network)}). Checked by Concordium's verifier: first name${(id.facts ?? []).map((f) => `, ${esc(CCD_ID_FACT[f] ?? f)}`).join("")}.</p>
+        <p class="note" style="margin:0">Your agents' Concordium badges can be linked on the Agents tab, when the agent is owned by this same account.</p>
+        <div class="btns"><a class="button ghost small" href="/concordium-id">Prove again</a><button class="link" type="button" id="ccdIdRemove">Remove</button></div><div class="msg" id="ccdIdMsg" role="status"></div>`
+      : `<span class="tag">CONCORDIUM ID</span><div class="big" style="font-size:22px">Show who's behind this wallet</div>
+        <p class="note" style="margin:0">Prove with your Concordium wallet that a real person, checked by an identity provider, stands behind this account. You share your first name (we greet you with it) and that you're 18 or older, nothing else. It's what lets you link your agents' Concordium badges.</p>
+        <div class="btns"><a class="button small" href="/concordium-id">Link my Concordium ID</a></div>`;
+  }
+  $("#ccdIdCard").addEventListener("click", async (e) => {
+    const b = e.target.closest("#ccdIdRemove"); if (!b) return;
+    if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "sure? your agents' Concordium badges go too"; return; }
+    try { await api("DELETE", "/api/concordium-id"); me = await api("GET", "/api/me"); renderCcdId(); refresh(); } catch (err) { if (err.message !== "login") $("#ccdIdMsg").textContent = err.message; }
+  });
+
   function renderAccount() {
     if (!me) return;
     const short = me.signedInWith === "email" ? me.email ?? "e-mail" : me.address ? `${me.address.slice(0, 6)}…${me.address.slice(-4)}` : "server owner";
@@ -1701,6 +1793,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       : `<a href="#accountSec" class="plan-badge ${me.plan === "free" ? "free" : ""}" style="text-decoration:none">${esc(me.plan)}</a>`}`;
     $("#accountSec").hidden = false;
     $("#footAccount").hidden = false;
+    renderCcdId();
     $("#statsTab").hidden = !me.admin;
     if (!me.admin && $("#app").dataset.tab === "stats") showTab("overview");
     if (me.admin && $("#app").dataset.tab === "stats") loadStats();
@@ -2049,6 +2142,27 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     return `<nav class="pager" aria-label="Result pages">${page > 1 ? `<button type="button" data-page="${page - 1}" class="step">‹ Previous</button>` : ""}${out.join("")}${page < pages ? `<button type="button" data-page="${page + 1}" class="step">Next ›</button>` : ""}</nav>`;
   }
   // x402 Doctor checks every catalog endpoint daily like a paying agent (without paying): the seller's record.
+  // Verified by Concordium (x402 Doctor's seller check): a tag next to a seller, and a step on its receipt.
+  const CCD_FACTS = { adult: "18+", "eu-residence": "lives in the EU", "eu-nationality": "EU national", "id-document-valid": "valid ID" };
+  const ccdFacts = (b) => (b?.facts ?? []).map((f) => CCD_FACTS[f] ?? f).join(", ");
+  const ccdTag = (b) => !b ? "" : b.verdict === "verified"
+    ? `<span class="ccdtag ok" title="Verified by Concordium: agent #${esc(b.tokenId ?? "?")} in Concordium's Agent Registry${b.network ? ` (${esc(b.network)})` : ""}, owned by an identity-verified account; its payout addresses on the chains this wallet pays on (EVM chains, Solana, Concordium) are the agent's${ccdFacts(b) ? `. Proven: ${esc(ccdFacts(b))}` : ""}">✓ Concordium</span>`
+    : b.verdict === "problem" ? `<span class="ccdtag bad" title="${esc(b.summary ?? "This seller shows a Concordium badge that doesn't hold up")}">⚠ Badge doesn't hold</span>`
+    : `<span class="ccdtag mid" title="A Concordium badge, but not every payout address on the chains this wallet pays on could be tied to it">Concordium badge</span>`;
+  const ccdStep = (b) => b.verdict === "verified"
+    ? ["ok", "Seller verified by Concordium", `agent #${esc(b.tokenId ?? "?")} in Concordium's Agent Registry${b.network ? ` (${esc(b.network)})` : ""}: its owner has a verified identity, and this payout address is the agent's${ccdFacts(b) ? `. Proven with a zero-knowledge proof: ${esc(ccdFacts(b))}` : ""}`]
+    : b.verdict === "problem" ? ["bad", "Seller's Concordium badge doesn't hold up", esc(b.summary ?? "")]
+    : ["warn", "Seller has a Concordium badge", "not every payout address could be tied to it"];
+  // The badges of the sellers on a page of Find results, added once they're known (a few seconds at most).
+  async function markBadges(urls) {
+    if (DEMO || !urls.length) return;
+    try {
+      const { badges } = await api("POST", "/api/seller-badges", { urls: urls.slice(0, 10) });
+      for (const [u, b] of Object.entries(badges ?? {})) {
+        for (const host of document.querySelectorAll(`#searchOut .hit[data-url="${CSS.escape(u)}"] .host`)) if (!host.querySelector(".ccdtag")) host.insertAdjacentHTML("beforeend", ccdTag(b));
+      }
+    } catch {}
+  }
   const recordTag = (rec) => {
     if (!rec || rec.days < 3) return "";
     const good = rec.ratio >= 0.9;
@@ -2119,11 +2233,12 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
           foundHosts.add(r.host);
           const ask = `Use pay_x402 to call ${r.url}${r.method && r.method !== "GET" ? ` with ${r.method}` : ""} (max ${usd(Math.max(r.cheapest, 0.001) * 1.5)}).`;
           const connect = r.skill ? `Connect to ${r.skill.replace(/^https:\/\//, "")}` : null;
-          return `<article class="card hit"><header><span class="host">${esc(r.host)}${r.isNew ? `<span class="newtag">NEW</span>` : ""}${skillTag(r)}${recordTag(r.record)}</span><span class="prices">${r.prices.sort((a, b) => a.usd - b.usd).map((p) => `<span>${esc(usd(p.usd))} · ${esc(p.network)}</span>`).join("")}</span></header>
+          return `<article class="card hit" data-url="${esc(r.url)}"><header><span class="host">${esc(r.host)}${r.isNew ? `<span class="newtag">NEW</span>` : ""}${skillTag(r)}${recordTag(r.record)}</span><span class="prices">${r.prices.sort((a, b) => a.usd - b.usd).map((p) => `<span>${esc(usd(p.usd))} · ${esc(p.network)}</span>`).join("")}</span></header>
             ${r.description ? `<p class="note" style="margin:0">${esc(r.description)}</p>` : ""}
             <span class="url">${r.endpoints > 1 ? `${esc(r.endpoints)} paid endpoints · cheapest: ` : ""}${r.method ? `${esc(r.method)} ` : ""}${esc(r.url)}</span>
             <div class="btns" data-host="${esc(r.host)}" data-from="search">${connect ? `<button class="button primary small" type="button" data-track="connect" data-copy="${esc(connect)}" title="${esc(connect)}">Copy "Connect to …/skill.md"</button><button class="button ghost small" type="button" data-track="request" data-copy="${esc(ask)}">Copy one request</button>` : `<button class="button primary small" type="button" data-track="request" data-copy="${esc(ask)}">Copy request for your agent</button>`}${r.endpoints > 1 ? `<button class="button ghost small" type="button" data-track="all_services" data-q-host="${esc(r.host)}">All ${esc(r.endpoints)} services</button>` : ""}<a class="button ghost small" data-track="website" href="https://${esc(r.host)}/" target="_blank" rel="noopener noreferrer nofollow">Website ↗</a></div></article>`;
         }).join("")}</div>${pagerHtml(at, pages)}`;
+      markBadges(results.map((r) => r.url).filter((u) => /^https:\/\//.test(u ?? "")));
     } catch (err) { if (err.message !== "login") out.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
   }
   // Categories: the catalog sorted by what listings say they do, with counts.
@@ -2284,7 +2399,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   let fundTo = null; // the tested agent's wallet address
   // Buy USDC with a card (Coinbase Onramp) when this server has it (ONRAMP_KEY): /api/config says so.
   if (DEMO) CARD_BUY = true;
-  else fetch("/api/config").then((r) => r.json()).then((c) => { CARD_BUY = !!c.onramp; document.querySelectorAll("[data-cardbuy-own]").forEach((b) => { b.hidden = !CARD_BUY; }); }).catch(() => {});
+  else fetch("/api/config").then((r) => r.json()).then((c) => { CARD_BUY = !!c.onramp; CCD_ID = !!c.concordiumId; CCD_BADGES = !!c.agentBadges; document.querySelectorAll("[data-cardbuy-own]").forEach((b) => { b.hidden = !CARD_BUY; }); if (me) renderCcdId(); if (state) render(); }).catch(() => {});
   const USDC_HOWTO = `<details class="note"><summary>No USDC on Base yet?</summary><ol class="setup-steps" style="margin:6px 0 0">
     <li><b>From an exchange.</b> Buy USDC on Coinbase, Kraken, Binance or OKX, then withdraw (send) it to the agent's address and pick <b>Base</b> as the network. On Coinbase: Send → USDC → paste the address → network Base.</li>
     <li><b>From your own wallet.</b> Have USDC on Ethereum or another network? Coinbase Wallet and MetaMask can swap or bridge it to Base in the app. Then use the buttons above.</li>
@@ -2575,7 +2690,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       }
       const w = boughtWhat(p);
       const meta = [new Date(p.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), p.agentName, p.approvedBy ? `approved on ${p.approvedBy}` : null, p.status === "failed" && p.error ? p.error : null].filter(Boolean).join(" · ");
-      html += `<button type="button" class="buy ${esc(p.status)}" data-receipt="${esc(p.id)}" aria-label="Open the receipt: ${esc(w)}"><span class="w">${esc(w)}</span><span class="a">${esc(p.amounts?.join(" + ") || "")}</span><span class="m">${esc(meta)}</span><span class="s s-${esc(p.status)}">${esc(status[p.status] ?? p.status)} ›</span></button>`;
+      html += `<button type="button" class="buy ${esc(p.status)}" data-receipt="${esc(p.id)}" aria-label="Open the receipt: ${esc(w)}"><span class="w">${esc(w)}${p.concordium === "verified" ? ccdTag({ verdict: "verified" }) : ""}${(() => { const s = typeof p.pll === "string" ? p.pll : p.pll?.state; return s === "returned" ? `<span class="pllchip" title="Simulated: a Protocol-Level Lock would have kept this payment in your account">🔒 stays with you</span>` : s === "locked" ? `<span class="pllchip k-wait" title="Simulated: a Protocol-Level Lock would still hold this payment">🔒 held</span>` : ""; })()}</span><span class="a">${esc(p.amounts?.join(" + ") || "")}</span><span class="m">${esc(meta)}</span><span class="s s-${esc(p.status)}">${esc(status[p.status] ?? p.status)} ›</span></button>`;
     }
     $("#buys").innerHTML = html || `<div class="card empty">${q || st ? "No receipt matches. Try another word, or clear the filters." : pick ? "This agent hasn't bought anything yet." : "Nothing bought yet. When your agents pay for something, it shows up here: what it was, how much, and the full receipt."}</div>`;
     const more = list.length - buyShown;
@@ -2640,6 +2755,14 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     if (text) policy.rule = { text, mode: $("#ruleMode").value }; else policy.rule = null;
     try { await api("PUT", "/api/policy", { policy }); wordsEditing = false; $("#wordsMsg").textContent = text ? "saved" : "rule removed"; refresh(); }
     catch (err) { $("#wordsMsg").textContent = err.message; }
+  });
+  // Above an amount, only sellers verified by Concordium (policy.verifiedAbove): otherwise the owner is asked.
+  $("#saveVerified").addEventListener("click", async () => {
+    const policy = structuredClone(state.policy);
+    const v = $("#verifiedAbove").value;
+    if (v === "") delete policy.verifiedAbove; else policy.verifiedAbove = v;
+    try { await api("PUT", "/api/policy", { policy }); $("#verifiedMsg").textContent = v === "" ? "off" : "saved"; refresh(); }
+    catch (err) { $("#verifiedMsg").textContent = err.message; }
   });
   $("#savePolicy").addEventListener("click", async () => {
     let policy;
@@ -2716,6 +2839,17 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       const v = prompt("Where does this agent live? Its site or app page (https://…). Leave empty to remove.", b.dataset.site || "https://");
       if (v === null) return;
       try { await api("PUT", `/api/agents/${encodeURIComponent(id)}/site`, { site: v.trim() === "https://" ? "" : v.trim() }); } catch (err) { alert(err.message); }
+      return refresh();
+    }
+    if (b.dataset.act === "badge") {
+      const v = prompt("This agent's Concordium badge or Agent ID (as Concordium's registry shows it). It's linked only when the agent is owned by the account you proved your identity with.", "");
+      if (v === null || !v.trim()) return;
+      try { await api("PUT", `/api/agents/${encodeURIComponent(id)}/concordium`, { badge: v.trim() }); } catch (err) { if (err.message !== "login") alert(err.message); }
+      return refresh();
+    }
+    if (b.dataset.act === "badge-remove") {
+      if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "sure?"; return; }
+      try { await api("DELETE", `/api/agents/${encodeURIComponent(id)}/concordium`); } catch (err) { if (err.message !== "login") alert(err.message); }
       return refresh();
     }
     if (b.dataset.act === "mandate") {
@@ -2894,6 +3028,8 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     .replace(/presign-guard:? (green|orange|red)(?: \(([A-Z_,]+)\))?/g, (_, v, codes) => `${verdictWord(v)}${codes ? ` (${codes.split(",").map((c) => CODE_WORDS[c] ?? c.toLowerCase().replace(/_/g, " ")).join(", ")})` : ""}`)
     .replace(/\b(signTypedData|sendTransaction|signMessage|eth_signTypedData_v4|eth_sendTransaction|personal_sign)\b/g, (m) => methodWord(m))
     .replace(/· never signed/g, "· not paid");
+  // Why the wallet asked a seller for its money back (src/concordium-refund.js refundWhy).
+  const REFUND_WHY = { payment_not_accepted: "The seller asked for payment again after it was paid", error_after_payment: "The seller answered with an error after it was paid", not_delivered: "The answer wasn't what was paid for" };
   // XRP Ledger and Algorand purchases carry an x402 network id; no explorer here (their ids aren't 0x hashes).
   const OTHER_NETS = { "xrpl:0": ["XRP Ledger", null], "xrpl:1": ["XRP Ledger testnet", null], "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=": ["Algorand", null], "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=": ["Algorand testnet", null] };
   const chainOf = (id) => OTHER_NETS[String(id ?? "")] ?? CHAINS[Number(String(id ?? "").replace(/^eip155:/, ""))] ?? null;
@@ -2919,6 +3055,67 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const txUrl = solTx ?? otherTx ?? (!p.demo && st?.transaction && isTx(st.transaction) && stChain ? `${stChain[1]}/tx/${st.transaction}` : null);
     const proofUrl = !p.demo && st?.transaction && st?.network ? `https://x402-doctor.fizzl.eu/settlement?tx=${encodeURIComponent(st.transaction)}&network=${encodeURIComponent(st.network)}` : null;
     const onchain = txUrl || proofUrl ? `<p class="note onchain" style="margin:10px 0 0">On the blockchain: ${[txUrl ? ext(txUrl, "view the transaction") : "", proofUrl ? ext(proofUrl, "check the proof") : ""].filter(Boolean).join(" · ")}</p>` : "";
+    // A Concordium payment's provable receipt: the transfer's memo is its fingerprint, so the receipt and the transaction
+    // prove what was bought, for how much and from whom, against the chain alone (x402 Doctor, or any Concordium node).
+    const ccdProof = !p.demo && p.proof?.kind === "concordium-receipt" ? (() => {
+      const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(p.proof.receipt)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const check = `https://x402-doctor.fizzl.eu/api/v1/concordium/receipt?tx=${encodeURIComponent(p.proof.tx)}&receipt=${b64}`;
+      return `The payment's memo is this receipt's fingerprint, so with the receipt anyone can check what you paid for, against the chain. The chain itself shows nothing of what you bought.<br><button class="link" type="button" data-act="proof-download">Download the receipt</button> · ${ext(check, "check it on x402 Doctor")}`;
+    })() : null;
+    // Money back when the paid call brought nothing (src/concordium-refund.js): asked through x402 Doctor, which looks
+    // for the refund on chain. A paid Concordium purchase without a request can be asked back by the owner.
+    const rf = !p.demo && p.proof?.kind === "concordium-receipt" ? p.refund : null;
+    const units = (a) => { const n = Number(a); return Number.isFinite(n) ? `${n / 1e6} ${esc(p.proof?.receipt?.asset ?? "")}` : esc(a); };
+    const refundStep = rf?.state === "refunded"
+      ? ["ok", "Refunded", `${rf.amount ? `${units(rf.amount)} back in your account` : "the money is back in your account"}${rf.at ? `, ${esc(full(rf.at))}` : ""} · ${ext(`${p.proof.receipt?.network === "ccd:4221332d34e1694168c2a0c0b3fd0f27" ? "https://testnet.ccdscan.io" : "https://ccdscan.io"}/?dcount=1&dentity=transaction&dhash=${encodeURIComponent(rf.refundTx)}`, "view the refund")}`]
+      : rf?.state === "asked"
+        ? ["wait", "Refund asked", `${esc(REFUND_WHY[rf.reason] ?? rf.reason)}. x402 Doctor keeps the request under the seller's account and checks the chain for the money coming back.`]
+        : rf?.state === "not_filed"
+          ? ["warn", "Refund not asked yet", `${esc(rf.why ?? "")} <button class="link" type="button" data-act="refund-ask">Try again</button>`]
+          : null;
+    // Concordium's Protocol-Level Locks, simulated (src/pll-sim.js): what a lock would have done with this payment, as
+    // a card of its own: three stages (locked in your account, the answer, released or back to you) and one sentence.
+    const pl = p.pll && typeof p.pll === "object" ? p.pll : null;
+    const pllHtml = pl ? (() => {
+      const amt = `${(() => { const n = Number(pl.amount); return Number.isFinite(n) ? +(n / 1e6).toFixed(6) : esc(pl.amount); })()} ${esc(pl.asset ?? "")}`;
+      const host = esc((() => { try { return new URL(p.what?.url).host; } catch { return null; } })() ?? "the seller");
+      const LOCK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+      const http = p.outcome?.httpStatus;
+      const notCame = http === 402 ? "The seller asked for payment again after it was paid" : Number.isInteger(http) && http >= 400 ? `The seller answered with an error (HTTP ${esc(http)})` : "The answer wasn't what was paid for";
+      const step = (k, dot, title, sub) => `<li class="k-${k}"><span class="dot">${dot}</span><b>${title}</b><span>${sub}</span></li>`;
+      const VIEW = {
+        released: {
+          say: `<b>A lock would have paid ${host}, as now.</b> The ${amt} would have waited in your account until the answer came, then gone to the seller.`,
+          track: [step("ok", LOCK, "Locked", `in your account, for ${host}`), step("ok", "✓", "Delivered", "what was paid for came"), step("ok", "→", "Paid to seller", amt)],
+        },
+        returned: {
+          say: `<b>This ${amt} would have stayed in your account.</b> ${notCame}, so a lock would never have released it. Nothing to ask back.`,
+          track: [step("ok", LOCK, "Locked", `in your account, for ${host}`), step("bad", "✕", "Not delivered", http ? `HTTP ${esc(http)}` : "not what was paid for"), step("home", "↩", "Stays with you", amt)],
+          extra: rf ? `<p class="pll-why">Without a lock the money moved, so the wallet asked the seller for a refund (above). With one, there would be nothing to ask.</p>` : "",
+        },
+        locked: {
+          say: `<b>A lock would still hold the ${amt} in your account</b>, waiting for the answer. It goes to the seller only when what was paid for arrives.`,
+          track: [step("ok", LOCK, "Locked", `in your account, for ${host}`), step("wait", "…", "Waiting", "for the answer"), step("dim", "?", "Seller or you", "decided by the answer")],
+        },
+      };
+      const NOT = {
+        not_lockable: `Locks are for tokens such as USDR and EURQ; this payment was in ${esc(pl.asset ?? "CCD")}. Paid in a token, it could have been locked.`,
+        destination_not_vouched: "The seller's payout address isn't one Concordium vouches for, and a lock only pays an address Concordium vouches for. Paying sellers verified by Concordium makes your payments lockable.",
+      };
+      const v = VIEW[pl.state] ?? { say: `<b>This payment couldn't have been locked.</b> ${NOT[pl.reason] ?? esc(pl.why ?? "")}`, track: null };
+      return `<div class="rc-sec pll s-${esc(pl.state)}" aria-label="What a Protocol-Level Lock would have done">
+        <div class="pll-head"><span class="tag">${LOCK} Protocol-Level Lock</span><span class="pll-sim" title="Concordium's locks arrive in January 2027. This shows what one would have done; nothing was locked.">Simulated</span></div>
+        <p class="pll-say">${v.say}</p>
+        ${v.track ? `<ol class="pll-track">${v.track.join("")}</ol>` : ""}
+        ${v.extra ?? ""}
+        <details class="pll-how"><summary>How a lock works</summary><ul>
+          <li>The payment stays in your own Concordium account, earmarked for one seller: one whose payout address Concordium vouches for.</li>
+          <li>When what was paid for arrives, the lock releases it to the seller. If it doesn't, the money never leaves you, so there is no refund to chase.</li>
+          <li>Concordium's Protocol-Level Locks arrive in January 2027. Until then this card shows what a lock would have done; the payment itself went as shown above.</li>
+        </ul></details>
+      </div>`;
+    })() : "";
+    const canAsk = !p.demo && !rf && p.status === "signed" && p.proof?.kind === "concordium-receipt";
     const statusText = { signed: "signed", signing: "signing", failed: "failed" }[p.status] ?? p.status;
     // The seller's own site (its home page, or Fizzl's page for a Fizzl service), to see who you bought from.
     const site = siteOf(p);
@@ -2934,12 +3131,14 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const steps = [
       ["ok", "Your agent asked to pay", esc(full(p.createdAt))],
       v ? (v.verdict === "green" ? ["ok", "Safety check: looks safe", "presign-guard found no known risks"] : ["warn", "Safety check: warning", esc(v.reasons?.join(", ") || "presign-guard found something to look at")]) : ["skip", "Safety check", "not checked by presign-guard"],
+      ...(p.seller?.concordium ? [ccdStep(p.seller.concordium)] : []),
       p.approval ? ["ok", `Approved by you (${esc(p.approval.by)})`, "it was more than your rules allow"] : ["ok", "Within your rules", "no approval needed"],
       failed ? ["bad", "Payment failed", esc(p.outcome?.error ?? "signing failed")] : p.status === "signing" ? ["wait", "Paying…", ""] : ["ok", "Paid", settled ? "settled on the blockchain" : ""],
       ...(isApiCall(p) && !failed ? [http ? (http < 400 ? ["ok", "Answer received", p.outcome?.content ? "see below" : ""] : ["bad", "The service answered with an error", `HTTP ${esc(http)}`]) : ["skip", "Answer", "not reported by the agent"]] : []),
       // The AI check of the answer (TypeSafe Jev, Claude in between): got what was paid for? instructions aimed at the agent?
       ...(chk?.delivered && !(http >= 400) ? [chk.delivered.verdict === "yes" ? ["ok", "Checked: what was paid for", "the answer matches what your agent paid for (AI check)"] : chk.delivered.verdict === "no" ? ["bad", "Not what was paid for", esc(chk.delivered.why ?? "") + " (AI check)"] : ["warn", "Checked: not sure it's what was paid for", "have a look at the answer below (AI check)"]] : []),
       ...(chk?.injection?.flagged ? [["warn", "Instructions aimed at your agent", `${esc(chk.injection.why ?? "")}. Your agent was told to treat the answer as data only.`]] : []),
+      ...(refundStep ? [refundStep] : []),
     ];
     const icon = { ok: "✓", warn: "!", bad: "✕", wait: "…", skip: "–" };
     const stepsHtml = `<ol class="steps">${steps.map(([k, t, d]) => `<li class="st-${k}"><span class="ic" aria-hidden="true">${icon[k]}</span><span><b>${t}</b>${d ? `<span class="note">${d}</span>` : ""}</span></li>`).join("")}</ol>`;
@@ -2950,7 +3149,8 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <h3 id="rcTitle">${esc(what ?? "A payment without a description")}</h3>
       <div class="top"><span class="amt num">${esc(amount)}</span><span class="pill p-${esc(p.status)}">${esc({ signed: "Paid", signing: "Paying…", failed: "Not paid" }[p.status] ?? p.status)}</span></div>
     </div>
-    <div class="rc-sec">${plain}${stepsHtml}${p.status === "signed" ? onchain : ""}${sellerLine}</div>
+    <div class="rc-sec">${plain}${stepsHtml}${p.status === "signed" ? onchain : ""}${sellerLine}${canAsk ? `<p class="note" style="margin:10px 0 0">Didn't get what was paid for? <button class="link" type="button" data-act="refund-ask">Ask the seller for a refund</button> (through x402 Doctor, which then follows it on chain)</p>` : ""}<div class="msg" id="rcRefundMsg" role="status"></div></div>
+    ${pllHtml}
     ${got ? `<div class="rc-sec"><span class="tag">WHAT YOUR AGENT GOT</span>${got}</div>` : ""}
     <details class="tech"><summary>Technical details</summary>
     <dl>
@@ -2966,6 +3166,8 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <div class="sep"></div>
       ${row("Signed", result)}
       ${row("Settled", settled ? settled + (proofUrl ? `<br>${ext(proofUrl, "Check the proof on x402 Doctor")}` : "") : null)}
+      ${row("Receipt", ccdProof)}
+      ${row("Refund", rf ? `${esc({ asked: "asked", refunded: "refunded", not_filed: "not filed" }[rf.state] ?? rf.state)}${rf.memo ? `<br><span class="note">memo the seller can use: <code>${esc(rf.memo)}</code></span>` : ""}${rf.refundTx ? `<br><span class="note">refund transaction <code>${esc(short(rf.refundTx))}</code>${rf.matchedBy === "memo" ? ", with this purchase's memo" : ""}</span>` : ""}` : null)}
       ${row("Answer", p.outcome?.httpStatus ? `HTTP ${esc(p.outcome.httpStatus)}` : null)}
       ${p.demo ? `<div class="sep"></div><dd style="grid-column:1/-1" class="note">Demo receipt: example data, made-up hashes.</dd>` : ""}
       ${row("Problem", p.outcome?.error ? `<span style="color:var(--rose)">${esc(p.outcome.error)}</span>${p.status === "failed" ? `<br><span class="note">nothing was paid; the spending was given back</span>` : ""}` : null)}
@@ -3042,12 +3244,39 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const clean = text.replace(/\n{3,}/g, "\n\n").trim();
     return `<div class="textans">${esc(clean.length > 1500 ? clean.slice(0, 1500) + "…" : clean)}</div>${clean.length > 1500 || /html/i.test(c.contentType ?? "") ? raw : ""}`;
   }
+  // The receipt on screen, for its "Download the receipt" button (a Concordium payment's provable receipt).
+  let rcShown = null;
+  // Asking for a refund from the receipt (owner): POST /api/purchases/:id/refund, then the receipt again.
+  $("#rcBody").addEventListener("click", async (e) => {
+    const b = e.target.closest('button[data-act="refund-ask"]');
+    if (!b || !rcShown?.id) return;
+    b.disabled = true;
+    const msg = $("#rcRefundMsg");
+    if (msg) { msg.textContent = "Asking through x402 Doctor…"; msg.className = "msg"; }
+    try {
+      const { purchase } = await api("POST", `/api/purchases/${encodeURIComponent(rcShown.id)}/refund`, {});
+      rcShown = purchase;
+      $("#rcBody").innerHTML = receiptHtml(purchase);
+    } catch (err) {
+      if (msg) { msg.textContent = String(err?.message ?? err); msg.className = "msg warn"; }
+      b.disabled = false;
+    }
+  });
+  $("#rcBody").addEventListener("click", (e) => {
+    if (!e.target.closest('button[data-act="proof-download"]') || !rcShown?.proof) return;
+    const file = { ...rcShown.proof, how: "The transaction's memo is \"x402r:\" + the SHA-256 of the receipt's fields in this order: kind, v, network, asset, amount, payTo, resource, ticket (JSON). Check: GET https://x402-doctor.fizzl.eu/api/v1/concordium/receipt?tx=<tx>&receipt=<the receipt as base64url JSON>, or POST /receipt { receipt, tx } at the seller's Concordium facilitator." };
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
+    a.download = `receipt-${String(rcShown.proof.tx).slice(0, 12)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
   async function openReceipt(id, opener) {
     const dlg = $("#receipt");
     $("#rcBody").innerHTML = `<div class="head"><div class="top"><span class="tag">RECEIPT</span><button type="button" class="close" data-close>Close</button></div><p class="note" id="rcTitle">Loading…</p></div>`;
     dlg.returnTo = opener;
     if (!dlg.open) dlg.showModal();
-    try { const { purchase } = await api("GET", `/api/purchases/${encodeURIComponent(id)}`); $("#rcBody").innerHTML = receiptHtml(purchase); }
+    try { const { purchase } = await api("GET", `/api/purchases/${encodeURIComponent(id)}`); rcShown = purchase; $("#rcBody").innerHTML = receiptHtml(purchase); }
     catch (err) { if (err.message !== "login") $("#rcBody").querySelector("#rcTitle").textContent = err.message; }
     dlg.querySelector("[data-close]")?.focus();
   }
@@ -3070,7 +3299,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     $("#pauseAll").textContent = s.paused ? "Resume all agents" : "Pause all agents";
     $("#pauseAll").className = s.paused ? "button primary" : "button stop";
     // rule
-    if (!editing) { setSliders(); $("#policyJson").value = JSON.stringify(s.policy, null, 2); if (!wordsEditing) { $("#ruleText").value = s.policy?.rule?.text ?? ""; $("#ruleMode").value = s.policy?.rule?.mode ?? "ask"; } }
+    if (!editing) { setSliders(); $("#policyJson").value = JSON.stringify(s.policy, null, 2); if (!wordsEditing) { $("#ruleText").value = s.policy?.rule?.text ?? ""; $("#ruleMode").value = s.policy?.rule?.mode ?? "ask"; } if (document.activeElement !== $("#verifiedAbove")) { const va = s.policy?.verifiedAbove ?? ""; $("#verifiedAbove").value = [...$("#verifiedAbove").options].some((o) => o.value === String(va)) ? String(va) : ""; } }
     $("#ruleOff").hidden = s.ruleCheck !== false;
     // approvals
     const pending = s.approvals.filter((a) => a.status === "pending");
@@ -3096,11 +3325,12 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     if (!howtoSet) { $("#connectBox").open = s.agents.length === 0; howtoSet = true; }
     $("#approvals").innerHTML = s.approvals.length ? s.approvals.map((a) => {
       const v = a.action ? `<span class="verdict v-none">${esc(a.action.kind === "paypal" ? "PayPal" : a.action.kind)}${a.action.customer ? ` · ${esc(a.action.customer)}` : ""}</span>` : a.verdict ? `<span class="verdict v-${esc(a.verdict.verdict)}">${esc(a.verdict.verdict)}${a.verdict.reasons?.length ? ` · ${esc(a.verdict.reasons.join(", "))}` : ""}</span>` : `<span class="verdict v-none">no verified verdict</span>`;
+      const ccd = a.seller?.concordium ? ccdTag(a.seller.concordium) : "";
       const left = Math.max(0, Math.round((a.expiresAt - s.now) / 60000));
       const right = a.status === "pending"
         ? `<div class="btns"><button class="button primary small" data-decision="approve" data-id="${esc(a.id)}">Approve</button><button class="button ghost small" data-decision="deny" data-id="${esc(a.id)}">Deny</button></div><span class="note">${left} min left</span>`
         : `<span class="tag" style="color:${a.status === "approved" ? "var(--mint)" : "var(--rose)"}">${esc(a.status)}${a.decidedBy ? ` · ${esc(a.decidedBy)}` : ""}</span>${a.purchaseId ? `<button type="button" class="button ghost small" data-receipt="${esc(a.purchaseId)}">Receipt</button>` : ""}`;
-      return `<article class="card asked" style="${a.status === "pending" ? "" : "opacity:.6;border-color:var(--line)"}"><div><div class="facts" style="margin:0 0 6px"><span class="tag">${esc(a.agentName)}</span>${v}<span>${time(a.createdAt)}</span></div><h3>${esc(plain(a.summary))}</h3>${a.purchase?.description || a.purchase?.url ? `<div class="facts"><span>for: <b style="color:#fff">${esc(a.purchase.description ?? a.purchase.url)}</b></span></div>` : ""}<div class="facts"><span title="${esc(a.method)} · chain ${esc(a.chainId)}">${esc(methodWord(a.method))}${a.chainId ? ` on ${esc(chainOf(a.chainId)?.[0] ?? `chain ${a.chainId}`)}` : ""}</span>${a.to ? `<span>to ${esc(a.to)}</span>` : ""}</div></div><div style="display:grid;gap:6px;justify-items:end">${right}</div></article>`;
+      return `<article class="card asked" style="${a.status === "pending" ? "" : "opacity:.6;border-color:var(--line)"}"><div><div class="facts" style="margin:0 0 6px"><span class="tag">${esc(a.agentName)}</span>${v}${ccd}<span>${time(a.createdAt)}</span></div><h3>${esc(plain(a.summary))}</h3>${a.purchase?.description || a.purchase?.url ? `<div class="facts"><span>for: <b style="color:#fff">${esc(a.purchase.description ?? a.purchase.url)}</b></span></div>` : ""}<div class="facts"><span title="${esc(a.method)} · chain ${esc(a.chainId)}">${esc(methodWord(a.method))}${a.chainId ? ` on ${esc(chainOf(a.chainId)?.[0] ?? `chain ${a.chainId}`)}` : ""}</span>${a.to ? `<span>to ${esc(a.to)}</span>` : ""}</div></div><div style="display:grid;gap:6px;justify-items:end">${right}</div></article>`;
     }).join("") : `<div class="card empty">Nothing waits for you. Requests over your price show up here and on Telegram.</div>`;
     // agents
     // Five or more: compact rows (tap one for Pause / Remove); nine or more: a search box too.
@@ -3126,7 +3356,15 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       const onchainLine = !s.onchain ? "" : `<div class="note agentonchain" id="oc-${esc(a.id)}">${a.allowanceOwner
         ? `On-chain limit: <b style="color:var(--mint)">on</b>, from your wallet ${esc(a.allowanceOwner.slice(0, 6))}…${esc(a.allowanceOwner.slice(-4))} · <button class="link" type="button" data-act="onchain-check" data-id="${esc(a.id)}">check</button> · <button class="link" type="button" data-act="onchain-topup" data-id="${esc(a.id)}">top up now</button> · <button class="link" type="button" data-act="onchain-stop" data-id="${esc(a.id)}">stop</button>`
         : `<button class="link" type="button" data-act="onchain-on" data-id="${esc(a.id)}">+ Put this agent's limit on the chain: your USDC stays in your wallet, and a leaked key can take at most the limit (optional)</button>`}${om ? `<div class="msg ${esc(om.cls)}" role="status">${esc(om.text)}</div>` : ""}</div>`;
-      const buttons = `${siteLine}${mandateLine}${onchainLine}<div class="btns"><button class="button ${a.paused ? "primary" : "ghost"} small" data-act="pause" data-id="${esc(a.id)}" data-paused="${a.paused}">${a.paused ? "Resume" : "Pause"}</button><button class="button ghost small" data-act="remove" data-id="${esc(a.id)}">Remove</button></div>`;
+      // The agent's Concordium badge: linked only when its registry owner is the owner's proven Concordium ID.
+      const cb = a.concordium;
+      const badgeLine = !(CCD_ID || cb) ? "" : `<div class="note agentccd">${cb
+        ? `<span class="ccdtag ok" title="Agent #${esc(cb.tokenId ?? "?")} in Concordium's Agent Registry (${esc(cb.network)}), owned by the account you proved your identity with">✓ Concordium #${esc(cb.tokenId ?? "?")}</span>owned by ${me?.concordiumId ? `you (${esc(me.concordiumId.name ?? me.concordiumId.firstName)})` : "your Concordium ID"}${cb.walletBound ? " · this agent's wallet is bound to the badge" : ""} · <button class="link" type="button" data-act="badge-remove" data-id="${esc(a.id)}">remove</button>`
+        : me?.concordiumId && CCD_BADGES && ["register", "pin"].includes(a.concordiumCard?.stage) ? `Making its own Concordium badge · <a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">continue</a>`
+        : me?.concordiumId && CCD_BADGES ? `<a href="/concordium-agent?agent=${encodeURIComponent(a.id)}" style="text-decoration:underline">+ Give this agent its own Concordium badge</a> · <button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">or link one it has</button>`
+        : me?.concordiumId ? `<button class="link" type="button" data-act="badge" data-id="${esc(a.id)}">+ Link this agent's Concordium badge (optional)</button>`
+        : `<a href="#ccdIdCard" style="text-decoration:underline">Link your Concordium ID</a> to add this agent's Concordium badge (optional)`}</div>`;
+      const buttons = `${siteLine}${badgeLine}${mandateLine}${onchainLine}<div class="btns"><button class="button ${a.paused ? "primary" : "ghost"} small" data-act="pause" data-id="${esc(a.id)}" data-paused="${a.paused}">${a.paused ? "Resume" : "Pause"}</button><button class="button ghost small" data-act="remove" data-id="${esc(a.id)}">Remove</button></div>`;
       if (compact) return `<details class="card agentrow" data-agent="${esc(a.id)}"${openAgents.has(a.id) ? " open" : ""}><summary><span class="rowdot" style="color:${st[1]}" aria-hidden="true"></span><span class="name">${esc(a.name)}</span><span class="state" style="color:${st[1]}">${st[0]}</span><span class="meta">spent ${esc(spent)} · seen ${a.lastSeen ? time(a.lastSeen) : "never"}</span></summary>${buttons}</details>`;
       return `<article class="card agent"><header><span class="tag">${esc(a.name)}</span><span class="state" style="color:${st[1]}"><span class="dot"></span>${st[0]}</span></header><div class="note">spent this window: <b style="color:#fff">${esc(spent)}</b></div><div class="note">last seen: ${a.lastSeen ? time(a.lastSeen) : "never"}</div>${buttons}</article>`;
     }).join("") : `<div class="card empty">No agent called “${esc(q)}”.</div>`) : `<div class="card empty">No agents yet. Connect your AI assistant below: the easiest way is a code from your agent, no keys to copy.</div>`;
@@ -3150,6 +3388,8 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       split: [`✂️ Split purchase? ${e.agent} · ${e.host ?? ""}`, `${e.payments} payments in 10 minutes, $${e.total} in all, over the $${e.perTx} per-call limit; within your rules, so it went through`],
       expired: ["No answer in time", `${e.agent}: ${e.summary}`], blocked: [`${e.agent} blocked`, e.summary], released: [`${e.agent}: signing failed, spending given back`, ""],
       policy: ["Rules changed", e.by], plan: ["Plan", e.summary], paused: ["All agents paused", e.by], resumed: ["All agents resumed", e.by],
+      agent_badge_linked: [`✓ Concordium badge linked: ${e.agent}`, `agent #${e.tokenId ?? "?"} (${e.network ?? ""}), owned by your Concordium ID`], agent_badge_removed: [`Concordium badge removed: ${e.agent}`, e.why ?? ""],
+      refund: [`↩️ Refund ${e.state === "asked" ? "asked" : "not filed"}${e.agent ? ` · ${e.agent}` : ""}${e.what ? ` · ${e.what}` : ""}`, e.state === "asked" ? `${REFUND_WHY[e.reason] ?? e.reason}; x402 Doctor follows it on chain` : "x402 Doctor could not file it; try again on the receipt"],
       agent_added: [`Agent added: ${e.agent}`, ""], agent_removed: [`Agent removed: ${e.agent}`, ""], agent_paused: [`${e.agent} paused`, ""], agent_resumed: [`${e.agent} resumed`, ""],
     }[e.type] ?? [e.type, ""]);
     $("#events").innerHTML = s.events.length ? s.events.map((e) => {

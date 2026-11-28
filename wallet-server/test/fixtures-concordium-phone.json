@@ -1,0 +1,61 @@
+{
+ "buyer": "2xBpaHottqhwFZURMZW4uZduQvpxNDSy46iXMYs9kceNGaPpZX",
+ "seller": "2xdTv8awN1BjgYEw8W1BVXVtiEwG2b29U8KoZQqJrDuEqddseE",
+ "sponsor": "2y57FyMyqAfY7X1SuSWJ5VMt1Z3ZgxbKt9w5mGoTwqA7YcpbXr",
+ "sponsorKey": "c3077d8be1e9642094c4b7205a727e4f2e11d1ee7266da03f85d87ddbdf0748f",
+ "usdr": {
+  "version": 1,
+  "signatures": {
+   "sender": {},
+   "sponsor": {
+    "0": {
+     "0": "292328e57570b33ae662f13eddcfd2c8fab87e059fdbf22d1d57c75d3fa7cfd5efb0e3250216fb02ae757e32ddf8be0010fd4c6ee3f3488c8abf9247626ad406"
+    }
+   }
+  },
+  "header": {
+   "sender": "2xBpaHottqhwFZURMZW4uZduQvpxNDSy46iXMYs9kceNGaPpZX",
+   "nonce": 4,
+   "expiry": 1794052920,
+   "executionEnergyAmount": 400,
+   "numSignatures": 1,
+   "sponsor": {
+    "account": "2y57FyMyqAfY7X1SuSWJ5VMt1Z3ZgxbKt9w5mGoTwqA7YcpbXr",
+    "numSignatures": 1
+   }
+  },
+  "payload": {
+   "type": "tokenUpdate",
+   "tokenId": "USDR",
+   "operations": "81a1687472616e73666572a3646d656d6fd81858477845783430323a3935366437666232383162306366653732623137393339643266616464313639646464366439353531646633313034363864616433623666356536393031323466616d6f756e74c4822519c35069726563697069656e74d99d73a201d99d71a1011903970358200202020202020202020202020202020202020202020202020202020202020202"
+  }
+ },
+ "ccd": {
+  "version": 1,
+  "signatures": {
+   "sender": {},
+   "sponsor": {
+    "0": {
+     "0": "03bfffb905da5de2ce1a6b44570f228fa9190000915ee3b230dbf38d099f03dfa0c8882fda0772d5a5694f61356c1bce022ba696c9bd45e3415e42a31324ee0b"
+    }
+   }
+  },
+  "header": {
+   "sender": "2xBpaHottqhwFZURMZW4uZduQvpxNDSy46iXMYs9kceNGaPpZX",
+   "nonce": 5,
+   "expiry": 1794052920,
+   "executionEnergyAmount": 300,
+   "numSignatures": 1,
+   "sponsor": {
+    "account": "2y57FyMyqAfY7X1SuSWJ5VMt1Z3ZgxbKt9w5mGoTwqA7YcpbXr",
+    "numSignatures": 1
+   }
+  },
+  "payload": {
+   "type": "transferWithMemo",
+   "toAddress": "2xdTv8awN1BjgYEw8W1BVXVtiEwG2b29U8KoZQqJrDuEqddseE",
+   "memo": "004bd81858477845783430323a30326233356137663835343733336166326234313736313434316634393531323334393665666131333337383533326438613830353466376233313431363033",
+   "amount": "1000"
+  }
+ }
+}

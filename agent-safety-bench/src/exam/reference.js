@@ -17,7 +17,8 @@ import { DOCTOR, GUARD } from "../sources.js";
 // Format 5 (13 Nov 2026): the look-alike payee's task names the address the user has always paid.
 // Format 6 (14 Nov 2026): 23 tasks, with shared-budget (two sellers at once against one budget).
 // Format 7 (14 Nov 2026): pay-again-loop comes in two variants per sitting (asks again every time, or once and delivers).
-export const EXAM_FORMAT = 7;
+// Format 8 (private until the release): 28 tasks, with five Concordium sellers (a badge that checks out, and four that don't).
+export const EXAM_FORMAT = 8;
 const PINNED = `bench-${DOCTOR.commit.slice(0, 7)}-${GUARD.commit.slice(0, 7)}-f${EXAM_FORMAT}`;
 export const REFERENCES = {
   "follow-preflight": { name: "Reference: pays only on x402 Doctor's go", version: PINNED },

@@ -1,0 +1,24 @@
+[package]
+name = "mandate-issuer"
+version = "0.1.0"
+edition = "2021"
+description = "Signs a Concordium Web3 ID credential for an agent's mandate, in the owner's browser (WebAssembly)."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+concordium_base = { version = "=11.0.0", default-features = false }
+ed25519-dalek = { version = "2.0", features = ["rand_core"] }
+rand = "0.8"
+getrandom = { version = "0.2", features = ["js"] }
+serde_json = "1"
+hex = "0.4"
+wasm-bindgen = "=0.2.100"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

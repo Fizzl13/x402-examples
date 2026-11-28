@@ -44,9 +44,10 @@ const body = async (r, nonce = 1n) => ({ x402Version: 2, paymentPayload: { x402V
 test('/supported names the network and the sponsor; /health answers', async () => {
   const s = await serve({ node: stand() });
   const sup = await s.call('/supported');
-  assert.deepEqual(sup.kinds, [{ x402Version: 2, scheme: 'exact', network: TESTNET, extra: { feePayer: sponsor.address } }]);
-  assert.equal((await s.call('/health')).ok, true);
-  await s.close();
+  try {
+    assert.deepEqual(sup.kinds, [{ x402Version: 2, scheme: 'exact', network: TESTNET, extra: { feePayer: sponsor.address, prepare: `${s.base.replace('http:', 'https:')}/prepare` } }]);
+    assert.equal((await s.call('/health')).ok, true);
+  } finally { await s.close(); }
 });
 
 test('GET / is a page with the network, the sponsor and how to use it', async () => {
@@ -178,5 +179,27 @@ test('buyerDailyLimit: one buyer account can not use up the daily limit for ever
     const second = await s.call('/settle', await body(req(), 2n));
     assert.equal(second.errorReason, 'buyer_daily_limit');
     assert.equal(node.sent.length, 1, 'nothing submitted for the refused payment');
+  } finally { await s.close(); }
+});
+
+test('fee credit: a seller not on the list is sponsored while it has credit, refused with how to top up after', async () => {
+  let ok = true; const counted = [];
+  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok }), count: (p) => counted.push(p) };
+  const s = await serve({ node: stand(), sellers: [seller.address], feeCredit });
+  try {
+    assert.equal((await s.call('/verify', await body(req({ payTo: other.address })))).isValid, true);
+    assert.equal((await s.call('/settle', await body(req({ payTo: other.address })))).success, true);
+    assert.deepEqual(counted, [other.address]);
+    await s.call('/settle', await body(req(), 2n));
+    assert.deepEqual(counted, [other.address], 'a listed seller is not counted');
+    ok = false;
+    const v = await s.call('/verify', await body(req({ payTo: other.address }), 3n));
+    assert.equal(v.invalidReason, 'seller_fee_credit_needed');
+    assert.match(v.invalidMessage, new RegExp(`send CCD from the payTo account to the sponsor ${sponsor.address}`));
+    assert.equal((await s.call('/settle', await body(req({ payTo: other.address }), 3n))).errorReason, 'seller_fee_credit_needed');
+    assert.equal((await s.call('/verify', await body(req(), 3n))).isValid, true, 'a listed seller needs no credit');
+    assert.equal((await s.call(`/fees?payTo=${seller.address}`)).listed, true);
+    assert.equal((await s.call(`/fees?payTo=${other.address}`)).ok, false);
+    assert.match(await (await fetch(`${s.base}/`)).text(), /Who pays the fees/);
   } finally { await s.close(); }
 });

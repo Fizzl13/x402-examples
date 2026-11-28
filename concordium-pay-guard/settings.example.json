@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*__pay_x402|mcp__.*ccd.*__sign_transaction|mcp__.*ccd.*__complete_transaction",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/concordium_pay_guard.py\"",
+            "timeout": 45,
+            "statusMessage": "Checking the owner's spending rules on Concordium"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__.*__pay_x402|mcp__.*__payment_status|mcp__.*ccd.*__sign_transaction|mcp__.*ccd.*__complete_transaction",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/concordium_pay_guard.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -26,6 +26,8 @@ const REGISTRY = 'https://agent-registry-mcp.concordium.com/mcp';
 const NET_ID = { 'ccd:9dd9ca4d19e9393877d2c44b70f89acb': 'mainnet', 'ccd:4221332d34e1694168c2a0c0b3fd0f27': 'testnet' };
 const REGISTRY_INDEX = { mainnet: 10082, testnet: 12802 }; // the official CIS-8004 contracts
 const BADGE_EXTENSION = 'concordium-badge/v1';
+// The buying agent's badge, sent by the buyer's wallet with the payment (paymentPayload.extensions); see buyerAgent.
+export const AGENT_EXTENSION = 'concordium-agent';
 const MAX_BYTES = 64 * 1024;
 
 const sha256Hex = (text) => crypto.createHash('sha256').update(Buffer.from(String(text), 'utf8')).digest('hex');
@@ -163,7 +165,80 @@ export function createIdentity({ network, node, fetch = globalThis.fetch, get = 
     return { ...out, outcome: 'mismatch', reason: 'payTo is not the agent\'s registered wallet' };
   }
 
+  // Which agent is paying: the badge the buyer's wallet sent (extensions["concordium-agent"]: { tokenAddress }) against
+  // Concordium's Agent Registry. The paying account signed the transfer, so when the registry names that account as the
+  // agent's owner or its agent wallet, the payment comes from that registered agent's side. Outcome (one word):
+  //   owner          the paying account owns the agent (the registry's owner_account)
+  //   agent-wallet   the paying account is the agent's registered wallet
+  //   mismatch       the registry names another owner and wallet: the badge is not this payer's
+  //   revoked        the agent is no longer Active
+  //   other-network  the badge is an agent of another network's registry
+  //   not-read       the registry could not be read, or knows no such agent
+  // with tokenAddress, tokenId, card (its agent_uri) and reason. Informational: the seller decides what it does with it.
+  const buyers = new Map();
+  async function buyerAgent(file, payer) {
+    const raw = typeof file?.tokenAddress === 'string' && file.tokenAddress.length <= 200 ? file.tokenAddress.trim() : '';
+    const tokenAddress = raw.includes('/cis-2:') ? raw.split('/cis-2:')[1] : raw;
+    if (!/^[1-9A-HJ-NP-Za-km-z]{8,64}$/.test(tokenAddress) || !/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(String(payer))) return null;
+    const key = `${tokenAddress}|${payer}`;
+    const hit = buyers.get(key);
+    if (hit && now() - hit.at < ttlMs) return hit.value;
+    const out = { tokenAddress };
+    let value;
+    const bn = badgeNetwork(tokenAddress);
+    if (bn && bn !== netId) value = { ...out, outcome: 'other-network', reason: `the badge is not an agent of the ${netId} registry` };
+    else {
+      let a = null;
+      try { a = await registryCall('agent_by_token_address', { token_address: tokenAddress, network: netId }, { fetch, url: registry }); } catch (err) { value = { ...out, outcome: 'not-read', reason: err.message }; }
+      if (!value) {
+        if (!a) value = { ...out, outcome: 'not-read', reason: 'no such agent in the registry' };
+        else {
+          Object.assign(out, { tokenId: a.token_id ?? null, card: a.agent_uri ?? null });
+          value = a.status !== 'Active' ? { ...out, outcome: 'revoked', reason: `registry status ${a.status}` }
+            : a.owner_account === payer ? { ...out, outcome: 'owner' }
+              : a.agent_wallet && a.agent_wallet === payer ? { ...out, outcome: 'agent-wallet' }
+                : { ...out, outcome: 'mismatch', reason: 'the registry names another owner and agent wallet than the paying account' };
+        }
+      }
+    }
+    if (buyers.size > 500) buyers.delete(buyers.keys().next().value);
+    if (value.outcome !== 'not-read') buyers.set(key, { at: now(), value });
+    return value;
+  }
+
+  // Which agents the paying account owns, when the buyer's wallet sent no badge: Concordium's own account check
+  // (the registry service's GET /v1/check-badge/<account>, the REST twin of its check_badge tool) lists every agent the
+  // account owns and whether each badge holds (Active, the card unchanged since it was anchored, the badge block well
+  // formed). The account signed the transfer, so "owns-agents" says a registered agent's owner is paying; "no-agent"
+  // says the account owns none. Informational, like buyerAgent: the seller decides. At most 5 agents are listed.
+  const accounts = new Map();
+  const rest = registry.replace(/\/mcp\/?$/, '');
+  async function payerAgents(payer) {
+    if (!netId || !/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(String(payer))) return null;
+    const hit = accounts.get(payer);
+    if (hit && now() - hit.at < ttlMs) return hit.value;
+    let value;
+    try {
+      const res = await fetch(`${rest}/v1/check-badge/${payer}?network=${netId}`, { headers: { accept: 'application/json', 'user-agent': 'concordium-x402-facilitator' }, signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`registry HTTP ${res.status}`);
+      const body = await res.json();
+      const list = Array.isArray(body?.agents) ? body.agents : [];
+      const agents = list.slice(0, 5).map((a) => ({ tokenId: a.token_id ?? null, tokenAddress: a.token_address ?? null, status: a.on_chain?.status ?? null, badgeValid: a.badge_valid === true }));
+      const valid = list.filter((a) => a.badge_valid === true).length;
+      value = list.length
+        ? { source: 'account', outcome: 'owns-agents', count: list.length, valid, agents }
+        : { source: 'account', outcome: 'no-agent', reason: 'the paying account owns no agent in the registry' };
+    } catch (err) {
+      value = { source: 'account', outcome: 'not-read', reason: err.message };
+    }
+    if (accounts.size > 500) accounts.delete(accounts.keys().next().value);
+    if (value.outcome !== 'not-read') accounts.set(payer, { at: now(), value });
+    return value;
+  }
+
   return {
+    buyerAgent,
+    payerAgents,
     // What Concordium says about the seller of `resourceUrl` paid at `payTo`. Cached per (origin, payTo).
     async check({ resourceUrl, payTo }) {
       let origin = '';

@@ -9,15 +9,21 @@
 //      read from our own node: @concordium/web-sdk getPublicData + verifyPresentation);
 //   3. the credential that proved it is one of the payTo account's own credentials (so a proof from another account
 //      can't be reused);
-//   4. which facts the verified statements establish (adult, eu-residence, eu-nationality, id-document-valid).
+//   4. which facts the verified statements establish (adult, eu-residence, eu-nationality, id-document-valid,
+//      outside-embargo).
 // Result: { status: 'verified', facts, issuer, credential, created } or { status: 'invalid', reason } (or null when
 // the seller serves no proof).
 import crypto from 'node:crypto';
+import { keccak_256 } from '@noble/hashes/sha3';
+import bs58 from 'bs58';
 import { retryTransient } from './node.js';
 
 export const PROOF_PATH = '/.well-known/concordium-proof.json';
 const NETWORK_NAME = { 'ccd:9dd9ca4d19e9393877d2c44b70f89acb': 'mainnet', 'ccd:4221332d34e1694168c2a0c0b3fd0f27': 'testnet' };
 const EU = new Set(['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK']);
+// outside-embargo: neither a national nor a resident of a country under a comprehensive US embargo (OFAC: Cuba, Iran,
+// North Korea): two non-membership statements, each set covering all three (a longer set still counts).
+export const EMBARGOED = ['CU', 'IR', 'KP'];
 
 export const challengeFor = (network, origin, payTo) => crypto.createHash('sha256').update(`concordium-x402-seller-proof:v1|${network}|${origin}|${payTo}`).digest('hex');
 
@@ -37,6 +43,8 @@ export function factsOf(statements, now = Date.now()) {
     // The document was valid on the day the proof was made (its lower bound); still valid today if that is today or later.
     if (s?.type === 'AttributeInRange' && s.attributeTag === 'idDocExpiresAt' && String(s.lower) >= ymd(new Date(now))) facts.add('id-document-valid');
   }
+  const outside = (tag) => (statements || []).some((s) => s?.type === 'AttributeNotInSet' && s.attributeTag === tag && Array.isArray(s.set) && EMBARGOED.every((c) => s.set.map((x) => String(x).toUpperCase()).includes(c)));
+  if (outside('nationality') && outside('countryOfResidence')) facts.add('outside-embargo');
   return [...facts].sort();
 }
 
@@ -68,9 +76,12 @@ async function checkPresentation({ vp, challenge, account, node, verify, now, wh
   try { verified = await verify(vp); } catch (err) { return { status: 'invalid', reason: `the zero-knowledge proof does not verify (${String(err?.message || err).slice(0, 120)})` }; }
   if (String(verified?.challenge || '').toLowerCase() !== challenge) return { status: 'invalid', reason: 'verified for another challenge' };
   const credential = String(creds[0].credentialSubject.id).split(':cred:')[1].toLowerCase();
-  const info = await node.accountInfo(account).catch(() => null);
-  if (!info) return { status: 'invalid', reason: `the ${whose === 'paying account' ? 'paying' : 'payTo'} account could not be read` };
-  if (!credIdsOf(info).includes(credential)) return { status: 'invalid', reason: `the proof comes from a credential that is not the ${whose === 'paying account' ? 'paying' : 'payTo'} account's` };
+  // account null: the payer is not on Concordium (a cross-network buyer proof), so there is no account to own the credential.
+  if (account !== null) {
+    const info = await node.accountInfo(account).catch(() => null);
+    if (!info) return { status: 'invalid', reason: `the ${whose === 'paying account' ? 'paying' : 'payTo'} account could not be read` };
+    if (!credIdsOf(info).includes(credential)) return { status: 'invalid', reason: `the proof comes from a credential that is not the ${whose === 'paying account' ? 'paying' : 'payTo'} account's` };
+  }
   const statements = (verified.credentialStatements || []).flatMap((c) => c?.statement || []);
   const facts = factsOf(statements, now());
   const issuer = String(creds[0].issuer || '').split(':idp:')[1];
@@ -104,7 +115,24 @@ export function createProofCheck({ network, node, get, verify = (vp) => verifyWi
 // account. Before sponsoring, the facilitator checks it the same way as the seller's proof, and that it proves every
 // fact asked for.
 export const BUYER_PROOF_EXTENSION = 'concordium-buyer-proof';
-export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid'];
+// The neutral, network-independent statement of what a seller requires of its buyer (x402 v2 keeps `extra` for
+// scheme-specific keys and puts optional functionality beyond payment in the top-level `extensions` of
+// PaymentRequired, §5.1.2). It names the facts and the ways of proving them a seller accepts, apart from how each
+// proof is bound; concordium-buyer-proof (bound to the paying account) is one such way. Suggested on
+// x402-foundation/x402#4182 (23 Nov 2026).
+export const BUYER_REQUIREMENTS_EXTENSION = 'buyer-requirements';
+export const buyerRequirementsInfo = ({ facts, network, make, crossNetwork = null }) => ({
+  facts,
+  covers: 'every entry in accepts',
+  accepted: [
+    ...(network ? [{ proof: BUYER_PROOF_EXTENSION, binding: 'payer-account', networks: [network], make }] : []),
+    // crossNetwork: { networks, origin, make, check } for buyers paying on other chains (createCrossNetworkBuyerCheck).
+    ...(crossNetwork ? [{ proof: BUYER_PROOF_EXTENSION, version: 2, binding: 'origin+payer', ...crossNetwork }] : []),
+    // The same v2 proof, naming the payer's key bound with CIS-8: the facts' holder controls the paying address.
+    ...(crossNetwork ? [{ proof: BUYER_PROOF_EXTENSION, version: 2, binding: 'payer-key', via: 'CIS-8', ...crossNetwork }] : []),
+  ],
+});
+export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid', 'outside-embargo'];
 export const buyerChallengeFor = (network, account) => crypto.createHash('sha256').update(`concordium-x402-buyer-proof:v1|${network}|${account}`).digest('hex');
 
 // The facts a seller's requirements ask the buyer to prove: [] when none, null when extra.buyerProof is malformed.
@@ -142,5 +170,170 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
     const missing = required.filter((f) => !r.facts.includes(f));
     if (missing.length) return out({ status: 'invalid', reason: `the proof does not show ${missing.join(', ')} (it shows ${r.facts.join(', ') || 'nothing asked'})`, facts: r.facts });
     return out({ status: 'verified', account: payer, facts: r.facts, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null });
+  };
+}
+
+// --- A buyer paying on another network ------------------------------------------------------------------------------
+// Most agents pay on Base, Solana or another chain, not on Concordium. Their owner can still prove, with Concordium, a
+// fact a seller asks for (that an adult stands behind the agent), with a v2 proof made for the challenge
+//   sha256("concordium-x402-buyer-proof:v2|<concordium network>|<seller origin>|<payer network>|<payer address>")
+// tied to one seller (its origin) and to the address the agent pays from on its own network (CAIP-2 network id, EVM
+// addresses lowercased). The seller checks it before it serves, next to the payment on the payer's chain. What it shows,
+// and what it does not:
+// - the facts come from a verified, active Concordium identity credential, revealed to no one but as facts;
+// - it is worthless to another seller (origin) and from another address (the payment from that address is signed by
+//   its owner on its own chain), so a copied file buys nothing;
+// - unlike v1 there is no Concordium account to own the credential: it shows that the credential's holder vouched for
+//   this address, not that they control it, unless the file also names the payer's key (below);
+// - it is not unlinkable: the credential id is in the presentation, so sellers comparing files can link them.
+export const buyerChallengeV2For = (network, origin, payerNetwork, payerAddress) => crypto.createHash('sha256')
+  .update(`concordium-x402-buyer-proof:v2|${network}|${normalOrigin(origin)}|${payerNetwork}|${normalPayer(payerNetwork, payerAddress)}`).digest('hex');
+export const normalOrigin = (origin) => { try { return new URL(String(origin)).origin.toLowerCase(); } catch { return null; } };
+// EVM addresses are case-insensitive (checksums are only a spelling); Solana and most others are case-sensitive.
+export const normalPayer = (payerNetwork, address) => (String(payerNetwork).startsWith('eip155:') ? String(address).toLowerCase() : String(address));
+const CAIP2 = /^(?:[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}|algorand:[A-Za-z0-9+/]{43}=)$/; // x402's Algorand id: the genesis hash
+
+// Binding payer-key: control, not only a vouch. Concordium's CIS-8 External Key Registry binds a key on another chain
+// (an Ethereum or Base key, a Solana key) to a Concordium account; the registration is signed with that key, so only
+// its holder can make it. When the proof file names the payer's key (payer.key: { namespace, key_type,
+// public_key_hex }), the check also asks: is that the key of the paying address, does the CIS-8 registry hold an active
+// binding of it, and is the credential that proved the facts one of the bound account's own? Then the person behind
+// the facts controls the paying address: binding 'payer-key'. Otherwise the proof still counts as 'origin+payer'.
+
+// The address a CIS-8 key stands for on the payer's own chain: EVM (eip155) from an uncompressed secp256k1 key,
+// Solana, Algorand and Stellar from an ed25519 key (on those three the address is the key). null for anything else.
+export function keyAddress(payerNetwork, key) {
+  const hex = String(key?.public_key_hex ?? '').replace(/^0x/, '').toLowerCase();
+  const type = String(key?.key_type ?? '').toLowerCase();
+  if (!/^[0-9a-f]+$/.test(hex)) return null;
+  if (String(payerNetwork).startsWith('eip155:') && type === 'secp256k1-uncompressed') {
+    const raw = hex.length === 130 && hex.startsWith('04') ? hex.slice(2) : hex;
+    if (raw.length !== 128) return null;
+    return `0x${Buffer.from(keccak_256(Buffer.from(raw, 'hex'))).subarray(-20).toString('hex')}`;
+  }
+  if (String(payerNetwork).startsWith('solana:') && type === 'ed25519' && hex.length === 64) return bs58.encode(Buffer.from(hex, 'hex'));
+  if (String(payerNetwork).startsWith('algorand:') && type === 'ed25519' && hex.length === 64) {
+    const key = Buffer.from(hex, 'hex');
+    return base32(Buffer.concat([key, crypto.createHash('sha512-256').update(key).digest().subarray(28, 32)]));
+  }
+  if (String(payerNetwork).startsWith('stellar:') && type === 'ed25519' && hex.length === 64) {
+    const body = Buffer.concat([Buffer.from([6 << 3]), Buffer.from(hex, 'hex')]); // version byte G (an account)
+    const crc = crc16xmodem(body);
+    return base32(Buffer.concat([body, Buffer.from([crc & 255, crc >> 8])]));
+  }
+  return null;
+}
+// RFC 4648 base32 without padding (Algorand addresses, Stellar StrKeys), and Stellar's CRC16-XModem checksum.
+function base32(bytes) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, acc = 0, out = '';
+  for (const b of bytes) {
+    acc = ((acc << 8) | b) & 0xffff;
+    bits += 8;
+    while (bits >= 5) { bits -= 5; out += A[(acc >> bits) & 31]; }
+  }
+  return bits ? out + A[(acc << (5 - bits)) & 31] : out;
+}
+function crc16xmodem(bytes) {
+  let crc = 0;
+  for (const b of bytes) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc;
+}
+
+// The registry keeps an uncompressed secp256k1 key with its 04 prefix (65 bytes); 64 bytes without it are refused.
+const registryKeyHex = (key) => {
+  const hex = String(key.public_key_hex).replace(/^0x/, '').toLowerCase();
+  return String(key.key_type).toLowerCase() === 'secp256k1-uncompressed' && hex.length === 128 ? `04${hex}` : hex;
+};
+
+// owner_of_key on Concordium's Agent Registry service (agent-registry-mcp.concordium.com, the read API of the CIS-8
+// registry): the active Registration of a key, or null. Returns { owner, status } or null; throws when unreadable.
+export function registryOwnerOfKey({ url = process.env.CONCORDIUM_REGISTRY_MCP || 'https://agent-registry-mcp.concordium.com/mcp', fetchImpl = globalThis.fetch } = {}) {
+  return async function ownerOfKey(key, networkName) {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'owner_of_key', arguments: { external_key: { namespace: key.namespace, key_type: key.key_type, public_key_hex: registryKeyHex(key) }, network: networkName } } }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error(`registry HTTP ${res.status}`);
+    let text = await res.text();
+    if (/^\s*(event|data):/.test(text)) text = text.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('');
+    const body = JSON.parse(text);
+    if (body.error || body.result?.isError) throw new Error(body.error?.message || 'registry error');
+    const out = (body.result?.content || []).map((c) => c.text || '').join('');
+    const reg = out && out !== 'null' ? JSON.parse(out) : null;
+    if (!reg) return null;
+    return { owner: reg.owner_account || reg.owner || reg.account || null, status: reg.status ?? 'Active' };
+  };
+}
+
+// crossBuyerProofOf(file, payer = { network, address }, required) -> { status: 'verified', payer, facts, issuer,
+// credential, created, binding, account? } or { status: 'missing' | 'invalid', reason }, with `required`, for the
+// seller at `origin`. binding: 'payer-key' (the facts' holder controls the paying address, via CIS-8) or
+// 'origin+payer' (vouched for it). A seller that accepts only control passes needBinding 'payer-key'.
+export function createCrossNetworkBuyerCheck({ network, origin, node, verify = (vp) => verifyWithNode(node, NETWORK_NAME[network], vp), ownerOfKey = registryOwnerOfKey(), now = () => Date.now(), ttlMs = 10 * 60 * 1000, max = 500 }) {
+  const networkName = NETWORK_NAME[network];
+  const site = normalOrigin(origin);
+  if (!networkName || !site) throw new Error('give the Concordium network and the seller origin');
+  const cache = new Map();
+  // The binding a verified proof earns: 'payer-key' when the file names the paying address's key, the CIS-8 registry
+  // holds it for a Concordium account, and the credential is that account's; else 'origin+payer', with why not.
+  async function bindingOf(file, payer, address, credential) {
+    const key = file.payer?.key;
+    if (!key) return { binding: 'origin+payer' };
+    if (keyAddress(payer.network, key) !== address) return { binding: 'origin+payer', key: { status: 'invalid', reason: 'the key in the proof is not the key of the paying address' } };
+    let reg;
+    try { reg = await ownerOfKey(key, networkName); } catch (err) { return { binding: 'origin+payer', key: { status: 'not-read', reason: `the CIS-8 registry could not be read (${String(err?.message || err).slice(0, 80)})` } }; }
+    if (!reg || reg.status !== 'Active' || !reg.owner) return { binding: 'origin+payer', key: { status: 'not-bound', reason: 'the CIS-8 registry holds no active binding of this key' } };
+    const info = await node.accountInfo(reg.owner).catch(() => null);
+    if (!info) return { binding: 'origin+payer', key: { status: 'not-read', reason: 'the bound Concordium account could not be read' } };
+    if (!credIdsOf(info).includes(credential)) return { binding: 'origin+payer', key: { status: 'other-account', reason: 'the key is bound to a Concordium account whose credentials did not make this proof' } };
+    return { binding: 'payer-key', account: reg.owner, key: { status: 'bound', namespace: key.namespace, key_type: key.key_type } };
+  }
+  return async function crossBuyerProofOf(file, payer, required = [], { needBinding = null } = {}) {
+    const out = (r) => ({ ...r, required, ...(needBinding ? { needBinding } : {}) });
+    if (!payer || !CAIP2.test(String(payer.network)) || !payer.address) return out({ status: 'invalid', reason: 'give the payer: { network (CAIP-2), address }' });
+    if (!file) return out({ status: 'missing', reason: `send a buyer proof (v2, for ${site} and the address you pay from) made at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer&pay=other` });
+    if (typeof file !== 'object' || file.type !== 'concordium-x402-buyer-proof' || file.version !== 2) return out({ status: 'invalid', reason: 'not a concordium-x402-buyer-proof v2 file' });
+    if (file.network !== networkName) return out({ status: 'invalid', reason: `the proof is for ${file.network}, not ${networkName}` });
+    if (normalOrigin(file.origin) !== site) return out({ status: 'invalid', reason: `the proof is for another seller (${normalOrigin(file.origin) ?? 'none'}), not ${site}` });
+    const address = normalPayer(payer.network, payer.address);
+    if (file.payer?.network !== payer.network || normalPayer(payer.network, file.payer?.address) !== address) return out({ status: 'invalid', reason: 'the proof is for another network or address than the one paying' });
+    const key = `${payer.network}|${address}|${crypto.createHash('sha256').update(JSON.stringify(file.presentation ?? null)).digest('hex')}`;
+    const hit = cache.get(key);
+    let r = hit && now() - hit.at < ttlMs ? hit.result : null;
+    if (!r) {
+      r = await checkPresentation({ vp: file.presentation, challenge: buyerChallengeV2For(networkName, site, payer.network, address), account: null, node, verify, now, whose: 'seller and paying address' });
+      if (r.status === 'verified') {
+        if (cache.size >= max) cache.delete(cache.keys().next().value);
+        cache.set(key, { at: now(), result: r });
+      }
+    }
+    if (r.status !== 'verified') return out(r);
+    const missing = required.filter((f) => !r.facts.includes(f));
+    if (missing.length) return out({ status: 'invalid', reason: `the proof does not show ${missing.join(', ')} (it shows ${r.facts.join(', ') || 'nothing asked'})`, facts: r.facts });
+    const b = await bindingOf(file, payer, address, r.credential);
+    if (needBinding === 'payer-key' && b.binding !== 'payer-key') return out({ status: 'invalid', reason: `this seller asks a proof bound to the paying address's key (CIS-8): ${b.key?.reason ?? 'the proof names no key: add payer.key, a key bound to your Concordium account in the CIS-8 registry'}`, facts: r.facts, ...b });
+    return out({ status: 'verified', payer: { network: payer.network, address }, facts: r.facts, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null, ...b });
+  };
+}
+
+// The same check as a service for sellers that do not run it themselves (POST /buyer-proof/check): one check per seller
+// origin, the least recently asked dropped past maxSites.
+export function createCrossNetworkBuyerVerifier({ network, node, verify, now, maxSites = 200 }) {
+  const sites = new Map();
+  return function verifyFor(origin, file, payer, required = [], opts = {}) {
+    const site = normalOrigin(origin);
+    if (!site || !/^https?:$/.test(new URL(site).protocol)) return Promise.resolve({ status: 'invalid', reason: 'give origin: the seller site the proof is for (https://…)', required });
+    let check = sites.get(site);
+    if (check) sites.delete(site);
+    else check = createCrossNetworkBuyerCheck({ network, origin: site, node, ...(verify ? { verify } : {}), ...(now ? { now } : {}) });
+    sites.set(site, check);
+    if (sites.size > maxSites) sites.delete(sites.keys().next().value);
+    return check(file, payer, required, opts);
   };
 }

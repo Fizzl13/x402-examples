@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Agent badge | Fizzl Agent Wallet</title>
+<meta name="robots" content="noindex">
+<style>
+@font-face { font-family: "Lexend"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/lexend-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/unbounded-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/unbounded-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/unbounded-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/unbounded-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 800; font-display: swap; src: url("/fonts/unbounded-latin-800-normal.woff2") format("woff2"); }
+@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 900; font-display: swap; src: url("/fonts/unbounded-latin-900-normal.woff2") format("woff2"); }
+:root { --bg: #020708; --mint: #61f5c3; --text: #f4f8f7; --soft: #d1dbd9; --muted: #a8b5b2; --dim: #82918f; --line: rgba(97,245,195,.28); color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--soft); font: 400 16px/1.65 "Lexend", Arial, sans-serif; }
+.wrap { width: min(780px, calc(100% - 32px)); margin-inline: auto; }
+header { border-bottom: 1px solid var(--line); }
+header .wrap { height: 64px; display: flex; align-items: center; justify-content: space-between; }
+.brand { font: 700 22px/1 "Unbounded", Arial, sans-serif; letter-spacing: -1.2px; color: var(--text); text-decoration: none; }
+.brand span { color: var(--mint); }
+main { padding: 40px 0 64px; }
+h1 { font: 700 clamp(34px, 6vw, 52px)/1 "Unbounded", Arial, sans-serif; letter-spacing: -2px; text-transform: uppercase; color: var(--text); margin: 0 0 10px; }
+h2 { font: 700 20px/1.25 "Unbounded", Arial, sans-serif; color: var(--text); margin: 36px 0 10px; }
+p, li { color: var(--soft); }
+.note { color: var(--dim); font-size: 13px; }
+a { color: var(--mint); }
+mark { background: rgba(245,195,97,.18); color: #f5c361; padding: 0 4px; border-radius: 4px; }
+.table { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 560px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid rgba(97,245,195,.12); }
+th { color: var(--mint); font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+ul { padding-left: 20px; }
+footer { border-top: 1px solid var(--line); padding: 22px 0 36px; color: var(--dim); font-size: 12px; }
+
+.btn { display: inline-block; border: 1px solid var(--line); background: transparent; color: var(--text); font: 600 15px/1 "Lexend", Arial, sans-serif; padding: 13px 22px; border-radius: 999px; cursor: pointer; text-decoration: none; }
+.btn.pri { background: var(--mint); border-color: var(--mint); color: #021; }
+.btn:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+.msg { margin-top: 16px; color: var(--text); }
+h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1px; }
+
+.card { border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin: 18px 0; }
+.card dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 14px; margin: 0; font-size: 14px; }
+.card dt { color: var(--dim); } .card dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.opt { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+.opt p { margin: 0 0 10px; }
+.qr { display: none; margin-top: 14px; border-radius: 12px; background: #fff; }
+@media (min-width: 700px) and (hover: hover) { .qr { display: block; } }
+.big { font: 700 34px/1.1 "Unbounded", Arial, sans-serif; color: var(--text); margin: 6px 0 2px; }
+.warn { color: #f5c361; } .bad { color: #ff7a90; } .good { color: var(--mint); }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.facts span { border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; font-size: 13px; color: var(--text); }
+#done .big { font-size: clamp(22px, 5vw, 28px); }
+.steps2 { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 10px; }
+.steps2 li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; }
+.steps2 .n { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 13px; color: var(--muted); }
+.steps2 li.on .n { border-color: var(--mint); color: var(--mint); } .steps2 li.ok .n { background: var(--mint); color: #021; border-color: var(--mint); }
+.steps2 b { color: var(--text); } .steps2 .s { color: var(--dim); font-size: 13px; display: block; }
+code { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header><div class="wrap"><a class="brand" href="/">FIZZL<span>.WALLET</span></a></div></header>
+<main class="wrap">
+  <h1 id="title">Give your agent its own Concordium badge</h1>
+  <div id="intro">
+    <p>A <b>Verified by Concordium</b> badge is your agent's entry in Concordium's Agent Registry, owned by the
+    Concordium account you proved your identity with. Anyone can then check that a real, identity-checked person stands
+    behind this agent, without learning who.</p>
+    <p class="note">Two transactions, signed in Concordium Wallet for Web (Chrome or Brave on a computer).
+    <span id="fees">Your wallet shows the fee before you approve.</span> This server hosts the agent's Agent Card;
+    Concordium's registry anchors it by its fingerprint, so nobody can change it unnoticed.</p>
+  </div>
+  <div class="card" id="box">
+    <p id="who" class="note" style="margin:0"></p>
+    <ol class="steps2">
+      <li id="st1"><span class="n">1</span><span><b>Register the agent</b><span class="s">mints its badge to your account</span></span></li>
+      <li id="st2"><span class="n">2</span><span><b>Pin its Agent Card</b><span class="s">puts the badge on the card, anchors it on chain</span></span></li>
+      <li id="st3"><span class="n">3</span><span><b>Linked to your agent</b><span class="s">checked: the registry names your account as its owner</span></span></li>
+    </ol>
+    <div class="row"><button class="btn pri" type="button" id="go">Make the badge</button></div>
+    <div class="msg" id="msg" role="status"></div>
+    <div id="links" class="note"></div>
+  </div>
+  <div class="card" id="done" hidden></div>
+  <div class="card" id="rules" hidden></div>
+  <p class="note"><a href="/#/agents">Back to your agents</a></p>
+</main>
+<footer><div class="wrap">FIZZL AGENT WALLET · never holds keys or funds · <a href="/privacy">privacy</a></div></footer>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const msg = (text, cls = "") => { $("msg").className = `msg ${cls}`; $("msg").textContent = text; };
+  const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
+  const EXPLORER = { testnet: "https://testnet.ccdscan.io", mainnet: "https://ccdscan.io" };
+  const short = (s) => `${String(s).slice(0, 6)}…${String(s).slice(-4)}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const agentId = new URLSearchParams(location.search).get("agent") || "";
+  class Stop extends Error {}
+  const api = async (method, path, body) => {
+    const res = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+    if (res.status === 401) { location.assign("/"); throw new Stop("Sign in first."); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Stop(data.message || data.error || `HTTP ${res.status}`);
+    return data;
+  };
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script"); sc.src = src;
+    sc.onload = () => resolve(window[name]); sc.onerror = () => reject(new Stop(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  const step = (n, state) => { const li = $(`st${n}`); li.classList.remove("on", "ok"); if (state) li.classList.add(state); };
+  const txLink = (net, hash) => { $("links").insertAdjacentHTML("beforeend", `<div><a href="${EXPLORER[net]}/?dcount=1&amp;dentity=transaction&amp;dhash=${esc(hash)}" target="_blank" rel="noopener noreferrer">View the transaction ${esc(hash.slice(0, 10))}…</a></div>`); };
+
+  let me = null, agent = null, cfg = {};
+  function showDone(badge, tokenId, network) {
+    $("title").textContent = `${agent?.name ?? "Your agent"} has its own badge`;
+    $("intro").hidden = true; $("box").hidden = true; $("done").hidden = false;
+    $("done").innerHTML = `<div class="big">✓ Concordium #${esc(tokenId ?? "?")}</div>
+      <p style="margin:6px 0 0">Badge <code>${esc(badge)}</code> in Concordium's Agent Registry (${esc(network)}), owned by your account <code>${esc(short(me.concordiumId.account))}</code>, the one you proved your identity with.</p>
+      <p class="note">Its Agent Card: <a href="${esc(agent?.concordiumCard?.id ? `/a/${agent.concordiumCard.id}/agent-card.json` : "#")}" target="_blank" rel="noopener">agent-card.json</a></p>
+      <div class="row"><a class="btn pri" href="/#/agents">To your agents</a></div>`;
+    showRules();
+  }
+
+  // The owner's spending rules in the agent's card (src/concordium-mandate.js): pinned on chain with the card, so any
+  // seller can check them. When they changed here, one more signature pins the new card (free, like the badge).
+  const rulesText = (r) => {
+    if (!r) return "";
+    const lines = Object.entries(r.limits?.tokens ?? {}).map(([tok, l]) => `${esc(tok)}: ${l.perTx ? `${esc(l.perTx)} per payment` : "no limit per payment"}, ${l.perDay ? `${esc(l.perDay)} per ${esc(r.limits.window)}` : "no daily limit"}`);
+    const m = r.mandate ? `Mandate: ${esc(r.mandate.cap)} USDC in all${r.mandate.perPayment ? `, ${esc(r.mandate.perPayment)} per payment` : ""}, until ${esc(String(r.mandate.notAfter).slice(0, 10))}, for "${esc(r.mandate.purpose)}"` : "No mandate";
+    return `<ul class="note" style="margin:6px 0 0;padding-left:18px">${lines.map((l) => `<li>${l}</li>`).join("")}<li>Above these: you approve or deny; no answer means not paid.</li><li>${m}</li>${r.issuer ? `<li>Mandates signed with key <code>${esc(short(r.issuer))}</code></li>` : ""}</ul>`;
+  };
+  async function showRules() {
+    const box = $("rules");
+    try {
+      const r = await api("GET", `/api/agents/${encodeURIComponent(agentId)}/concordium/rules`);
+      box.hidden = false;
+      if (r.pending) { box.innerHTML = `<b>Spending rules</b><p class="note" style="margin:6px 0 0">New rules are on their way to the chain.</p><div class="row"><button class="btn pri" type="button" id="pinRules">Continue: pin the rules</button></div><div class="msg" id="rulesMsg" role="status"></div>`; }
+      else if (!r.changed && r.onChain) { box.innerHTML = `<b>Spending rules on chain ✓</b><p class="note" style="margin:6px 0 0">Pinned with the agent's card by your account, so sellers can check them:</p>${rulesText(r.onChain)}`; return; }
+      else if (!r.now) { box.hidden = true; return; }
+      else box.innerHTML = `<b>Spending rules</b><p class="note" style="margin:6px 0 0">${r.onChain ? "Your rules changed since they were pinned. Pin the new ones so sellers see what holds now:" : "Pin your spending rules with the agent's card, so any seller can check them:"}</p>${rulesText(r.now)}<p class="note">${free() ? "Free: Concordium's registry sponsor service pays the fee." : "Your wallet shows the fee before you approve."}</p><div class="row"><button class="btn pri" type="button" id="pinRules">Pin the rules</button></div><div class="msg" id="rulesMsg" role="status"></div>`;
+      $("pinRules").addEventListener("click", pinRules);
+    } catch { box.hidden = true; }
+  }
+  async function pinRules() {
+    const b = $("pinRules"); b.disabled = true;
+    const say = (text, kind) => { const m = $("rulesMsg"); m.textContent = text; m.className = `msg ${kind ?? ""}`; };
+    const base = `/api/agents/${encodeURIComponent(agentId)}/concordium`;
+    const network = me.concordiumId.network;
+    try {
+      const sdk = await loadScript("/app/concordium.js?v=15", "ConcordiumSdk");
+      const schema = (await (await fetch("/app/cis8004-schema.b64")).text()).trim();
+      const { w, account } = await connect(network);
+      agent = (await api("GET", "/api/state")).agents.find((a) => a.id === agentId) ?? agent;
+      if (agent?.concordiumCard?.stage !== "pin") {
+        const u = await api("POST", `${base}/rules`, {});
+        say("Approve pinning the rules in your wallet…");
+        txLink(network, await sign(w, account, sdk, schema, u.tx, base));
+      }
+      for (let i = 0; i < 60; i++) {
+        const r = await api("POST", `${base}/pinned`, {});
+        if (!r.pending) break;
+        say("Waiting for the rules on chain…"); await sleep(4000);
+      }
+      say("");
+      await showRules();
+    } catch (e) {
+      const said = String(e?.message ?? e);
+      say(e instanceof Stop ? said : /reject|denied|cancel|closed/i.test(said) ? "You didn't approve it. Nothing was sent." : `Your wallet said: ${said}`, "warn");
+      b.disabled = false;
+    }
+  }
+
+  // Concordium Wallet for Web: a contract update the server built with Concordium's Agent Registry service.
+  async function connect(network) {
+    const w = window.concordium;
+    if (!w) throw new Stop("This needs Concordium Wallet for Web (the browser extension) on a computer: the phone app can't sign registry transactions yet.");
+    const a = await w.requestAccounts();
+    const account = Array.isArray(a) ? a[0] : a;
+    const chain = String((await w.getSelectedChain?.()) || "");
+    if (account && chain && !chain.startsWith(GENESIS[network])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${network} and try again.`);
+    if (account !== me.concordiumId.account) throw new Stop(`Make ${short(me.concordiumId.account)} the active account in your wallet (now ${short(account)}): the badge belongs to the account you proved your identity with.`);
+    return { w, account };
+  }
+  async function send(w, account, sdk, schema, t) {
+    return String(await w.sendTransaction(account, sdk.AccountTransactionType.Update, {
+      amount: sdk.CcdAmount.zero(),
+      address: sdk.ContractAddress.create(t.contractAddress.index, t.contractAddress.subindex),
+      receiveName: sdk.ReceiveName.fromString(t.receiveName),
+      maxContractExecutionEnergy: sdk.Energy.create(t.energy),
+    }, t.parameter, { type: "module", value: schema }));
+  }
+  // Free when Concordium's registry sponsor service co-signs the step and pays its fee (the owner stays the sender).
+  // When it can't, the owner's wallet pays the fee: it shows it before they approve.
+  const free = () => Array.isArray(cfg.agentBadgesFree) && cfg.agentBadgesFree.includes(me?.concordiumId?.network);
+  async function sign(w, account, sdk, schema, t, base) {
+    if (free() && typeof w.sendSponsoredTransaction === "function") {
+      let sponsored = null;
+      try { sponsored = await api("POST", `${base}/sponsor`, {}); } catch (e) { msg(`The free route isn't available right now (${e.message}). Your wallet will show the fee for this step.`, "warn"); }
+      if (sponsored?.transaction) {
+        const signable = sdk.Transaction.signableFromJSON(sponsored.transaction);
+        // Exactly the step this server built, before the wallet sees it: the owner as sender, the registry contract and
+        // entrypoint, its parameter, no CCD, and a sponsor that pays.
+        const p = signable.payload ?? {};
+        const hex = p.message?.buffer ? [...p.message.buffer].map((b) => b.toString(16).padStart(2, "0")).join("") : null;
+        if (String(signable.header?.sender?.address ?? "") !== account || !signable.header?.sponsor || String(p.receiveName?.value ?? "") !== t.receiveName
+          || BigInt(p.amount?.microCcdAmount ?? 1n) !== 0n || Number(p.address?.index) !== t.contractAddress.index || Number(p.address?.subindex) !== t.contractAddress.subindex
+          || (t.parameterHex && hex !== t.parameterHex)) throw new Stop("The sponsored transaction isn't the one this page asked for. Nothing was signed.");
+        return String(await w.sendSponsoredTransaction(account, signable, { type: "ModuleSchema", value: sdk.Buffer.from(schema, "base64") }));
+      }
+    }
+    return send(w, account, sdk, schema, t);
+  }
+  async function until(path, what) {
+    for (let i = 0; i < 60; i++) {
+      const r = await api("POST", path, {});
+      if (!r.pending) return r;
+      msg(`${what}…`); await sleep(4000);
+    }
+    throw new Stop(`${what} is taking long. Come back to this page in a few minutes: it picks up where it stopped.`);
+  }
+
+  async function run() {
+    $("go").disabled = true;
+    const base = `/api/agents/${encodeURIComponent(agentId)}/concordium`;
+    const network = me.concordiumId.network;
+    try {
+      const sdk = await loadScript("/app/concordium.js?v=15", "ConcordiumSdk");
+      const schema = (await (await fetch("/app/cis8004-schema.b64")).text()).trim();
+      const { w, account } = await connect(network);
+      let minted = null;
+      // A registration sent before (this page closed too early): look for it first, so the agent isn't minted twice.
+      if (agent.concordiumCard?.stage === "register" || agent.concordiumCard?.stage === "pin") minted = await api("POST", `${base}/minted`, {});
+      if (!minted || minted.pending) {
+        step(1, "on");
+        const s = await api("POST", `${base}/start`, {});
+        msg("Approve the registration in your wallet…");
+        txLink(network, await sign(w, account, sdk, schema, s.tx, base));
+        minted = await until(`${base}/minted`, "Waiting for the registration on chain");
+      }
+      step(1, "ok"); step(2, "on");
+      msg("Approve pinning the Agent Card in your wallet…");
+      txLink(network, await sign(w, account, sdk, schema, minted.tx, base));
+      const pinned = await until(`${base}/pinned`, "Waiting for the card on chain");
+      step(2, "ok"); step(3, "ok"); msg("");
+      agent = (await api("GET", "/api/state")).agents.find((a) => a.id === agentId) ?? agent;
+      showDone(pinned.badge, minted.tokenId, network);
+    } catch (e) {
+      const said = String(e?.message ?? e);
+      msg(e instanceof Stop ? said : /reject|denied|cancel|closed/i.test(said) ? "You didn't approve it. Nothing was sent; you can start again." : `Your wallet said: ${said}`, "warn");
+      // Where it stopped, so a new try looks for a registration that went through before sending another.
+      try { agent = (await api("GET", "/api/state")).agents.find((a) => a.id === agentId) ?? agent; } catch { /* keep */ }
+      if (agent?.concordiumCard?.stage === "pin") $("go").textContent = "Continue: pin the Agent Card";
+      $("go").disabled = false;
+    }
+  }
+
+  (async () => {
+    try {
+      cfg = await (await fetch("/api/config")).json();
+      if (!cfg.agentBadges) { msg("Making Concordium badges isn't turned on on this server."); $("go").hidden = true; return; }
+      [me, agent] = await Promise.all([api("GET", "/api/me"), api("GET", "/api/state").then((s) => s.agents.find((a) => a.id === agentId))]);
+      if (!agent) { msg("No such agent.", "warn"); $("go").hidden = true; return; }
+      $("title").textContent = `Give ${agent.name} its own Concordium badge`;
+      if (!me.concordiumId) {
+        $("who").innerHTML = `First <a href="/concordium-id">link your Concordium ID</a>: the badge will belong to the account you prove your identity with.`;
+        $("go").hidden = true; return;
+      }
+      if (agent.concordium) return showDone(agent.concordium.badge, agent.concordium.tokenId, agent.concordium.network);
+      $("who").innerHTML = `Owner: your account <code>${esc(short(me.concordiumId.account))}</code> on Concordium ${esc(me.concordiumId.network)} (${esc(me.concordiumId.firstName)}).`;
+      $("fees").textContent = free() ? "Free: Concordium's registry sponsor service pays the fees. If it can't, your wallet shows the fee before you approve (about 35 CCD)."
+        : me.concordiumId.network === "testnet" ? "On testnet you pay the fees in test CCD (free from the testnet faucet); your wallet shows them before you approve."
+        : "Your wallet shows the fee before you approve (about 35 CCD).";
+      if (agent.concordiumCard?.stage === "pin") { step(1, "ok"); $("go").textContent = "Continue: pin the Agent Card"; }
+    } catch (e) { msg(String(e?.message ?? e), "warn"); }
+  })();
+  $("go").addEventListener("click", run);
+})();
+</script>
+</body>
+</html>

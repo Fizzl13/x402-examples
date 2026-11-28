@@ -5,21 +5,36 @@
 //   CONCORDIUM_NODE   gRPC host (default grpc.testnet.concordium.com), CONCORDIUM_PORT (default 20000)
 //   SELLERS           optional: comma-separated payTo accounts it sponsors; empty = any seller
 //   DAILY_LIMIT       optional: settlements per day (default 500)
+//   FEE_CREDIT        optional: on = sellers not on SELLERS pay their own fees after FEE_CREDIT_FREE_PER_DAY (default 3)
 //   BUYER_DAILY_LIMIT optional: sponsored payments per buyer account a day (default 10; 0 = no limit)
 //   IDENTITY          off | report (default: who the seller is, in the verify/settle answers) | agent (sponsor only
 //                     sellers paid at the wallet of a registered Concordium agent for that endpoint) | proof (sponsor
 //                     only sellers serving a verified zero-knowledge proof about the person behind their payTo)
 //   BUYER_PROOF       on (default: sellers may ask the buyer for a zero-knowledge proof about the person behind the
-//                     paying account, extra.buyerProof, and this facilitator checks it before sponsoring) | off
+//                     paying account, extra.buyerProof, and this facilitator checks it before sponsoring; and
+//                     POST /buyer-proof/check for sellers paid on other networks) | off
+//   MANDATE_PAGE      on (default: GET /mandate, the owner's page to give an agent a mandate and revoke it) | off
+//   WALLETCONNECT_PROJECT_ID  optional: a Reown project id; /mandate then also revokes from the Concordium app on a phone
+//   MANDATE           on (default: an agent may pay from its own account with its owner's Web3 ID mandate, extension
+//                     concordium-agent-mandate, checked at /prepare and at /settle; see src/mandate.js) | off
+//   SPONSOR_FIRST     on (default: POST /prepare signs the transfer as sponsor first, for wallets that send a sponsored
+//                     transaction themselves; see src/sponsor-first.js) | off
+//   PUBLIC_URL        optional: this service's https URL, named in /supported as kinds[].extra.prepare
 //   DEMO_PAY_TO       testnet only: the demo seller's payTo (default agent #993's wallet), or off
+//   JUDGE_BUYER_ADDRESS, JUDGE_BUYER_KEY  testnet only: a test account of this service's own that pays the demo seller
+//                     in the judge's run (GET /judge, src/judge.js); both unset: no judge page
 //   WALLET_PROXY      optional: Concordium wallet proxy for the payment history on the page (default per network)
 //   PORT              HTTP port (default 10000)
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createApp } from './src/app.js';
 import { createNode } from './src/node.js';
+import { createFeeCredit } from './src/fees.js';
+import { createPayToCheck } from './src/payto.js';
 import { createHistory, createStatement } from './src/history.js';
 import { createIdentity } from './src/identity.js';
-import { createBuyerProofCheck } from './src/proof.js';
+import { createBuyerProofCheck, createCrossNetworkBuyerVerifier } from './src/proof.js';
+import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
+import { withMandatePage } from './mandate/routes.js';
 import { readFileSync } from 'node:fs';
 
 const env = process.env;
@@ -43,6 +58,20 @@ const app = createApp({
   statement: createStatement({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, identity }),
   identityMode: ['off', 'report', 'agent', 'proof'].includes(env.IDENTITY?.trim()) ? env.IDENTITY.trim() : 'report',
   buyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createBuyerProofCheck({ network, node }),
+  crossBuyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createCrossNetworkBuyerVerifier({ network, node }),
+  sponsorFirst: env.SPONSOR_FIRST?.trim() !== 'off',
+  // The agent's mandate (src/mandate.js): its owner's limits and kill switch, checked on chain; today's spending read
+  // from the wallet proxy.
+  ...(env.MANDATE?.trim() === 'off' ? {} : {
+    mandate: createMandateCheck({ network, node, ownerProof: createBuyerProofCheck({ network, node }), exam: createExamLookup() }),
+    dayTotal: createDayTotal({ network, url: env.WALLET_PROXY?.trim() || undefined }),
+  }),
+  // FEE_CREDIT=on: sellers not on SELLERS may use this facilitator too: FEE_CREDIT_FREE_PER_DAY (default 3) sponsored
+  // payments a day free, after that from CCD they deposited with the sponsor (src/fees.js; GET /fees?payTo=).
+  feeCredit: env.FEE_CREDIT?.trim() === 'on' ? createFeeCredit({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, freePerDay: Math.max(0, Number(env.FEE_CREDIT_FREE_PER_DAY ?? 3) || 0) }) : null,
+  // GET /payto?payTo=: can a seller's payTo be paid in each token here (allow and deny lists; src/payto.js).
+  payToCheck: createPayToCheck({ node }),
+  publicUrl: /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(env.PUBLIC_URL?.trim() ?? '') ? env.PUBLIC_URL.trim() : null,
   // The demo seller: paid at DEMO_PAY_TO (testnet agent #993's wallet), its card pinned in the Agent Registry.
   demo: env.DEMO_PAY_TO?.trim() !== 'off' && network.endsWith('0c0b3fd0f27') ? {
     payTo: env.DEMO_PAY_TO?.trim() || '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3',
@@ -50,5 +79,23 @@ const app = createApp({
     // The owner's zero-knowledge proof (18 or older, EU resident), made with x402 Doctor's /concordium-proof.html.
     proof: readFileSync(new URL('./demo/concordium-proof.json', import.meta.url)),
   } : null,
+  // The judge's run: testnet, with the demo seller, paid from a test account this service holds the key of.
+  judge: network.endsWith('0c0b3fd0f27') && /^[1-9A-HJ-NP-Za-km-z]{50}$/.test(env.JUDGE_BUYER_ADDRESS?.trim() ?? '') && /^[0-9a-fA-F]{64}$/.test(env.JUDGE_BUYER_KEY?.trim() ?? '')
+    ? { buyer: env.JUDGE_BUYER_ADDRESS.trim(), signer: buildBasicAccountSigner(env.JUDGE_BUYER_KEY.trim()) }
+    : null,
 });
+// GET /mandate: the owner gives their agent a mandate and pulls it back (mandate/routes.js); our own node for this
+// network, the other made when first used. The phone kill switch is sponsored by this facilitator's sponsor, on its
+// own network only. MANDATE_PAGE=off turns the page off.
+if (env.MANDATE_PAGE?.trim() !== 'off') {
+  const own = network.endsWith('0c0b3fd0f27') ? 'testnet' : 'mainnet';
+  const made = { [own]: node };
+  const host = { testnet: 'grpc.testnet.concordium.com', mainnet: 'grpc.mainnet.concordium.software' };
+  const get = (n) => (made[n] ??= createNode({ host: host[n], port: 20000 }));
+  withMandatePage(app, {
+    nodes: { testnet: () => get('testnet'), mainnet: () => get('mainnet') },
+    walletConnect: env.WALLETCONNECT_PROJECT_ID?.trim() || '',
+    sponsors: { [own]: { address: sponsor, signer: buildBasicAccountSigner(key) } },
+  });
+}
 app.listen(Number(env.PORT || 10000), () => console.log(`[facilitator] ${network}, sponsor ${sponsor}, port ${env.PORT || 10000}`));
