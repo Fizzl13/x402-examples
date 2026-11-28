@@ -97,7 +97,7 @@ code { overflow-wrap: anywhere; }
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const msg = (text, cls = "") => { $("msg").className = `msg ${cls}`; $("msg").textContent = text; };
   const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
-  const EXPLORER = { testnet: "https://testnet.ccdscan.io", mainnet: "https://ccdscan.io" };
+  const EXPLORER = { testnet: "https://ccdexplorer.io/testnet", mainnet: "https://ccdexplorer.io/mainnet" };
   const short = (s) => `${String(s).slice(0, 6)}…${String(s).slice(-4)}`;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const agentId = new URLSearchParams(location.search).get("agent") || "";
@@ -115,7 +115,7 @@ code { overflow-wrap: anywhere; }
     document.head.appendChild(sc);
   });
   const step = (n, state) => { const li = $(`st${n}`); li.classList.remove("on", "ok"); if (state) li.classList.add(state); };
-  const txLink = (net, hash) => { $("links").insertAdjacentHTML("beforeend", `<div><a href="${EXPLORER[net]}/?dcount=1&amp;dentity=transaction&amp;dhash=${esc(hash)}" target="_blank" rel="noopener noreferrer">View the transaction ${esc(hash.slice(0, 10))}…</a></div>`); };
+  const txLink = (net, hash) => { $("links").insertAdjacentHTML("beforeend", `<div><a href="${EXPLORER[net]}/transaction/${esc(hash)}" target="_blank" rel="noopener noreferrer">View the transaction ${esc(hash.slice(0, 10))}…</a></div>`); };
 
   let me = null, agent = null, cfg = {};
   function showDone(badge, tokenId, network) {
