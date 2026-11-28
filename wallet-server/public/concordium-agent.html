@@ -273,7 +273,7 @@ code { overflow-wrap: anywhere; }
         $("go").hidden = true; return;
       }
       if (agent.concordium) return showDone(agent.concordium.badge, agent.concordium.tokenId, agent.concordium.network);
-      $("who").innerHTML = `Owner: your account <code>${esc(short(me.concordiumId.account))}</code> on Concordium ${esc(me.concordiumId.network)} (${esc(me.concordiumId.firstName)}).`;
+      $("who").innerHTML = `Owner: your account <code>${esc(short(me.concordiumId.account))}</code> on Concordium ${esc(me.concordiumId.network)} (${esc(me.concordiumId.name ?? me.concordiumId.firstName)}).`;
       $("fees").textContent = free() ? "Free: Concordium's registry sponsor service pays the fees. If it can't, your wallet shows the fee before you approve (about 35 CCD)."
         : me.concordiumId.network === "testnet" ? "On testnet you pay the fees in test CCD (free from the testnet faucet); your wallet shows them before you approve."
         : "Your wallet shows the fee before you approve (about 35 CCD).";
