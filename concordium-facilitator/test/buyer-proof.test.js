@@ -71,6 +71,11 @@ test('refused: no proof, another account\'s proof, a credential of another accou
   assert.match((await check(fileFor(buyer.address), stranger.address, ['adult'])).reason, /another account than the one paying/);
   // Relabelled for the stranger, it still comes from the buyer's credential, which isn't the stranger's.
   assert.match((await check(fileFor(stranger.address), stranger.address, ['adult'])).reason, /not the paying account's/);
+  // With several accounts in one wallet: the answer names the account the proof did come from.
+  const named = createBuyerProofCheck({ network: TESTNET, node: node({ accountOfCredential: async (c) => (c === CRED ? buyer.address : null) }), verify: echo(), now: () => NOW });
+  const wrong = await named(fileFor(stranger.address), stranger.address, ['adult']);
+  assert.equal(wrong.credentialAccount, buyer.address);
+  assert.ok(wrong.reason.includes(`it is account ${buyer.address.slice(0, 4)}…${buyer.address.slice(-4)}'s: make the proof with ${stranger.address.slice(0, 4)}…`), wrong.reason);
   // Made for another challenge (a seller proof) and passed off as a buyer proof.
   assert.match((await check({ ...fileFor(buyer.address), presentation: SELLER_FILE.presentation }, buyer.address, ['adult'])).reason, /not made for this paying account/);
   const notNational = await check(fileFor(buyer.address), buyer.address, ['eu-nationality']);
