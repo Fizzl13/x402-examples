@@ -80,11 +80,11 @@ test('the facts a checkout asks are the facts the wallet\'s statements prove', a
   }
 });
 
-async function serve({ node: nodeOver = {}, rate = fixedRate(400_000_000), fetchImpl } = {}) {
+async function serve({ node: nodeOver = {}, rate = fixedRate(400_000_000), fetchImpl, rememberDays = null } = {}) {
   const sponsor = sponsorAccount();
   const node = { accountInfo: async (a) => (a === SELLER || a === BUYER ? { accountAmount: 0n } : null), ...nodeOver };
   const app = createApp({ network: TESTNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node, log: quiet });
-  withCheckout(app, { network: TESTNET, sponsor: sponsor.address, node, secret: SECRET, rate, walletConnect: '0123456789abcdef0123456789abcdef', fetchImpl });
+  withCheckout(app, { network: TESTNET, sponsor: sponsor.address, node, secret: SECRET, rate, walletConnect: '0123456789abcdef0123456789abcdef', fetchImpl, rememberDays });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.address().port}`;
   const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -231,4 +231,17 @@ test('a node that cannot be asked: a new link gets 503 "node unavailable", not "
     assert.equal(other.status, 400);
     assert.match((await other.json()).message, /no such account/);
   } finally { await s.close(); }
+});
+
+test('the pay page offers "remember my proof" only when the facilitator remembers proofs, with its number of days', async () => {
+  for (const days of [30, null]) {
+    const s = await serve({ rememberDays: days });
+    try {
+      const made = await (await s.post('/checkout/new', { title: 'Wine', price: '1', currency: 'CCD', payTo: SELLER, facts: ['adult'] })).json();
+      const html = await (await fetch(`${s.base}/c/${made.id}`, { headers: { accept: "text/html" } })).text();
+      const shown = html.match(/"rememberDays":(\d+|null)/)?.[1];
+      assert.equal(shown, String(days));
+      assert.match(html, /id="bRememberRow" hidden/);
+    } finally { await s.close(); }
+  }
 });

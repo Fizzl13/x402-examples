@@ -13,7 +13,10 @@ embargoed country (Cuba, Iran, North Korea). The seller learns only that it is t
    WalletConnect (a QR code on a computer, a button on a phone).
 2. If the seller asks for facts, the wallet proves them for the challenge
    `sha256("concordium-x402-buyer-proof:v1|<network>|<the paying account>")` (`GET /checkout/request`). The proof is
-   bound to the account that pays, so it is worthless from any other account.
+   bound to the account that pays, so it is worthless from any other account. It is kept on the device, and, when the
+   buyer leaves "Remember my proof" ticked, by this facilitator for 30 days (`PROOF_MEMORY`): the page then first asks
+   `/prepare` without a proof, and only when Fizzl remembers none (or it no longer holds) does the wallet prove. So
+   after the first purchase every purchase is one approval, on any device and for any seller.
 3. `POST /prepare`: this facilitator checks the proof and the seller, builds the transfer and signs it as sponsor. Its
    memo commits to a receipt that names this pay link.
 4. The wallet signs and sends it; the page then asks `/c/<id>` again with the payment, like any x402 client, and gets

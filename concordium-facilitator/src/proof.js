@@ -14,6 +14,7 @@
 // Result: { status: 'verified', facts, issuer, credential, created } or { status: 'invalid', reason } (or null when
 // the seller serves no proof).
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { keccak_256 } from '@noble/hashes/sha3';
 import bs58 from 'bs58';
 import { retryTransient } from './node.js';
@@ -149,15 +150,73 @@ export function requiredBuyerFacts(requirements) {
   return [...new Set(list)].sort();
 }
 
+// A buyer's proof, remembered for the paying account when the buyer asks (file.remember === true), so the next
+// purchase from that account needs only the payment approved, on any device and with any seller using this
+// facilitator. What is kept: the account and its proof file (the zero-knowledge presentation: the facts proven, the
+// credential id and its issuer; no name, birthday or country). For `days` from when it was first given, and checked
+// against the chain again whenever it is used, so an expired or revoked credential stops it. A proof bound to the
+// paying account was already worthless from any other account; only that account's key can sign the payment it
+// covers. path: a JSON file to keep it across restarts (a mounted volume); without one it lasts until the process does.
+export function createProofMemory({ path = null, days = 30, max = 5000, now = () => Date.now(), fsImpl = fs } = {}) {
+  const life = days * 24 * 3600 * 1000;
+  const map = new Map(); // account -> { at, key, file }
+  if (path) {
+    try {
+      const saved = JSON.parse(fsImpl.readFileSync(path, 'utf8'));
+      for (const [a, v] of Object.entries(saved?.accounts ?? {})) if (v?.file && now() - Number(v.at) < life) map.set(a, v);
+    } catch { /* none yet, or unreadable: start empty */ }
+  }
+  let timer = null;
+  const save = () => {
+    if (!path || timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      const tmp = `${path}.tmp`;
+      try {
+        fsImpl.writeFileSync(tmp, JSON.stringify({ version: 1, accounts: Object.fromEntries(map) }));
+        fsImpl.renameSync(tmp, path);
+      } catch (err) { console.error('[proof-memory] could not save:', err?.message || err); }
+    }, 1000);
+    timer.unref?.();
+  };
+  const keyOf = (file) => crypto.createHash('sha256').update(JSON.stringify(file?.presentation ?? null)).digest('hex');
+  return {
+    days,
+    get(account) {
+      const v = map.get(account);
+      if (!v) return null;
+      if (now() - v.at >= life) { map.delete(account); save(); return null; }
+      return { file: v.file, at: v.at, until: v.at + life };
+    },
+    // The same proof given again keeps its first date: 30 days from the proof, not from the last purchase.
+    set(account, file) {
+      const key = keyOf(file);
+      const old = map.get(account);
+      if (old?.key === key) return;
+      map.delete(account);
+      if (map.size >= max) map.delete(map.keys().next().value);
+      map.set(account, { at: now(), key, file });
+      save();
+    },
+    forget(account) { if (map.delete(account)) save(); },
+    get size() { return map.size; },
+  };
+}
+
 // buyerProofOf(file, payer, required) -> { status: 'verified', account, facts, issuer, credential, created } or
 // { status: 'missing' | 'invalid', reason }, with `required`. Verified answers are kept for ttlMs (the same file from the
-// same account is checked against the chain once, not on every payment).
-export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWithNode(node, NETWORK_NAME[network], vp), now = () => Date.now(), ttlMs = 10 * 60 * 1000, max = 500 }) {
+// same account is checked against the chain once, not on every payment). memory (createProofMemory): with no file, the
+// account's remembered proof is used (via: 'remembered'); a remembered proof that no longer holds is forgotten.
+export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWithNode(node, NETWORK_NAME[network], vp), now = () => Date.now(), ttlMs = 10 * 60 * 1000, max = 500, memory = null }) {
   const networkName = NETWORK_NAME[network];
   const cache = new Map(); // payer|sha256(presentation) -> { at, result }
-  return async function buyerProofOf(file, payer, required = []) {
+  return async function buyerProofOf(given, payer, required = []) {
     const out = (r) => ({ ...r, required });
-    if (!file) return out({ status: 'missing', reason: `send a buyer proof (paymentPayload.extensions["${BUYER_PROOF_EXTENSION}"]) made at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer` });
+    const missing = () => out({ status: 'missing', reason: `send a buyer proof (paymentPayload.extensions["${BUYER_PROOF_EXTENSION}"]) made at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer` });
+    const kept = !given && memory ? memory.get(payer) : null;
+    const file = given ?? kept?.file ?? null;
+    if (!file) return missing();
+    if (kept && !required.every((f) => (kept.file.proves || []).includes(f))) return missing(); // asks more than it proved
     if (typeof file !== 'object' || file.type !== 'concordium-x402-buyer-proof' || file.version !== 1) return out({ status: 'invalid', reason: 'not a concordium-x402-buyer-proof v1 file' });
     if (file.network !== networkName) return out({ status: 'invalid', reason: `the proof is for ${file.network}, not ${networkName}` });
     if (file.account !== payer) return out({ status: 'invalid', reason: 'the proof is for another account than the one paying' });
@@ -171,10 +230,22 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
         cache.set(key, { at: now(), result: r });
       }
     }
-    if (r.status !== 'verified') return out(r);
-    const missing = required.filter((f) => !r.facts.includes(f));
-    if (missing.length) return out({ status: 'invalid', reason: `the proof does not show ${missing.join(', ')} (it shows ${r.facts.join(', ') || 'nothing asked'})`, facts: r.facts });
-    return out({ status: 'verified', account: payer, facts: r.facts, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null });
+    if (r.status !== 'verified') {
+      if (kept) { memory.forget(payer); return missing(); } // no longer holds (credential expired or revoked): ask anew
+      return out(r);
+    }
+    const absent = required.filter((f) => !r.facts.includes(f));
+    if (absent.length) return out({ status: 'invalid', reason: `the proof does not show ${absent.join(', ')} (it shows ${r.facts.join(', ') || 'nothing asked'})`, facts: r.facts });
+    if (memory && given) {
+      if (given.remember === true) memory.set(payer, given);
+      else if (given.remember === false) memory.forget(payer);
+    }
+    const remembered = memory && payer ? memory.get(payer) : null;
+    return out({
+      status: 'verified', account: payer, facts: r.facts, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null,
+      ...(kept ? { via: 'remembered' } : {}),
+      ...(remembered && (kept || given?.remember === true) ? { remembered_until: new Date(remembered.until).toISOString() } : {}),
+    });
   };
 }
 

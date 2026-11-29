@@ -35,7 +35,7 @@ import { createFeeCredit } from './src/fees.js';
 import { createPayToCheck } from './src/payto.js';
 import { createHistory, createStatement } from './src/history.js';
 import { createIdentity } from './src/identity.js';
-import { createBuyerProofCheck, createCrossNetworkBuyerVerifier } from './src/proof.js';
+import { createBuyerProofCheck, createCrossNetworkBuyerVerifier, createProofMemory } from './src/proof.js';
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
 import { withMandatePage } from './mandate/routes.js';
 import { withCheckout } from './checkout/routes.js';
@@ -51,6 +51,8 @@ if (!sponsor || !/^[0-9a-fA-F]{64}$/.test(key ?? '')) {
 }
 const node = createNode({ host: env.CONCORDIUM_NODE?.trim() || undefined, port: env.CONCORDIUM_PORT || 20000 });
 const identity = createIdentity({ network, node });
+const proofMemory = env.BUYER_PROOF?.trim() === 'off' || env.PROOF_MEMORY?.trim() === 'off' ? null
+  : createProofMemory({ path: env.PROOF_MEMORY_FILE?.trim() || null, days: Math.min(90, Math.max(1, Number(env.PROOF_MEMORY_DAYS || 30) || 30)) });
 const app = createApp({
   network, sponsor, node,
   sponsorSigner: buildBasicAccountSigner(key),
@@ -61,7 +63,9 @@ const app = createApp({
   identity,
   statement: createStatement({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, identity }),
   identityMode: ['off', 'report', 'agent', 'proof'].includes(env.IDENTITY?.trim()) ? env.IDENTITY.trim() : 'report',
-  buyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createBuyerProofCheck({ network, node }),
+  // PROOF_MEMORY (default on): a buyer who ticks "remember" pays next time with the payment approval only, on any
+  // device; PROOF_MEMORY_DAYS (default 30); PROOF_MEMORY_FILE: a JSON file on a mounted volume to keep it across deploys.
+  buyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createBuyerProofCheck({ network, node, memory: proofMemory }),
   crossBuyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createCrossNetworkBuyerVerifier({ network, node }),
   sponsorFirst: env.SPONSOR_FIRST?.trim() !== 'off',
   // The agent's mandate (src/mandate.js): its owner's limits and kill switch, checked on chain; today's spending read
@@ -105,7 +109,7 @@ if (env.MANDATE_PAGE?.trim() !== 'off') {
 // Fizzl Checkout (checkout/routes.js): pay links with Verify & Pay, on this facilitator's own network.
 if (env.CHECKOUT?.trim() !== 'off' && (env.CHECKOUT_SECRET?.trim().length ?? 0) >= 16) {
   withCheckout(app, {
-    network, sponsor, node, secret: env.CHECKOUT_SECRET.trim(),
+    network, sponsor, node, secret: env.CHECKOUT_SECRET.trim(), rememberDays: proofMemory?.days ?? null,
     publicUrl: /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(env.PUBLIC_URL?.trim() ?? '') ? env.PUBLIC_URL.trim() : null,
     walletConnect: env.WALLETCONNECT_PROJECT_ID?.trim() || '',
     ...(env.WALLET_PROXY?.trim() ? { proxy: env.WALLET_PROXY.trim().replace(/\/+$/, '') } : {}),
