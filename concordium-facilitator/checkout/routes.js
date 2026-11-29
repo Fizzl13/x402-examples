@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import { buyerChallengeFor, buyerRequirementsInfo, BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION } from '../src/proof.js';
 import { sponsoredPayment, WALLET_PROXY } from '../src/history.js';
+import { createRouteLimits, tooMany } from '../src/limits.js';
 import { CheckoutError, FACT_WORDS, amountsFor, createRate, normalise, readCheckout, requirementsFor, signCheckout, statementsFor } from './checkout.js';
 
 const file = (name) => fs.readFileSync(new URL(name, import.meta.url));
@@ -41,7 +42,7 @@ const eurText = (cents) => `€${(cents / 100).toFixed(2)}`;
 
 // settle: the app's settleOne (src/app.js); node: this network's node; secret: CHECKOUT_SECRET; walletConnect: a Reown
 // project id for the Concordium app; rate: createRate() (euro prices); proxy: the wallet proxy for the seller's list.
-export function createCheckoutRoutes({ settle, network, sponsor, node, secret, publicUrl = null, walletConnect = '', rate = null, proxy = WALLET_PROXY[network], fetchImpl = globalThis.fetch, now = () => Date.now() }) {
+export function createCheckoutRoutes({ settle, network, sponsor, node, secret, publicUrl = null, walletConnect = '', rate = null, proxy = WALLET_PROXY[network], fetchImpl = globalThis.fetch, limits = createRouteLimits(), now = () => Date.now() }) {
   if (!secret || String(secret).length < 16) throw new Error('CHECKOUT_SECRET: at least 16 characters');
   const net = NAME[network];
   const prices = rate ?? createRate({ proxy, fetchImpl, now });
@@ -52,6 +53,17 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     .replace('__CHECKOUT__', () => JSON.stringify({ mode, net, network, walletConnect: wc, ...data }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'))
     .replace('__TITLE__', () => esc(data.title ? `${data.title} · Fizzl Checkout` : 'Fizzl Checkout'));
   let paid = { at: 0, list: [] };
+  // Whether an account exists, asked of the node at most once in 5 minutes per account (a flood of new links for the
+  // same account asks the node once).
+  const accounts = new Map(); // account -> { at, exists }
+  async function accountExists(a) {
+    const hit = accounts.get(a);
+    if (hit && now() - hit.at < 5 * 60_000) return hit.exists;
+    const exists = Boolean(await node.accountInfo(a));
+    if (accounts.size >= 5000) accounts.delete(accounts.keys().next().value);
+    accounts.set(a, { at: now(), exists });
+    return exists;
+  }
 
   // The payments this facilitator's sponsor paid for, read from the chain (latest 100), cached for 30 s.
   async function sponsored() {
@@ -109,6 +121,8 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
   }
 
   return async function handle(req, res, path) {
+    const wait = limits ? limits(req, path) : null;
+    if (wait) return tooMany(res, wait, req);
     try {
       if (req.method === 'OPTIONS' && path.startsWith('/c/')) {
         res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'payment-signature, x-payment, content-type, accept', 'access-control-allow-methods': 'GET, OPTIONS' });
@@ -126,7 +140,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
       }
       if (req.method === 'POST' && path === '/checkout/new') {
         const c = normalise(await readJson(req));
-        if (!(await node.accountInfo(c.to))) throw new CheckoutError(`payTo: no such account on Concordium ${net}`);
+        if (!(await accountExists(c.to))) throw new CheckoutError(`payTo: no such account on Concordium ${net}`);
         const id = signCheckout(secret, network, c);
         return send(res, 200, { id, url: `${base(req)}/c/${id}`, network, title: c.title, ...(c.ccd ? { ccd: c.ccd } : { eur: c.eur }), facts: c.facts });
       }

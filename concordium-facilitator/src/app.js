@@ -11,6 +11,7 @@ import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
 import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
+import { clientOf, createRouteLimits, tooMany } from './limits.js';
 
 const MAX_BODY = 64 * 1024;
 // The concordium-identity extension's JSON Schema, served at GET /schema/concordium-identity.json.
@@ -33,7 +34,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -287,6 +288,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // settleOne is also offered to routes mounted in front of this server (checkout/routes.js: a pay link settles through it).
   const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
+    // Per-client limits on the routes that make this service work (src/limits.js); null turns them off.
+    const wait = limits ? limits(req, path) : null;
+    if (wait) return tooMany(res, wait, req);
     try {
       if (req.method === 'GET' && path === '/') {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
@@ -408,7 +412,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (judge && req.method === 'POST' && path === '/judge/run') {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
-        const visitor = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+        const visitor = clientOf(req); // the address our host's proxy saw, not one the client wrote (src/limits.js)
         const r = await judge.run((publicUrl || `${proto}://${host}`).replace(/\/+$/, ''), visitor);
         return json(res, r.ok || r.steps ? 200 : 429, r);
       }
