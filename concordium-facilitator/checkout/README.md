@@ -23,7 +23,7 @@ embargoed country (Cuba, Iran, North Korea). The seller learns only that it is t
 this facilitator's network, `extra.buyerProof` when facts are asked, `extra.prepare`). The agent pays as with any
 seller of this facilitator, with its proof (or its owner's mandate) in `extensions`.
 
-**Nothing is stored.** A link carries what it sells, signed with `CHECKOUT_SECRET` (HMAC-SHA256), so a buyer can't
+**Nothing is stored.** A link carries what it sells, compactly (about 100 characters for a short title, so chat apps don't cut it), signed with `CHECKOUT_SECRET` (HMAC-SHA256), so a buyer can't
 change the price or the account. A euro price is turned into CCD at the rate Concordium itself prices fees with (the
 chain parameter `microGTUPerEuro`), rounded up to a whole CCD (0.01 CCD under 10 CCD); a quote made just before the
 hourly rate update still pays. The seller's list of payments is read from the chain: what this facilitator's sponsor

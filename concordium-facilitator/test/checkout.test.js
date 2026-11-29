@@ -2,7 +2,7 @@
 // the same link as an x402 endpoint for agents, and a payment settled through the facilitator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { AccountAddress, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createApp } from '../src/app.js';
 import { buyerChallengeFor, factsOf } from '../src/proof.js';
@@ -28,9 +28,18 @@ test('a link carries its checkout, signed: changed or foreign links are not foun
   assert.deepEqual(c, { title: 'Bottle of Rioja', to: SELLER, facts: ['adult'], eur: 1250 });
   const id = signCheckout(SECRET, TESTNET, c);
   assert.equal(readCheckout(SECRET, TESTNET, id).eur, 1250);
+  assert.ok(id.length < 130, `a short link (${id.length} characters): a long one was cut in an X message`);
   const [data, mac] = id.split('.');
-  const cheaper = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(data, 'base64url')), eur: 1 })).toString('base64url');
-  assert.throws(() => readCheckout(SECRET, TESTNET, `${cheaper}.${mac}`), { status: 404 }, 'a changed price is refused');
+  const bytes = Buffer.from(data, 'base64url');
+  bytes[35] = 1; // the price's first varint byte: 1 cent
+  assert.throws(() => readCheckout(SECRET, TESTNET, `${bytes.toString('base64url')}.${mac}`), { status: 404 }, 'a changed price is refused');
+  assert.throws(() => readCheckout(SECRET, TESTNET, id.slice(0, -10)), { status: 404 }, 'a link cut short is refused');
+  // The first links (JSON, 27-character signature) still read.
+  const v1data = Buffer.from(JSON.stringify({ v: 1, net: TESTNET, title: 'Old', to: SELLER, ccd: '5', facts: [] })).toString('base64url');
+  const v1 = `${v1data}.${createHmac('sha256', SECRET).update(v1data).digest('base64url').slice(0, 27)}`;
+  assert.deepEqual(readCheckout(SECRET, TESTNET, v1), { v: 1, net: TESTNET, title: 'Old', to: SELLER, ccd: '5', facts: [] });
+  const ccd = readCheckout(SECRET, TESTNET, signCheckout(SECRET, TESTNET, normalise({ title: 'Wijn €5 – ü', payTo: SELLER, price: '1000000', currency: 'CCD', facts: ['outside-embargo', 'adult'] })));
+  assert.deepEqual(ccd, { v: 2, net: TESTNET, title: 'Wijn €5 – ü', to: SELLER, ccd: '1000000000000', facts: ['adult', 'outside-embargo'] });
   assert.throws(() => readCheckout('another-secret-0123456789', TESTNET, id), { status: 404 }, 'another service\'s link');
   assert.throws(() => readCheckout(SECRET, MAINNET, id), { status: 404 }, 'a testnet link on mainnet');
   assert.throws(() => readCheckout(SECRET, TESTNET, 'nonsense'), { status: 404 });
@@ -93,7 +102,7 @@ test('the seller makes a link; a person gets the pay page, an agent gets x402', 
 
     assert.equal((await s.post('/checkout/new', { title: 'Wine', payTo: '4'.repeat(50), price: '5' })).status, 400, 'an account that does not exist');
     const made = await (await s.post('/checkout/new', { title: 'Wine <b>"$&"</b>', payTo: SELLER, price: '12.50', currency: 'EUR', facts: ['adult'] })).json();
-    assert.match(made.url, /\/c\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{27}$/);
+    assert.match(made.url, /\/c\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16}$/);
     const path = new URL(made.url).pathname;
 
     const page = await fetch(`${s.base}${path}`, { headers: { accept: 'text/html,application/xhtml+xml' } });

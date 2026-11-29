@@ -3,12 +3,17 @@
 // knowledge; an agent pays the very same link as a plain x402 endpoint. The fee is sponsored by this facilitator.
 //
 // Nothing is stored. A link carries what it sells, signed by this service (HMAC-SHA256 with CHECKOUT_SECRET), so a
-// buyer can't change the price or the account in it:
-//   /c/<base64url(JSON)>.<base64url(HMAC)>
-// JSON: { v: 1, net: <CAIP-2 network>, title, to: <payTo>, ccd: <microCCD> | eur: <cents>, facts: [<buyer facts>] }.
+// buyer can't change the price or the account in it. Since 29 Nov 2026 (a 330-character link was cut short in an X
+// message) links are compact, about 100 characters for a short title:
+//   /c/<base64url(bytes)>.<16 characters of HMAC over network and bytes>
+// bytes: 2 (version), flags (1: euro price), the facts as bits (in FACTS order), the payTo account's 32 bytes, the
+// price as a varint (microCCD or euro cents), then the title in UTF-8. The first links,
+//   /c/<base64url(JSON)>.<27 characters of HMAC>   JSON: { v: 1, net, title, to, ccd | eur, facts },
+// still read.
 // A euro price is turned into CCD at the rate Concordium itself prices fees with (the chain parameter
 // microGTUPerEuro), rounded up to a whole CCD (or 0.01 CCD under 10 CCD), read every hour.
 import crypto from 'node:crypto';
+import { AccountAddress } from '@concordium/web-sdk';
 import { FACTS } from '../src/proof.js';
 
 export const MAX_TITLE = 80;
@@ -59,14 +64,41 @@ export function normalise({ title, payTo, price, currency = 'EUR', facts = [] } 
 }
 
 // The link id for a checkout on `network`, signed with `secret`.
+const mac2 = (secret, network, data) => b64u(crypto.createHmac('sha256', secret).update(`v2|${network}|${data}`).digest()).slice(0, 16);
+function varint(n) {
+  const out = [];
+  let v = BigInt(n);
+  do { let b = Number(v & 0x7fn); v >>= 7n; if (v) b |= 0x80; out.push(b); } while (v);
+  return out;
+}
 export function signCheckout(secret, network, c) {
-  const body = { v: 1, net: network, title: c.title, to: c.to, ...(c.ccd ? { ccd: c.ccd } : { eur: c.eur }), facts: c.facts };
-  const data = b64u(JSON.stringify(body));
-  return `${data}.${b64u(crypto.createHmac('sha256', secret).update(data).digest()).slice(0, 27)}`;
+  const facts = c.facts.reduce((m, f) => m | (1 << FACTS.indexOf(f)), 0);
+  const bytes = Buffer.concat([
+    Buffer.from([2, c.ccd ? 0 : 1, facts]),
+    Buffer.from(AccountAddress.fromBase58(c.to).decodedAddress),
+    Buffer.from(varint(c.ccd ?? c.eur)),
+    Buffer.from(c.title, 'utf8'),
+  ]);
+  const data = b64u(bytes);
+  return `${data}.${mac2(secret, network, data)}`;
+}
+function readCompact(secret, network, data, mac) {
+  if (!crypto.timingSafeEqual(Buffer.from(mac2(secret, network, data)), Buffer.from(mac))) throw new CheckoutError('no such checkout', 404);
+  const b = Buffer.from(data, 'base64url');
+  if (b.length < 37 || b[0] !== 2) throw new CheckoutError('no such checkout', 404);
+  const eur = (b[1] & 1) === 1;
+  const facts = FACTS.filter((_, i) => b[2] & (1 << i));
+  const to = AccountAddress.fromBuffer(b.subarray(3, 35)).address;
+  let v = 0n, shift = 0n, i = 35;
+  for (; i < b.length; i++) { v |= BigInt(b[i] & 0x7f) << shift; shift += 7n; if (!(b[i] & 0x80)) { i++; break; } }
+  const title = b.subarray(i).toString('utf8');
+  return { v: 2, net: network, title, to, ...(eur ? { eur: Number(v) } : { ccd: v.toString() }), facts };
 }
 
 // The checkout a link id carries, or throws CheckoutError(404) when the id is not one this service signed for `network`.
 export function readCheckout(secret, network, id) {
+  const short = /^([A-Za-z0-9_-]{50,600})\.([A-Za-z0-9_-]{16})$/.exec(String(id ?? ''));
+  if (short) return readCompact(secret, network, short[1], short[2]);
   const m = /^([A-Za-z0-9_-]{20,1400})\.([A-Za-z0-9_-]{27})$/.exec(String(id ?? ''));
   if (!m) throw new CheckoutError('no such checkout', 404);
   const want = b64u(crypto.createHmac('sha256', secret).update(m[1]).digest()).slice(0, 27);
