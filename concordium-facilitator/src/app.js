@@ -182,7 +182,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   }
 
   // The judge's run (src/judge.js): testnet, with the demo seller and a testnet buyer key of this service's own.
-  const judge = judgeKey && demo && identity ? createJudge({ network, node, identity, buyer: judgeKey.buyer, signer: judgeKey.signer, sponsor, demo, settle: (r, p, url) => settleOne(r, p, url), now }) : null;
+  const judge = judgeKey && demo && identity ? createJudge({ network, node, identity, buyer: judgeKey.buyer, signer: judgeKey.signer, sponsor, demo, settle: (r, p, url) => settleOne(r, p, url), now, ...(judgeKey.fetchImpl ? { fetchImpl: judgeKey.fetchImpl } : {}) }) : null;
 
   // The sponsor-first payload: the buyer's wallet already sent the transaction /prepare signed. Nothing is submitted
   // here; the transaction is checked on chain and used for at most one request.
@@ -399,8 +399,11 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         return res.end(demo.card);
       }
       if (judge && req.method === 'GET' && path === '/judge') {
+        const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
+        const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
+        const last = await judge.lastRun((publicUrl || `${proto}://${host}`).replace(/\/+$/, '')).catch(() => null);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        return res.end(judgePage());
+        return res.end(judgePage(last));
       }
       if (judge && req.method === 'POST' && path === '/judge/run') {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');

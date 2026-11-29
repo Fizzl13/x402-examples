@@ -1,5 +1,16 @@
 # Trusted payments for AI agents on Concordium
 
+**Start here (2 minutes).** An AI agent pays almost anyone who shows a badge. We check the seller against Concordium
+before the agent signs, check again when the payment settles (and pay its fee), and keep the owner in charge.
+1. **https://ccd-facilitator.fizzl.eu/judge**: two sellers with the same badge; one is refused, one is paid. The
+   page shows the latest result without pressing anything; the button runs it again (testnet, no wallet).
+2. **https://fizzl.eu/concordium/proof/**: 9 claims, 123 checks on 28 transactions, re-read from Concordium; readable
+   without JavaScript too.
+3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: MIT, `npm test`.
+
+Honest status on 29 Nov: it runs on mainnet and testnet, but every mainnet payment so far is our own (the buyer
+`4qqr…` is Fizzl's test account, the seller `45R4…` is Fizzl). Payments by others are counted live on the proof page.
+
 **Released on 28 Nov 2026: the code is public in [x402-examples#571](https://github.com/Fizzl13/x402-examples/pull/571), [x402-doctor#673](https://github.com/Fizzl13/x402-doctor/pull/673), [Ichimoku signal's Concordium code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/ichimoku-signal) and [fizzl.eu#256](https://github.com/Fizzl13/fizzl.eu/pull/256), and running on mainnet and testnet. Facts and links checked on 25 and 28 Nov 2026.**
 
 **In one minute**
@@ -14,7 +25,8 @@
 - **Try it:** https://ccd-facilitator.fizzl.eu/judge — one button, no wallet: two sellers show the same badge, one is
   refused, one is paid, and you get the transaction.
 - **Proof:** every on-chain claim is re-checked live at https://fizzl.eu/concordium/proof/; on CCDExplorer: our testnet
-  demo agent's wallet https://ccdexplorer.io/testnet/account/3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3 and
+  demo seller (paid at agent #993's registered wallet; the daily buys and other teams' payments arrive there)
+  https://ccdexplorer.io/testnet/account/3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3 and
   x402 Doctor's mainnet agent owner https://ccdexplorer.io/mainnet/account/45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J.
 
 **One line:** an AI agent will pay almost anyone who shows a badge. We put two checks and an owner between the agent
@@ -44,11 +56,12 @@ zero-knowledge facts about seller and buyer.
   ([their report](https://github.com/jiahaoc040-ai/veriflow/blob/632c383/JUDGES.md#L30)). Their seller guard, run on
   sellers they do not run (26 Nov), passed x402 Doctor on mainnet, its Base payout bound to its owner in CIS-8
   ([their check](https://github.com/jiahaoc040-ai/veriflow/blob/64a1967/JUDGES.md#L32)).
-- **A credible path to production: it is already there.** The same stack runs on mainnet: x402 payments in real CCD,
+- **A credible path to production: it is already there.** The same stack runs on mainnet (so far with our own test
+  payments: the buyer `4qqr…` is Fizzl's account): x402 payments in real CCD,
   two approved in the Concordium app on an iPhone, one by an agent under a mandate its owner then revoked from the
   phone, a refund found by its memo, and a daily anchor of the x402 Trust Index. Sellers pay their own fees after three
   free a day. [Evidence](#evidence-on-chain), [Path to production](#path-to-production). Payments by people outside
-  Fizzl since the release are listed live on https://fizzl.eu/concordium/proof/#outside: *(counted on 9 Dec)*.
+  Fizzl since the release are listed live on https://fizzl.eu/concordium/proof/#outside: none yet on 29 Nov.
 
 **Check it yourself**, no account and no key (the first two take a minute):
 
@@ -56,10 +69,10 @@ zero-knowledge facts about seller and buyer.
    Concordium badge; Concordium says one of them is paid at an account that isn't the agent's, so the agent refuses it
    with nothing signed, and pays the other (0.001 test CCD, fee sponsored). You get the transaction on CCDExplorer. Testnet,
    no wallet needed. The same facilitator is attacked every day by our own test (six forged or wrong payments and a
-   replay): the daily results are in *(link the attack reports on 9 Dec)*.
+   replay): the daily results, 8 of 8 refused on each of 25, 26 and 27 Nov, are in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
 2. **https://fizzl.eu/concordium/proof/**: every on-chain claim below, re-read from Concordium in your browser when the
    page opens (CCDScan's API, the wallet proxy, the Agent Registry's own badge check; no server of ours is asked):
-   on 26 Nov all 9 claims hold (117 checks), including the sponsor that paid each fee, the refund paired with its payment by
+   on 29 Nov all 9 claims hold (123 checks), including the sponsor that paid each fee, the refund paired with its payment by
    the memo, the agent's payment before its owner revoked the mandate, and a Stellar key bound with CIS-8.
 3. https://fizzl.eu/concordium/ → *Check a record*: your browser checks an x402 seller's daily record against the root
    anchored on Concordium mainnet that day.
@@ -75,7 +88,7 @@ zero-knowledge facts about seller and buyer.
 
 | Part | Repo and path | Tests |
 |---|---|---|
-| The facilitator: the scheme, sponsor first, the seller and buying-agent checks at settlement, fee deposits, mandates, the judge's run | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-facilitator/src/` (`scheme.js`, `sponsor-first.js`, `identity.js`, `proof.js`, `mandate.js`, `fees.js`, `judge.js`) | 97 |
+| The facilitator: the scheme, sponsor first, the seller and buying-agent checks at settlement, fee deposits, mandates, the judge's run | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-facilitator/src/` (`scheme.js`, `sponsor-first.js`, `identity.js`, `proof.js`, `mandate.js`, `fees.js`, `judge.js`) | 107 |
 | The seller check before paying: badge, card, `payTo`, CIS-8 keys, ZK seller proof, receipts, refunds, lock destinations | [x402-doctor](https://github.com/Fizzl13/x402-doctor) `lib/concordium-*.js` | 1,126 (whole suite) |
 | The Agent Wallet: pay from a Concordium wallet or the app, badges in search, the owner's Concordium ID, an agent's own badge, spending rules, refunds | [x402-examples](https://github.com/Fizzl13/x402-examples) `wallet-server/` | 254 |
 | The pay guard: the owner's pinned rules before `pay_x402` and before ccd-signer | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-pay-guard/` | 28 |
@@ -192,7 +205,7 @@ payment, the server delivers. Three things go wrong today:
 - x402 Doctor is itself agent #5120 on mainnet (badge `Mf22oVsbu3vf4Jb1cga49`, `badge_valid: true`), its card pinned
   and its Base payout key bound with CIS-8. That card is both an ERC-8004 registration and an A2A 1.0 card
   (`supportedInterfaces`: MCP and the x402 API), as Concordium's Agent Card spec asks; re-pinned 18 Nov 2026, and all
-  15 checks of Concordium's own `check-badge` pass.
+  14 checks of Concordium's own `check-badge` pass.
 
 ### 2. Pay: a facilitator that sponsors the fee, on x402's own Concordium scheme
 
@@ -307,7 +320,7 @@ payment, the server delivers. Three things go wrong today:
   *(Concordium ID tested with a real wallet on mainnet on 11 Nov 2026, using the same verification code. All four
   checks passed and it greeted "Hello, Frits". The own-badge flow ran with a real Concordium Wallet for Web on
   testnet on 26 Nov 2026, with the wallet's own code: agent #1516, registered and pinned in two transactions, and
-  Concordium's own `check_badge` passes all 15 checks. Then the free route: agent #1518, both transactions signed by the
+  Concordium's own `check_badge` passes all 14 checks. Then the free route: agent #1518, both transactions signed by the
   owner with `sendSponsoredTransaction` and the fees paid by a sponsor (22.07 and 17.55 test CCD), the owner paid
   nothing. On testnet our own sponsor stands in for Concordium's registry sponsor service, which serves mainnet only.)*
 - **What the agent may spend, on chain.** The agent's card also carries its owner's spending rules: the key that signs
@@ -339,7 +352,7 @@ payment, the server delivers. Three things go wrong today:
   identity-checked person. The seller decides what that is worth.
 - **x402 Doctor** (fix $0.05, delivery check $0.25) and **Ichimoku Signal** (signal alert $0.05) take CCD on
   Concordium mainnet through the facilitator, priced at the rate Concordium itself prices fees with (the chain's
-  `microGTUPerEuro`): $0.05 is 16 CCD. A token option (any PLT by its id) is one setting away: it stays off while no
+  `microGTUPerEuro`, which moves): $0.05 was 16 CCD on 12 Nov and 20 CCD on 28 Nov. A token option (any PLT by its id) is one setting away: it stays off while no
   stablecoin on mainnet holds its peg (StablR's USDR does not since May 2026), and EURQ goes in when it reaches mainnet.
 
 ## Concordium for agents on any supported chain
@@ -389,7 +402,7 @@ Concordium's workshop 3 (9 Nov 2026) listed six ideas for hackathon builds. Each
 Other public Concordium agent-payment projects we found (as of 26 Nov) show good ideas: badge checks before paying,
 audit memos and anchored audit logs, spending mandates, payment locks with approval from the owner's wallet, verdicts
 sealed on chain, a client library that checks any seller before it pays. They run on testnet, or offline on a mock
-chain, and most check their own agents. This stack runs with real money, checks anyone, and does it as a service:
+chain, and most check their own agents. This stack runs on mainnet (so far with our own payments), checks anyone, and does it as a service:
 the buying agent installs nothing, and the facilitator checks again at settlement.
 
 Concordium is also bringing its own x402 facilitator to mainnet (Nov 2026, for teams it invites), so settling a
