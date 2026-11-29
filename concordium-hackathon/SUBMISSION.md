@@ -10,8 +10,10 @@ before the agent signs, check again when the payment settles (and pay its fee), 
 4. New on 29 Nov, **[Fizzl Checkout](https://concordium-preview-mainnet-production.up.railway.app/checkout)**: a pay link in a minute; the buyer proves 18+ (or EU) with zero knowledge
    in the Concordium app and pays CCD, fee sponsored. First payment on mainnet: [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062).
 
-Honest status on 29 Nov: it runs on mainnet and testnet, but every mainnet payment so far is our own (the buyer
-`4qqr…` is Fizzl's test account, the seller `45R4…` is Fizzl). Payments by others are counted live on the proof page.
+Status on 29 Nov: it runs on mainnet and testnet. The first payment by someone outside Fizzl came in on 29 Nov: a
+trading platform's founder proved 18+ with zero knowledge in the Concordium app and paid 1 CCD through Fizzl Checkout
+([a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd)). Our other mainnet payments are our own (the buyer `4qqr…` is Fizzl's test account, the seller `45R4…` is
+Fizzl). Payments by others are counted live on the proof page.
 
 **Released on 28 Nov 2026: the code is public in [x402-examples#571](https://github.com/Fizzl13/x402-examples/pull/571), [x402-doctor#673](https://github.com/Fizzl13/x402-doctor/pull/673), [Ichimoku signal's Concordium code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/ichimoku-signal) and [fizzl.eu#256](https://github.com/Fizzl13/fizzl.eu/pull/256), and running on mainnet and testnet. Facts and links checked on 25 and 28 Nov 2026.**
 
@@ -58,12 +60,13 @@ zero-knowledge facts about seller and buyer.
   ([their report](https://github.com/jiahaoc040-ai/veriflow/blob/632c383/JUDGES.md#L30)). Their seller guard, run on
   sellers they do not run (26 Nov), passed x402 Doctor on mainnet, its Base payout bound to its owner in CIS-8
   ([their check](https://github.com/jiahaoc040-ai/veriflow/blob/64a1967/JUDGES.md#L32)).
-- **A credible path to production: it is already there.** The same stack runs on mainnet (so far with our own test
-  payments: the buyer `4qqr…` is Fizzl's account): x402 payments in real CCD,
+- **A credible path to production: it is already there.** The same stack runs on mainnet: the first outside payment on 29 Nov
+  ([a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd), Fizzl Checkout, an 18+ proof), the rest our own test payments (the buyer `4qqr…` is Fizzl's account): x402
+  payments in real CCD,
   two approved in the Concordium app on an iPhone, one by an agent under a mandate its owner then revoked from the
   phone, a refund found by its memo, and a daily anchor of the x402 Trust Index. Sellers pay their own fees after three
   free a day. [Evidence](#evidence-on-chain), [Path to production](#path-to-production). Payments by people outside
-  Fizzl since the release are listed live on https://fizzl.eu/concordium/proof/#outside: none yet on 29 Nov.
+  Fizzl since the release are listed live on https://fizzl.eu/concordium/proof/#outside: the first on 29 Nov ([a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd)).
 
 **Check it yourself**, no account and no key (the first two take a minute):
 
@@ -412,7 +415,7 @@ Concordium's workshop 3 (9 Nov 2026) listed six ideas for hackathon builds. Each
 Other public Concordium agent-payment projects we found (as of 26 Nov) show good ideas: badge checks before paying,
 audit memos and anchored audit logs, spending mandates, payment locks with approval from the owner's wallet, verdicts
 sealed on chain, a client library that checks any seller before it pays. They run on testnet, or offline on a mock
-chain, and most check their own agents. This stack runs on mainnet (so far with our own payments), checks anyone, and does it as a service:
+chain, and most check their own agents. This stack runs on mainnet (with a first outside payment on 29 Nov), checks anyone, and does it as a service:
 the buying agent installs nothing, and the facilitator checks again at settlement.
 
 Concordium is also bringing its own x402 facilitator to mainnet (Nov 2026, for teams it invites), so settling a
@@ -481,6 +484,7 @@ Every row is re-read from Concordium when you open https://fizzl.eu/concordium/p
 | The agent pays on its own with that mandate: the facilitator checked the owner's registry, the credential's status, the proofs and today's total before it sponsored the fee; then the agent refused itself a payment over its limit | testnet | [c5cec1be…](https://ccdexplorer.io/testnet/transaction/c5cec1be8153c270fc91f4503de0f74c7d58a77f54c356413036d87e9077f4bf) |
 | The owner's mandate registry on mainnet (<10109,0>, Concordium Wallet for Web) and a mandate in it | **mainnet** | [a261e892…](https://ccdexplorer.io/mainnet/transaction/a261e892e3816c6708c3db35cf76b7e6beda22df0f9e96dce6c5c9c951793e4b), [3e03bde4…](https://ccdexplorer.io/mainnet/transaction/3e03bde4f1dd212ea89f35c65ab90711e140c9b1f7fe70853e6fe91ad4d39a74) |
 | The kill switch from a phone: the owner approved the revocation in the Concordium app (WalletConnect), the fee paid by our sponsor, so it cost the owner nothing | **mainnet** | [c513cbe8…](https://ccdexplorer.io/mainnet/transaction/c513cbe8f8eed8491b28618a052f648bc6d2ed5d51dc83395ca6f6fcce665f24) |
+| **The first payment from outside Fizzl:** a trading platform's founder, Fizzl Checkout, an 18+ proof with zero knowledge, then 1 CCD from the Concordium app, the fee sponsored, 29 Nov 2026 | **mainnet** | [a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd) |
 | Fizzl Checkout: an 18+ proof with zero knowledge, then 1 CCD from the Concordium app on an iPhone, the fee sponsored (our own accounts; the app proves with its first account, so they swap roles) | **mainnet** | [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062) |
 | A payment at a real product: x402 Doctor's fix, 20 CCD ($0.05) from the Agent Wallet, approved on a phone, 28 Nov 2026 after the release | **mainnet** | [b0909b0f…](https://ccdexplorer.io/mainnet/transaction/b0909b0f3e421e198b97b35e65ccdfe9152da678ad1570f129eaff3b4cc25770) |
 | x402 Doctor registered, card pinned, Base key bound | **mainnet** | [e86da1f3…](https://ccdexplorer.io/mainnet/transaction/e86da1f3f49daf1898a488b7f2532b00793b5990f3b6bc826f339959015234d6), [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00), [6ba997ca…](https://ccdexplorer.io/mainnet/transaction/6ba997caf1691b4511d254cead6461f2fae5f011f93155315ae8758052ea4ae3) |
