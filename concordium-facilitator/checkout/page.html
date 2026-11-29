@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>__TITLE__</title>
+<meta name="description" content="Verify & Pay on Concordium: the buyer proves what you ask with zero knowledge and pays in CCD; the network fee is sponsored.">
+<meta name="theme-color" content="#020708">
+<link rel="manifest" href="/checkout/manifest.webmanifest">
+<link rel="icon" href="/checkout/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/checkout/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Checkout">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;600&family=Unbounded:wght@600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#020708; --panel:#0a1513; --mint:#61f5c3; --text:#f4f8f7; --muted:#a8b5b2; --line:rgba(97,245,195,.28); --soft:rgba(255,255,255,.08); --warn:#ffcf6b; --bad:#ff7a7a; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Lexend", system-ui, -apple-system, Segoe UI, Arial, sans-serif; min-height: 100vh; }
+  main { max-width: 560px; margin: 0 auto; padding-block: max(20px, env(safe-area-inset-top)) 48px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); display: grid; gap: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px "Unbounded", "Lexend", Arial, sans-serif; letter-spacing: .01em; }
+  .brand img { width: 30px; height: 30px; }
+  .net { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); border: 1px solid var(--soft); border-radius: 99px; padding: 3px 10px; }
+  .net.test { color: var(--warn); border-color: rgba(255,207,107,.35); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: grid; gap: 14px; }
+  h1 { font: 600 clamp(22px, 6vw, 28px)/1.2 "Unbounded", "Lexend", Arial, sans-serif; margin: 0; text-wrap: balance; }
+  h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0; }
+  p { margin: 0; }
+  .dim { color: var(--muted); font-size: 14px; }
+  .price { font: 600 34px/1.1 "Unbounded", "Lexend", Arial, sans-serif; color: var(--mint); }
+  label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+  input, select { font: inherit; color: var(--text); background: #050d0c; border: 1px solid var(--soft); border-radius: 12px; padding: 12px 14px; width: 100%; min-width: 0; }
+  input:focus, select:focus { outline: 2px solid var(--mint); outline-offset: 1px; border-color: transparent; }
+  .row { display: grid; grid-template-columns: 1fr 110px; gap: 10px; }
+  .checks { display: grid; gap: 8px; }
+  .check { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 15px; padding: 10px 12px; border: 1px solid var(--soft); border-radius: 12px; cursor: pointer; }
+  .check input { width: 18px; height: 18px; accent-color: var(--mint); flex: none; }
+  button, .btn { font: 600 16px "Lexend", Arial, sans-serif; color: #02140f; background: var(--mint); border: 0; border-radius: 14px; padding: 14px 18px; cursor: pointer; text-align: center; text-decoration: none; display: inline-block; }
+  button.ghost, .btn.ghost { background: transparent; color: var(--mint); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: wait; }
+  .proves { display: grid; gap: 8px; }
+  .prove { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: rgba(97,245,195,.07); }
+  .prove b { color: var(--mint); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
+  .qr { background: #fff; border-radius: 14px; padding: 10px; width: 220px; height: 220px; justify-self: center; }
+  .log { display: grid; gap: 6px; font-size: 14px; }
+  .log .ok { color: var(--mint); } .log .warn { color: var(--warn); } .log .bad { color: var(--bad); }
+  .done { text-align: center; display: grid; gap: 10px; }
+  .done .tick { font-size: 54px; color: var(--mint); line-height: 1; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--soft); }
+  .scroll { overflow-x: auto; }
+  .links { display: grid; gap: 8px; }
+  .link { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--soft); border-radius: 12px; }
+  .link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a { color: var(--mint); }
+  footer { color: var(--muted); font-size: 13px; text-align: center; display: grid; gap: 4px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><img src="/checkout/icon.svg" alt=""> Fizzl Checkout</div>
+    <span class="net" id="net"></span>
+  </header>
+
+  <!-- The seller: make a pay link -->
+  <section id="seller" hidden>
+    <div class="card">
+      <h1>Verify &amp; Pay, in one link</h1>
+      <p class="dim">Your buyer proves what you ask (18 or older, living in the EU, …) with the Concordium app, and pays you in CCD. You learn only that it is true, never their name or birthday. We pay the network fee.</p>
+      <form id="make" class="card" style="padding:0;border:0;background:none">
+        <label>What you sell<input name="title" maxlength="80" required placeholder="Bottle of Rioja 2019"></label>
+        <div class="row">
+          <label>Price<input name="price" inputmode="decimal" required placeholder="12.50"></label>
+          <label>Currency<select name="currency"><option>EUR</option><option>CCD</option></select></label>
+        </div>
+        <label>Your Concordium account (paid to)<input name="payTo" class="mono" required minlength="50" maxlength="50" placeholder="4qqr…" autocomplete="off" spellcheck="false"></label>
+        <div class="checks" id="factPick">
+          <h2>The buyer proves</h2>
+        </div>
+        <button type="submit" id="makeBtn">Make pay link</button>
+        <p class="dim" id="makeErr"></p>
+      </form>
+    </div>
+    <div class="card" id="made" hidden>
+      <h2>Your pay link</h2>
+      <p id="madeTitle"></p>
+      <img class="qr" id="madeQr" alt="QR code of the pay link">
+      <p class="mono" id="madeUrl"></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button type="button" id="copyBtn">Copy link</button>
+        <a class="btn ghost" id="openLink" target="_blank" rel="noopener">Open pay page</a>
+      </div>
+      <p class="dim">Show the QR code at your counter, or send the link. Agents can pay the same link: it is an x402 endpoint.</p>
+    </div>
+    <div class="card" id="paidCard" hidden>
+      <h2>Paid to this account</h2>
+      <div class="scroll"><table><thead><tr><th>When</th><th>CCD</th><th>From</th></tr></thead><tbody id="paidRows"></tbody></table></div>
+      <p class="dim" id="paidNote"></p>
+    </div>
+    <div class="card" id="mine" hidden>
+      <h2>Your links on this device</h2>
+      <div class="links" id="mineList"></div>
+    </div>
+  </section>
+
+  <!-- The buyer: prove and pay -->
+  <section id="buyer" hidden>
+    <div class="card">
+      <h2>Pay</h2>
+      <h1 id="bTitle"></h1>
+      <div class="price" id="bPrice"></div>
+      <p class="dim" id="bPriceNote" hidden></p>
+      <p class="dim">To <span class="mono" id="bTo"></span> · the network fee is paid by Fizzl</p>
+      <div class="proves" id="bProves" hidden>
+        <h2>You prove, with zero knowledge</h2>
+      </div>
+      <p class="dim" id="bWhy" hidden>The seller learns only that this is true. Your Concordium identity (checked once by a regulated identity provider) proves it, without showing your name, birthday or country.</p>
+      <button id="payBtn">Pay with Concordium</button>
+      <div id="wc" style="display:grid;gap:10px;justify-items:center"></div>
+      <div class="log" id="log"></div>
+    </div>
+    <div class="card done" id="bDone" hidden>
+      <div class="tick">✓</div>
+      <h1>Paid</h1>
+      <p id="bDoneText"></p>
+      <a id="bTx" target="_blank" rel="noopener">See it on CCDExplorer</a>
+      <details><summary class="dim">Receipt</summary><p class="mono" id="bReceipt"></p></details>
+    </div>
+  </section>
+
+  <footer>
+    <span>Concordium · zero-knowledge proofs · sponsored transactions · x402</span>
+    <span><a href="/checkout">Make your own pay link</a> · <a href="/">this facilitator</a></span>
+  </footer>
+</main>
+<script>
+(() => {
+  const C = __CHECKOUT__;
+  const $ = (id) => document.getElementById(id);
+  const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
+  const NET = C.net;
+  const NETWORK_ID = `ccd:${GENESIS[NET]}`;
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const MOBILE = IOS || /Android/.test(navigator.userAgent);
+  const appConnect = (uri) => `${IOS ? "concordiumwallet" : "cryptox-wc"}://wc?uri=${encodeURIComponent(uri)}`;
+  const appOpen = (rid) => IOS ? "concordiumwallet://" : rid ? `cryptox-wc://r?requestId=${rid}` : "cryptox-wc://";
+  const FACTS = [["adult", "18 or older"], ["eu-residence", "Lives in the EU"], ["eu-nationality", "EU citizen"], ["id-document-valid", "ID document still valid"], ["outside-embargo", "Not from an embargoed country"]];
+  const short = (a) => `${String(a).slice(0, 4)}…${String(a).slice(-4)}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  class Stop extends Error {}
+  const within = (ms, p, said) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Stop(said)), ms))]);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script"); sc.src = src;
+    sc.onload = () => resolve(window[name]); sc.onerror = () => reject(new Stop(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  const api = async (method, path, body) => {
+    const r = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Stop(j.message || j.error || `HTTP ${r.status}`);
+    return j;
+  };
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+  $("net").textContent = NET === "mainnet" ? "Mainnet" : "Testnet";
+  if (NET !== "mainnet") $("net").classList.add("test");
+
+  // ---- Seller ------------------------------------------------------------------------------------------------------
+  async function qrOf(text) { await loadScript("/checkout/concordium-wc.js", "WalletConnectSignClient"); return window.WalletConnectQr(text); }
+  let watching = null;
+  async function showLink(l) {
+    $("made").hidden = false;
+    $("madeTitle").textContent = l.title;
+    $("madeUrl").textContent = l.url.length > 64 ? `${l.url.slice(0, 44)}…${l.url.slice(-12)}` : l.url;
+    $("openLink").href = l.url;
+    $("madeQr").src = await qrOf(l.url);
+    $("copyBtn").onclick = async () => {
+      try { await navigator.clipboard.writeText(l.url); $("copyBtn").textContent = "Copied"; }
+      catch { $("madeUrl").textContent = l.url; const r = document.createRange(); r.selectNodeContents($("madeUrl")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("copyBtn").textContent = "Selected: copy it"; }
+      setTimeout(() => { $("copyBtn").textContent = "Copy link"; }, 2000);
+    };
+    clearInterval(watching);
+    const poll = async () => {
+      try {
+        const p = await api("GET", `/checkout/payments?id=${encodeURIComponent(l.id)}`);
+        $("paidCard").hidden = false;
+        $("paidRows").innerHTML = p.payments.length ? p.payments.map((x) => `<tr><td>${esc(new Date(x.time).toLocaleString())}</td><td>${esc(x.amount_ccd)}</td><td><a href="${esc(x.explorer)}" target="_blank" rel="noopener" class="mono">${esc(short(x.from))}</a></td></tr>`).join("") : `<tr><td colspan="3" class="dim">Nothing yet. This list updates by itself.</td></tr>`;
+        $("paidNote").textContent = `Payments to ${short(p.payTo)} that this facilitator sponsored, read from the chain.`;
+      } catch {}
+    };
+    poll(); watching = setInterval(poll, 15000);
+  }
+  function renderMine() {
+    const mine = store.get(`fizzl-checkout:${NET}`, []);
+    $("mine").hidden = !mine.length;
+    $("mineList").innerHTML = mine.map((l, i) => `<div class="link"><span>${esc(l.title)} · ${esc(l.price)}</span><button class="ghost" data-i="${i}" type="button">Show</button></div>`).join("");
+    $("mineList").querySelectorAll("button").forEach((b) => { b.onclick = () => { showLink(mine[Number(b.dataset.i)]); scrollTo({ top: $("made").offsetTop - 10, behavior: "smooth" }); }; });
+  }
+  function seller() {
+    $("seller").hidden = false;
+    $("factPick").insertAdjacentHTML("beforeend", FACTS.map(([f, w]) => `<label class="check"><input type="checkbox" name="facts" value="${f}"> ${w}</label>`).join(""));
+    const last = store.get(`fizzl-checkout:${NET}:payTo`, "");
+    if (last) $("make").payTo.value = last;
+    renderMine();
+    $("make").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target; $("makeErr").textContent = ""; $("makeBtn").disabled = true;
+      try {
+        const facts = [...f.querySelectorAll("input[name=facts]:checked")].map((x) => x.value);
+        const l = await api("POST", "/checkout/new", { title: f.title.value, price: f.price.value, currency: f.currency.value, payTo: f.payTo.value.trim(), facts });
+        const price = l.ccd ? `${Number(l.ccd) / 1e6} CCD` : `€${(l.eur / 100).toFixed(2)}`;
+        const mine = store.get(`fizzl-checkout:${NET}`, []);
+        const item = { id: l.id, url: l.url, title: l.title, price };
+        store.set(`fizzl-checkout:${NET}`, [item, ...mine.filter((m) => m.id !== l.id)].slice(0, 20));
+        store.set(`fizzl-checkout:${NET}:payTo`, f.payTo.value.trim());
+        renderMine();
+        await showLink(item);
+        scrollTo({ top: $("made").offsetTop - 10, behavior: "smooth" });
+      } catch (err) { $("makeErr").textContent = err.message; } finally { $("makeBtn").disabled = false; }
+    };
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/checkout/sw.js", { scope: "/checkout/" }).catch(() => {});
+  }
+
+  // ---- Buyer -------------------------------------------------------------------------------------------------------
+  const log = (text, cls = "") => { const p = document.createElement("p"); p.textContent = text; if (cls) p.className = cls; $("log").appendChild(p); };
+  const showWc = (html) => { $("wc").innerHTML = html; };
+  async function browserWallet() {
+    for (let i = 0; i < 20 && !window.concordium; i++) await sleep(100);
+    const w = window.concordium;
+    if (!w) return null;
+    await loadScript("/checkout/concordium.js", "ConcordiumSdk");
+    const a = await w.requestAccounts();
+    const list = (Array.isArray(a) ? a : [a]).filter(Boolean);
+    const recent = await Promise.resolve(w.getMostRecentlySelectedAccount?.()).catch(() => null);
+    const account = recent && list.includes(recent) ? recent : list[0];
+    const chain = String((await w.getSelectedChain?.()) || "");
+    if (chain && !chain.startsWith(GENESIS[NET])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${NET}.`);
+    return {
+      account,
+      prove: (challenge, statements) => w.requestVerifiablePresentation(challenge, statements),
+      send: async (tx) => String((await w.sendSponsoredTransaction(account, tx)) ?? "").replace(/^"|"$/g, ""),
+      close() {},
+    };
+  }
+  async function phoneWallet() {
+    if (!C.walletConnect) throw new Stop("No Concordium Wallet for Web in this browser, and the Concordium app can't connect here (no WalletConnect id). Open this page in a browser with Concordium Wallet for Web.");
+    const [SignClient] = await Promise.all([loadScript("/checkout/concordium-wc.js", "WalletConnectSignClient"), loadScript("/checkout/concordium.js", "ConcordiumSdk")]);
+    const client = await within(20000, SignClient.init({ projectId: C.walletConnect, telemetryEnabled: false, metadata: { name: "Fizzl Checkout", description: C.title || "Fizzl Checkout", url: location.origin, icons: [`${location.origin}/checkout/icon-192.png`] } }), "WalletConnect did not answer (20 s)");
+    let rid = null;
+    client.on("session_request_sent", (e) => { rid = e?.id ?? null; });
+    const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [NETWORK_ID], methods: ["request_verifiable_presentation", "sign_and_send_sponsored_transaction"], events: [] } } }), "WalletConnect did not answer (20 s)");
+    showWc(MOBILE
+      ? `<a class="btn" href="${appConnect(uri)}">Open the Concordium app</a><p class="dim">Or scan this from another phone:</p><img class="qr" alt="QR code" src="${window.WalletConnectQr(uri)}">`
+      : `<p class="dim">Scan with the Concordium app (${NET}): Scan QR on its accounts screen.</p><img class="qr" alt="QR code" src="${window.WalletConnectQr(uri)}">`);
+    log("Connect your account in the Concordium app…");
+    const session = await within(180000, approval(), "No account was connected in the app (3 min)").finally(() => showWc(""));
+    const account = String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
+    const ask = async (method, params) => {
+      rid = null;
+      const answer = client.request({ topic: session.topic, chainId: NETWORK_ID, request: { method, params } });
+      if (MOBILE) setTimeout(() => showWc(`<a class="btn" href="${appOpen(rid)}">Open the Concordium app to approve</a>`), 300);
+      try { const r = await within(180000, answer, "The app did not answer (3 min)"); return typeof r === "string" ? JSON.parse(r) : r; } finally { showWc(""); }
+    };
+    return {
+      account,
+      prove: async (challenge, statements) => { const a = await ask("request_verifiable_presentation", { paramsJson: JSON.stringify({ challenge, credentialStatements: statements }) }); return a?.verifiablePresentationJson ?? a; },
+      send: async (tx) => String((await ask("sign_and_send_sponsored_transaction", window.ConcordiumSdk.forPhone(tx)))?.hash ?? ""),
+      close: () => client.disconnect({ topic: session.topic, reason: { code: 6000, message: "User disconnected." } }).catch(() => {}),
+    };
+  }
+  const header = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+  async function pay() {
+    $("log").innerHTML = ""; $("payBtn").disabled = true;
+    let w = null;
+    try {
+      const fresh = await fetch(C.url, { headers: { accept: "application/json" } });
+      const quote = await fresh.json().catch(() => ({}));
+      const requirements = quote?.accepts?.[0];
+      if (!requirements) throw new Stop(quote.message || "This checkout can't take payments right now.");
+      w = (await browserWallet()) || (await phoneWallet());
+      if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(w.account || "")) throw new Stop("No Concordium account was shared.");
+      log(`Account ${short(w.account)}`);
+      const extensions = {};
+      if (C.facts.length) {
+        const r = await api("GET", `/checkout/request?id=${encodeURIComponent(C.id)}&account=${w.account}`);
+        log(`Approve the proof in your wallet: ${C.facts.map((f) => f.words).join(", ")}.`, "warn");
+        const vp = await w.prove(r.challenge, r.statements);
+        const presentation = typeof vp === "string" ? JSON.parse(vp) : JSON.parse(typeof vp?.toString === "function" && vp.toString() !== "[object Object]" ? vp.toString() : JSON.stringify(vp));
+        extensions["concordium-buyer-proof"] = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account: w.account, proves: r.facts, challenge: r.challenge, created: new Date().toISOString(), presentation };
+        log("Proof made.", "ok");
+      }
+      const p = await api("POST", "/prepare", { paymentRequirements: requirements, sender: w.account, resource: C.url, extensions });
+      log("Approve the payment in your wallet. The fee is paid by Fizzl.", "warn");
+      const tx = window.ConcordiumSdk.Transaction.signableFromJSON(p.transaction);
+      const hash = await w.send(tx);
+      if (!/^[0-9a-f]{64}$/.test(hash)) throw new Stop("The wallet did not return a transaction hash.");
+      log(`Sent: ${short(hash)}. Waiting for the chain…`);
+      const payment = { x402Version: 2, accepted: requirements, payload: { submittedTransaction: { hash, ticket: p.ticket, resource: C.url } }, extensions };
+      let done = null, last = "";
+      for (let i = 0; i < 8 && !done; i++) {
+        if (i) await sleep(4000);
+        const r = await fetch(C.url, { headers: { accept: "application/json", "payment-signature": header(payment) } });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.paid) done = j; else last = j.error || `HTTP ${r.status}`;
+        if (!r.ok && !/final|not found|pending|not_found|unknown/i.test(last)) break;
+      }
+      if (!done) throw new Stop(`Not confirmed: ${last}. Keep the receipt below; the seller can check it.`);
+      $("bDone").hidden = false;
+      $("bDoneText").textContent = `${done.amount_ccd} CCD for ${done.title}${done.buyer?.proved ? `, with your proof: ${C.facts.map((f) => f.words).join(", ")}` : ""}.`;
+      $("bTx").href = done.explorer;
+      $("bReceipt").textContent = JSON.stringify({ receipt: p.receipt, tx: done.transaction });
+      log("Paid.", "ok");
+      $("payBtn").hidden = true;
+      scrollTo({ top: $("bDone").offsetTop - 10, behavior: "smooth" });
+    } catch (err) {
+      log(err instanceof Stop ? err.message : `Something went wrong: ${err?.message || err}`, "bad");
+      $("payBtn").disabled = false;
+    } finally { w?.close?.(); }
+  }
+  function buyer() {
+    $("buyer").hidden = false;
+    $("bTitle").textContent = C.title;
+    $("bPrice").textContent = C.price;
+    if (C.priceNote) { $("bPriceNote").hidden = false; $("bPriceNote").textContent = C.priceNote; }
+    $("bTo").textContent = short(C.payTo);
+    if (C.facts.length) {
+      $("bProves").hidden = false; $("bWhy").hidden = false;
+      $("bProves").insertAdjacentHTML("beforeend", C.facts.map((f) => `<div class="prove"><b>✓</b><span>${esc(f.words)}</span></div>`).join(""));
+    }
+    if (!C.requirements) { $("payBtn").disabled = true; log("The CCD/euro rate could not be read just now. Reload in a minute.", "warn"); }
+    $("payBtn").onclick = pay;
+  }
+  if (C.mode === "buyer") buyer(); else seller();
+})();
+</script>
+</body>
+</html>

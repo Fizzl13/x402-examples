@@ -284,7 +284,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     return { status: 200, body: { ...r, ...(r.valid && r.time ? { time: new Date(r.time).toISOString() } : {}), payer: p.payer, tx, refund_tx: refundTx, network } };
   }
 
-  return http.createServer(async (req, res) => {
+  // settleOne is also offered to routes mounted in front of this server (checkout/routes.js: a pay link settles through it).
+  const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     try {
       if (req.method === 'GET' && path === '/') {
@@ -456,4 +457,6 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       return json(res, 500, { error: 'facilitator error' });
     }
   });
+  server.settleOne = settleOne;
+  return server;
 }
