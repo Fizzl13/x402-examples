@@ -60,7 +60,9 @@ const readJson = (req, max = 256_000) => new Promise((resolve, reject) => {
 // can be given to test the page against a stand-in chain (scripts/mandate-e2e.mjs).
 // sponsors: { mainnet?: { address, signer }, testnet?: … } for the phone kill switch; walletConnect: a Reown project id.
 export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo = DEMO_PAY_TO, checkOf: checkFor = null, outcome = outcomeOf, sponsors = {}, walletConnect = '', registryOf = registryWithNode, issuerOf = issuerWithNode, ownerProofOf = null, schemaOf = null, now = () => Date.now() }) {
-  const page = Buffer.from(PAGE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '').replace('__PHONE_NETS__', Object.keys(sponsors).filter((k) => sponsors[k]).join(',')));
+  const base = PAGE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '').replace('__PHONE_NETS__', Object.keys(sponsors).filter((k) => sponsors[k]).join(','));
+  // The network is in the HTML itself, so the page names it before (or without) its script.
+  const pages = Object.fromEntries(['testnet', 'mainnet'].map((n) => [n, Buffer.from(base.replace('<b id="net"></b>', `<b id="net">${n}</b>`).replace('<span id="net2"></span>', `<span id="net2">${n}</span>`))]));
   let sponsoredDay = '', sponsoredCount = 0, initDay = '', initCount = 0;
   const initFor = new Set();
   const proofChecks = {};
@@ -87,7 +89,7 @@ export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo
     try {
       if (req.method === 'GET' && (path === '/mandate' || path === '/mandate/')) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'", 'x-robots-tag': 'noindex' });
-        return res.end(page);
+        return res.end(pages[u.searchParams.get('net') === 'mainnet' ? 'mainnet' : 'testnet']);
       }
       if (req.method === 'GET' && path === '/mandate/issuer.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' }); return res.end(ISSUER_JS); }
       if (req.method === 'GET' && path === '/mandate/mandate_issuer_bg.wasm') { res.writeHead(200, { 'content-type': 'application/wasm', 'cache-control': 'public, max-age=3600' }); return res.end(ISSUER_WASM); }
