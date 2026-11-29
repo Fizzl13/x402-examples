@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pay with Concordium · Ichimoku Signal</title>
+<style>
+  :root { --bg: #0b1110; --card: #101a18; --line: #24413a; --text: #e8f0ee; --dim: #8aa6a0; --accent: #5ef0b4; --bad: #ff7a7a; --warn: #ffd166; }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+  main { max-width: 640px; margin: 0 auto; padding: 28px 16px 64px; }
+  a { color: var(--accent); }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; }
+  .sub { color: var(--dim); margin: 0 0 18px; }
+  .card { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 16px 0; background: var(--card); }
+  .what { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-weight: 600; }
+  .what span:last-child { color: var(--accent); }
+  .buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+  button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 999px; border: 0; background: var(--accent); color: #04120c; cursor: pointer; width: 100%; }
+  button.alt { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  ol { margin: 8px 0 0; padding-left: 20px; color: var(--dim); }
+  #wc:empty { display: none; }
+  #wc { text-align: center; }
+  #wc img { background: #fff; border-radius: 10px; margin-top: 8px; }
+  #log { font: 14px/1.5 system-ui, sans-serif; }
+  #log div { margin: 4px 0; }
+  .ok { color: var(--accent); } .bad { color: var(--bad); } .warn { color: var(--warn); } .dim { color: var(--dim); }
+  .fine { font-size: 13px; color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pay with Concordium</h1>
+  <p class="sub">Your signal alert, paid in __PAY_IN__ on Concordium. You need __NEED__ in the account you pay from; the network fee is paid for you.</p>
+  <div class="card">
+    <div class="what"><span>Signal alert · __PAIR__ · __INTERVAL__ · 7 days</span><span>__PRICE_LABEL__</span></div>
+    <div class="buttons">
+      <button id="phone" type="button" hidden>Pay with the Concordium app</button>
+      <button id="web" type="button" class="alt">Pay with Concordium Wallet for Web</button>
+    </div>
+    <div id="wc"></div>
+    <ol>
+      <li>Connect the account you pay from (on mainnet).</li>
+      <li>Approve one payment of __PRICE_LABEL__ to Ichimoku Signal.</li>
+      <li>You get the alert page: open the Telegram link and press Start.</li>
+    </ol>
+  </div>
+  <div id="log" aria-live="polite"></div>
+  <p class="fine">The money moves when your wallet sends the payment, before the alert is made; if the alert then fails, this page shows the payment so it can be refunded. Signals from price history, not trade advice. <a href="/#alert">Other ways to pay</a></p>
+</main>
+<script>
+(() => {
+  const CONFIG = __CONFIG__;
+  const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
+  const SCAN = 'https://ccdscan.io';
+  const $ = (id) => document.getElementById(id);
+  const line = (text, cls = '') => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; $('log').appendChild(d); return d; };
+  const link = (text, href) => { const d = line(''); const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; d.appendChild(a); };
+  const b64json = (s) => JSON.parse(atob(s));
+  const tob64 = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+  const short = (a) => `${String(a).slice(0, 6)}…${String(a).slice(-4)}`;
+  const load = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = () => ok(window[name]); s.onerror = () => no(new Error('a part of this page did not load; reload and try again')); document.head.appendChild(s); });
+  const within = (ms, p, said) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(said)), ms))]);
+  const fromJson = (v) => typeof v === 'string' ? JSON.parse(v) : v;
+  // The wallet extension injects window.concordium shortly after the page loads.
+  const provider = async () => { for (let i = 0; i < 50 && !window.concordium; i++) await new Promise((r) => setTimeout(r, 100)); return window.concordium; };
+  // The Concordium app's links differ per phone: Android cryptox-wc://, iPhone concordiumwallet://.
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const appConnect = (uri) => `${IOS ? 'concordiumwallet' : 'cryptox-wc'}://wc?uri=${encodeURIComponent(uri)}`;
+  const appOpen = (requestId) => IOS ? 'concordiumwallet://' : requestId ? `cryptox-wc://r?requestId=${requestId}` : 'cryptox-wc://';
+  const MOBILE = /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+
+  // The prepared transaction must be exactly the payment the alert asks for, from this account, sponsored by the
+  // facilitator named in the 402; anything else is not sent.
+  function transferProblem(sdk, tx, req, account) {
+    if (sdk.AccountAddress.toBase58(tx.header.sender) !== account) return 'it is from another account';
+    if (!tx.header.sponsor || sdk.AccountAddress.toBase58(tx.header.sponsor.account) !== req.extra.feePayer) return 'it is not sponsored by the facilitator';
+    const p = tx.payload;
+    // CCD: a plain transfer (with the memo); a token: one transfer operation of that token.
+    if (String(req.asset).toUpperCase() === 'CCD') {
+      if (!p.toAddress || !p.amount || p.tokenId) return 'it is not a CCD transfer';
+      const to = sdk.AccountAddress.toBase58(p.toAddress);
+      if (to !== req.payTo) return `it pays ${short(to)}, not ${short(req.payTo)}`;
+      if (String(p.amount.microCcdAmount) !== String(req.amount)) return 'it is for another amount';
+      return null;
+    }
+    if (!p.tokenId) return 'it is not a token transfer';
+    const ops = sdk.parseTokenUpdatePayload(p).operations;
+    if (ops.length !== 1 || !ops[0] || !ops[0].transfer) return 'it does more than one transfer';
+    const to = sdk.AccountAddress.toBase58(ops[0].transfer.recipient.address);
+    if (to !== req.payTo) return `it pays ${short(to)}, not ${short(req.payTo)}`;
+    if (String(ops[0].transfer.amount.value) !== String(req.amount) || p.tokenId.value !== req.asset) return 'it is for another amount';
+    return null;
+  }
+
+  async function browserWallet() {
+    const w = await provider();
+    if (!w) throw new Error('Concordium Wallet for Web did not show up on this page. Install it, or if it is installed: click its icon once on this page (or set its site access to "On all sites") and reload.');
+    return {
+      async connect() { const a = await w.requestAccounts(); return Array.isArray(a) ? a[0] : a; },
+      chain: async () => String((w.getSelectedChain && await w.getSelectedChain()) || ''),
+      send: async (account, tx) => String((await w.sendSponsoredTransaction(account, tx)) ?? '').replace(/^"|"$/g, ''),
+      close() {},
+    };
+  }
+
+  async function phoneWallet() {
+    const SignClient = await load('/concordium/wc.js', 'WalletConnectSignClient');
+    const chainId = 'ccd:mainnet';
+    const show = (html) => { $('wc').innerHTML = html; };
+    const client = await within(20000, SignClient.init({ projectId: CONFIG.walletConnect, telemetryEnabled: false, metadata: { name: 'Ichimoku Signal', description: 'Signal alert', url: location.origin, icons: [`${location.origin}/favicon.ico`] } }), 'WalletConnect did not answer (20 s); try again');
+    let session = null, requestId = null;
+    client.on('session_request_sent', (e) => { requestId = e && e.id != null ? e.id : null; });
+    return {
+      async connect() {
+        const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [chainId], methods: ['sign_and_send_sponsored_transaction'], events: [] } } }), 'WalletConnect did not answer (20 s); try again');
+        show(MOBILE
+          ? `<p><a href="${appConnect(uri)}">Open the Concordium app</a> and connect your account.</p>`
+          : `<p>In the Concordium app, tap Scan QR on the accounts screen (not the phone's camera):</p><img alt="QR code to connect the Concordium app" width="220" height="220" src="${window.WalletConnectQr(uri)}">`);
+        line('Connect an account in the Concordium app…', 'warn');
+        session = await approval();
+        show('');
+        return String((session.namespaces && session.namespaces.ccd && session.namespaces.ccd.accounts && session.namespaces.ccd.accounts[0]) || '').split(':').pop();
+      },
+      chain: async () => MAINNET.slice(4),
+      async send(_account, tx) {
+        requestId = null;
+        const answer = client.request({ topic: session.topic, chainId, request: { method: 'sign_and_send_sponsored_transaction', params: window.ConcordiumSdk.forPhone(tx) } });
+        if (MOBILE) setTimeout(() => show(`<p><a href="${appOpen(requestId)}">Open the Concordium app</a> to approve.</p>`), 300);
+        try { const r = fromJson(await answer); return String((r && r.hash) || ''); } finally { show(''); }
+      },
+      close() { show(''); if (session) client.disconnect({ topic: session.topic, reason: { code: 6000, message: 'User disconnected.' } }).catch(() => {}); },
+    };
+  }
+
+  async function pay(phone) {
+    for (const b of document.querySelectorAll('button')) b.disabled = true;
+    $('log').textContent = '';
+    let w = null, hash = null;
+    try {
+      const sdk = await load('/concordium/sdk.js', 'ConcordiumSdk');
+      const first = await fetch(CONFIG.alert, { headers: { accept: 'application/json' } });
+      if (first.status !== 402) { const b = await first.json().catch(() => ({})); throw new Error(b.error || `the alert could not be priced (HTTP ${first.status})`); }
+      const required = b64json(first.headers.get('payment-required'));
+      // Every Concordium option, in the seller's order (the token, then CCD): the next one when the account holds too little.
+      const reqs = (required.accepts || []).filter((a) => a.network === MAINNET && a.extra && a.extra.feePayer);
+      if (!reqs.length) throw new Error('paying on Concordium is not available right now; use another wallet');
+      const amountOf = (a) => `${Number(a.amount) / 1e6} ${a.asset}`;
+      w = phone ? await phoneWallet() : await browserWallet();
+      const account = await w.connect();
+      if (!account) throw new Error('no account was connected');
+      line(`Account ${short(account)} connected.`, 'ok');
+      const chain = await w.chain();
+      if (chain && !chain.startsWith(MAINNET.slice(4))) throw new Error('switch the wallet to Concordium mainnet and try again');
+
+      line('Preparing the payment…');
+      let req = null, p = null;
+      for (const r of reqs) {
+        const prep = await fetch('/concordium/prepare', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: r, sender: account, resource: required.resource && required.resource.url }) });
+        const q = await prep.json().catch(() => ({}));
+        if (prep.status === 200) { req = r; p = q; break; }
+        const poor = q.error === 'insufficient_funds' || /balance|funds/i.test(`${q.error} ${q.message}`);
+        if (!poor) throw new Error(`the payment could not be prepared (${q.message || q.error || prep.status}); nothing was paid`);
+      }
+      if (!req) throw new Error(`this account does not hold ${reqs.map(amountOf).join(' or ')}`);
+      const tx = sdk.Transaction.signableFromJSON(p.transaction);
+      const bad = transferProblem(sdk, tx, req, account);
+      if (bad) throw new Error(`the prepared payment does not match the alert (${bad}); nothing was sent`);
+
+      line(`Approve ${amountOf(req)} in ${phone ? 'the Concordium app' : 'your wallet'}…`, 'warn');
+      hash = await w.send(account, tx);
+      if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('the wallet did not send the payment; nothing was paid');
+      line('Payment sent. Waiting for the network to confirm it…');
+      const header = tob64({ x402Version: 2, resource: required.resource, accepted: req, payload: { submittedTransaction: { hash, ticket: p.ticket } } });
+      const paid = await fetch(`${CONFIG.alert}&format=html`, { headers: { accept: 'text/html', 'payment-signature': header } });
+      const html = await paid.text();
+      if (paid.status === 200) { document.open(); document.write(html); document.close(); return; }
+      let reason = '';
+      try { reason = JSON.parse(html).error || ''; } catch { /* an HTML error page */ }
+      line(`Your payment went through, but the alert was not made (HTTP ${paid.status}${reason ? `: ${reason}` : ''}). Send this transaction to frits@fizzl.eu and it is refunded:`, 'bad');
+      link(hash, `${SCAN}/?dcount=1&dentity=transaction&dhash=${hash}`);
+    } catch (e) {
+      line((e && e.message) || String(e), 'bad');
+      if (hash) link(`Your payment: ${hash}`, `${SCAN}/?dcount=1&dentity=transaction&dhash=${hash}`);
+    } finally {
+      if (w) w.close();
+      for (const b of document.querySelectorAll('button')) b.disabled = false;
+    }
+  }
+  $('web').onclick = () => pay(false);
+  if (CONFIG.walletConnect) { $('phone').hidden = false; $('phone').onclick = () => pay(true); }
+  if (!CONFIG.walletConnect || MOBILE) $('web').classList.toggle('alt', Boolean(CONFIG.walletConnect));
+})();
+</script>
+</body>
+</html>

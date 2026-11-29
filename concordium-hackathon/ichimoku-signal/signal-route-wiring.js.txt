@@ -1,0 +1,42 @@
+// How the Ichimoku signal server wires in concordium-pay.js and concordium-ccd.js: the Concordium lines of
+// signal-route.js at ichimoku-signal 6fdf886, nothing else from that file. Not runnable on its own.
+
+// signal-route.js lines 47-49
+const { CONCORDIUM_MAINNET, concordiumAccept, concordiumFacilitatorClient, concordiumPayTo, ExactConcordiumScheme, concordiumPage, tokenOff } = require("./concordium-pay");
+const { createCcd } = require("./concordium-ccd");
+const { setCcdUsd } = require("./usage-log");
+
+// signal-route.js lines 213-214
+  // USDR op Concordium mainnet via onze eigen facilitator (concordium-pay.js), vóór PayAI.
+  ...(concordiumFacilitatorClient() ? [onlyNetworks(concordiumFacilitatorClient(), (n) => n === CONCORDIUM_MAINNET)] : []),
+
+// signal-route.js lines 232-232
+    .register(CONCORDIUM_MAINNET, new ExactConcordiumScheme())
+
+// signal-route.js lines 235-240
+// CCD next to USDR on Concordium (concordium-ccd.js, CONCORDIUM_CCD=on): priced at the chain's own CCD/euro rate, left
+// out of the 402 while there is no rate. The usage log values CCD payments at the same rate.
+const ccd = createCcd();
+ccd.attach(resourceServer);
+if (ccd.enabled) ccd.ensureRate().catch(() => {});
+setCcdUsd(() => ccd.usdPerCcd());
+
+// signal-route.js lines 500-506
+// The same alert paid on Concordium in a browser (concordium-pay.js): a page that pays GET /alert sponsor first with the
+// Concordium Wallet for Web or the Concordium app. 404 unless CONCORDIUM_PAY_TO and CONCORDIUM_FACILITATOR_URL are set.
+const ccdPage = concordiumPage({ price: WATCH_PRICE, ccd });
+router.get("/alert/concordium", (req, res, next) => (ccdPage.enabled() ? next() : res.status(404).json({ error: "paying on Concordium is not switched on here" })), watch.validateAlert((req, res, status, message) => reject(req, res, status, message, "/#alert")), ccdPage.page);
+router.get("/concordium/sdk.js", (req, res, next) => (ccdPage.enabled() ? ccdPage.sdk(req, res) : next()));
+router.get("/concordium/wc.js", (req, res, next) => (ccdPage.enabled() ? ccdPage.wc(req, res) : next()));
+router.post("/concordium/prepare", express.json({ limit: "8kb" }), (req, res, next) => (ccdPage.enabled() ? ccdPage.prepare(req, res) : next()));
+
+// signal-route.js lines 1101-1101
+          ...concordiumAccept(WATCH_PRICE),
+
+// signal-route.js lines 1329-1331
+  // USDR on Concordium mainnet, and CCD with CONCORDIUM_CCD=on: the signal alert only (POST /watch, GET /alert, and
+  // GET /alert/concordium in a browser).
+  concordium: concordiumPayTo() ? { network: CONCORDIUM_MAINNET, routes: ["POST /watch", "GET /alert"], asset: tokenOff() ? "CCD" : (process.env.CONCORDIUM_ASSET || "USDR").trim(), assets: [...(tokenOff() ? [] : [(process.env.CONCORDIUM_ASSET || "USDR").trim()]), ...(ccd.enabled ? ["CCD"] : [])], browser: "GET /alert/concordium" } : null,
+
+// signal-route.js lines 1340-1340
+    ...(concordiumPayTo() ? { [CONCORDIUM_MAINNET]: "the Concordium x402 facilitator (sponsored)" } : {}),
