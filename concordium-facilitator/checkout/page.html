@@ -261,16 +261,22 @@
     log("Connect your account in the Concordium app…");
     const session = await within(180000, approval(), "No account was connected in the app (3 min)").finally(() => showWc(""));
     const account = String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
-    const ask = async (method, params) => {
+    // On a phone the app does not come forward by itself for a request (seen on iPhone, 29 Nov 2026: the proof was
+    // approved, the payment never showed), so each request gets a big button that opens the app, scrolled into view.
+    const ask = async (method, params, what = "approve") => {
       rid = null;
       const answer = client.request({ topic: session.topic, chainId: NETWORK_ID, request: { method, params } });
-      if (MOBILE) setTimeout(() => showWc(`<a class="btn" href="${appOpen(rid)}">Open the Concordium app to approve</a>`), 300);
+      if (MOBILE) setTimeout(() => {
+        showWc(`<a class="btn" style="display:block;width:100%;box-sizing:border-box;font-size:18px;padding:18px" href="${appOpen(rid)}">Open the Concordium app to ${esc(what)}</a>`);
+        $("wc").scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 300);
       try { const r = await within(180000, answer, "The app did not answer (3 min)"); return typeof r === "string" ? JSON.parse(r) : r; } finally { showWc(""); }
     };
     return {
       account,
-      prove: async (challenge, statements) => { const a = await ask("request_verifiable_presentation", { paramsJson: JSON.stringify({ challenge, credentialStatements: statements }) }); return a?.verifiablePresentationJson ?? a; },
-      send: async (tx) => String((await ask("sign_and_send_sponsored_transaction", window.ConcordiumSdk.forPhone(tx)))?.hash ?? ""),
+      phone: MOBILE,
+      prove: async (challenge, statements) => { const a = await ask("request_verifiable_presentation", { paramsJson: JSON.stringify({ challenge, credentialStatements: statements }) }, "prove"); return a?.verifiablePresentationJson ?? a; },
+      send: async (tx, what) => String((await ask("sign_and_send_sponsored_transaction", window.ConcordiumSdk.forPhone(tx), what))?.hash ?? ""),
       close: () => client.disconnect({ topic: session.topic, reason: { code: 6000, message: "User disconnected." } }).catch(() => {}),
     };
   }
@@ -318,7 +324,7 @@
       }
       if (C.facts.length && !reuse && !p) {
         const r = await api("GET", `/checkout/request?id=${encodeURIComponent(C.id)}&account=${w.account}`);
-        log(`Approve the proof in your wallet: ${C.facts.map((f) => f.words).join(", ")}. If it asks which account, pick ${short(w.account)}: the proof must come from the account that pays.`, "warn");
+        log(`${w.phone ? 'First the proof: tap "Open the Concordium app to prove" and approve it. ' : ""}Approve the proof in your wallet: ${C.facts.map((f) => f.words).join(", ")}. If it asks which account, pick ${short(w.account)}: the proof must come from the account that pays.`, "warn");
         const vp = await w.prove(r.challenge, r.statements);
         const presentation = typeof vp === "string" ? JSON.parse(vp) : JSON.parse(typeof vp?.toString === "function" && vp.toString() !== "[object Object]" ? vp.toString() : JSON.stringify(vp));
         extensions["concordium-buyer-proof"] = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account: w.account, proves: r.facts, challenge: r.challenge, created: new Date().toISOString(), ...(C.rememberDays ? { remember: $("bRemember").checked } : {}), presentation };
@@ -340,9 +346,10 @@
         store.set(`fizzl-checkout:${NET}:proof-account`, w.account);
         store.set(`fizzl-checkout:${NET}:proof:${w.account}`, extensions["concordium-buyer-proof"]);
       }
-      log("Approve the payment in your wallet. The fee is paid by Fizzl.", "warn");
+      const amount = `${(Number(requirements.amount) / 1e6).toLocaleString("en", { maximumFractionDigits: 6 })} CCD`;
+      log(w.phone ? `Now the payment: tap "Open the Concordium app to pay ${amount}" and approve it in the app. The fee is paid by Fizzl.` : "Approve the payment in your wallet. The fee is paid by Fizzl.", "warn");
       const tx = window.ConcordiumSdk.Transaction.signableFromJSON(p.transaction);
-      const hash = await w.send(tx);
+      const hash = await w.send(tx, `pay ${amount}`);
       if (!/^[0-9a-f]{64}$/.test(hash)) throw new Stop("The wallet did not return a transaction hash.");
       log(`Sent: ${short(hash)}. Waiting for the chain…`);
       const payment = { x402Version: 2, accepted: requirements, payload: { submittedTransaction: { hash, ticket: p.ticket, resource: C.url } }, extensions };
