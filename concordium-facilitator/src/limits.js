@@ -2,11 +2,15 @@
 // every request to a route that makes this service do real work (ask the Concordium node, sign as sponsor, build a
 // proof request) counts against its client, and past the limit it gets 429 before any of that work happens.
 //
-// The client is the address our host's proxy saw: the LAST entry of X-Forwarded-For, which the proxy appends. The
-// first entries are whatever the client itself sent, so a flood can't pick a fresh identity per request by writing
-// that header. Without the header (local runs, tests): the socket's address.
+// The client is the address our host's edge saw. Railway's edge sets X-Real-IP to it (its docs: "X-Real-IP for
+// identifying client's remote IP"); measured on 29 Nov 2026, the last X-Forwarded-For entry is one of Railway's own
+// hops instead (152.233.x for a client at 160.79.x), shared by everyone behind that edge, and the first entries are
+// whatever the client wrote. So: X-Real-IP; else the last X-Forwarded-For entry (another proxy that appends); else
+// the socket's address (local runs, tests).
 
 export function clientOf(req) {
+  const real = String(req.headers?.['x-real-ip'] ?? '').trim();
+  if (real) return real;
   const hops = String(req.headers?.['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   return hops.length ? hops[hops.length - 1] : (req.socket?.remoteAddress || 'unknown');
 }
