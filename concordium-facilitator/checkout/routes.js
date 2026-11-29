@@ -42,7 +42,7 @@ const eurText = (cents) => `€${(cents / 100).toFixed(2)}`;
 
 // settle: the app's settleOne (src/app.js); node: this network's node; secret: CHECKOUT_SECRET; walletConnect: a Reown
 // project id for the Concordium app; rate: createRate() (euro prices); proxy: the wallet proxy for the seller's list.
-export function createCheckoutRoutes({ settle, network, sponsor, node, secret, publicUrl = null, walletConnect = '', rate = null, proxy = WALLET_PROXY[network], fetchImpl = globalThis.fetch, limits = createRouteLimits(), now = () => Date.now() }) {
+export function createCheckoutRoutes({ settle, network, sponsor, node, secret, publicUrl = null, walletConnect = '', rememberDays = null, rate = null, proxy = WALLET_PROXY[network], fetchImpl = globalThis.fetch, limits = createRouteLimits(), now = () => Date.now() }) {
   if (!secret || String(secret).length < 16) throw new Error('CHECKOUT_SECRET: at least 16 characters');
   const net = NAME[network];
   const prices = rate ?? createRate({ proxy, fetchImpl, now });
@@ -97,7 +97,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     const accept = String(req.headers.accept || '');
     if (!header && req.method === 'GET' && /text\/html/.test(accept) && !/application\/json/.test(accept.split(',')[0])) {
       res.writeHead(200, HTML_HEADERS);
-      return res.end(page('buyer', { id, url: d.url, title: d.c.title, price: d.c.ccd ? `${ccdText(d.c.ccd)} CCD` : eurText(d.c.eur), priceNote: d.c.ccd ? '' : d.amounts.length ? `${ccdText(d.amounts[0])} CCD at today's rate` : '', ccd: d.amounts[0] ?? null, payTo: d.c.to, facts: d.c.facts.map((f) => ({ fact: f, words: FACT_WORDS[f] })), requirements: d.requirements }));
+      return res.end(page('buyer', { id, url: d.url, title: d.c.title, price: d.c.ccd ? `${ccdText(d.c.ccd)} CCD` : eurText(d.c.eur), priceNote: d.c.ccd ? '' : d.amounts.length ? `${ccdText(d.amounts[0])} CCD at today's rate` : '', ccd: d.amounts[0] ?? null, payTo: d.c.to, facts: d.c.facts.map((f) => ({ fact: f, words: FACT_WORDS[f] })), requirements: d.requirements, rememberDays }));
     }
     if (!d.requirements) return send(res, 503, { error: 'no_rate', message: 'the CCD/euro rate could not be read from the chain just now; try again in a minute' });
     const resource = { url: d.url, description: `${d.c.title} (Fizzl Checkout, ${d.price}${d.c.facts.length ? `; buyer proves: ${d.c.facts.map((f) => FACT_WORDS[f]).join(', ')}` : ''})`, mimeType: 'application/json' };

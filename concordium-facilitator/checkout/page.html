@@ -120,6 +120,7 @@
         <h2>You prove, with zero knowledge</h2>
       </div>
       <p class="dim" id="bWhy" hidden>The seller learns only that this is true. Your Concordium identity (checked once by a regulated identity provider) proves it, without showing your name, birthday or country.</p>
+      <label class="check" id="bRememberRow" hidden><input type="checkbox" id="bRemember" checked> <span id="bRememberText"></span></label>
       <button id="payBtn">Pay with Concordium</button>
       <div id="wc" style="display:grid;gap:10px;justify-items:center"></div>
       <div class="log" id="log"></div>
@@ -303,16 +304,27 @@
         extensions["concordium-buyer-proof"] = kept;
         log(`Your proof from ${String(kept.created || "").slice(0, 10)} still holds: ${C.facts.map((f) => f.words).join(", ")}.`, "ok");
       }
-      if (C.facts.length && !reuse) {
+      // A proof this account asked Fizzl to remember (on another device, or for another seller): try the payment with
+      // it first; only when there is none (or it no longer holds) is a proof asked.
+      let p = null;
+      if (C.facts.length && !reuse && C.rememberDays) {
+        try {
+          p = await api("POST", "/prepare", { paymentRequirements: requirements, sender: w.account, resource: C.url, extensions: {} });
+          const b = p?.extensions?.["concordium-buyer-proof"];
+          log(`Fizzl remembers your proof${b?.created ? ` from ${String(b.created).slice(0, 10)}` : ""}: ${C.facts.map((f) => f.words).join(", ")}. Only the payment to approve.`, "ok");
+        } catch (e) {
+          if (e?.body?.error !== "buyer_proof_required") throw e;
+        }
+      }
+      if (C.facts.length && !reuse && !p) {
         const r = await api("GET", `/checkout/request?id=${encodeURIComponent(C.id)}&account=${w.account}`);
         log(`Approve the proof in your wallet: ${C.facts.map((f) => f.words).join(", ")}. If it asks which account, pick ${short(w.account)}: the proof must come from the account that pays.`, "warn");
         const vp = await w.prove(r.challenge, r.statements);
         const presentation = typeof vp === "string" ? JSON.parse(vp) : JSON.parse(typeof vp?.toString === "function" && vp.toString() !== "[object Object]" ? vp.toString() : JSON.stringify(vp));
-        extensions["concordium-buyer-proof"] = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account: w.account, proves: r.facts, challenge: r.challenge, created: new Date().toISOString(), presentation };
+        extensions["concordium-buyer-proof"] = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account: w.account, proves: r.facts, challenge: r.challenge, created: new Date().toISOString(), ...(C.rememberDays ? { remember: $("bRemember").checked } : {}), presentation };
         log("Proof made.", "ok");
       }
-      let p;
-      try { p = await api("POST", "/prepare", { paymentRequirements: requirements, sender: w.account, resource: C.url, extensions }); } catch (e) {
+      if (!p) try { p = await api("POST", "/prepare", { paymentRequirements: requirements, sender: w.account, resource: C.url, extensions }); } catch (e) {
         if (reuse) {
           store.set(`fizzl-checkout:${NET}:proof:${w.account}`, null);
           throw Object.assign(new Stop(`Your kept proof was not accepted this time (${e.message}). Tap Pay again to make a fresh one.`), { body: e.body });
@@ -324,7 +336,7 @@
         }
         throw e;
       }
-      if (C.facts.length) {
+      if (C.facts.length && extensions["concordium-buyer-proof"]) {
         store.set(`fizzl-checkout:${NET}:proof-account`, w.account);
         store.set(`fizzl-checkout:${NET}:proof:${w.account}`, extensions["concordium-buyer-proof"]);
       }
@@ -364,6 +376,7 @@
     $("bTo").textContent = short(C.payTo);
     if (C.facts.length) {
       $("bProves").hidden = false; $("bWhy").hidden = false;
+      if (C.rememberDays) { $("bRememberRow").hidden = false; $("bRememberText").textContent = `Remember my proof for ${C.rememberDays} days: my next purchases need only the payment approved, on any device. Fizzl keeps only my account and the facts proven.`; }
       $("bProves").insertAdjacentHTML("beforeend", C.facts.map((f) => `<div class="prove"><b>✓</b><span>${esc(f.words)}</span></div>`).join(""));
     }
     if (!C.requirements) { $("payBtn").disabled = true; log("The CCD/euro rate could not be read just now. Reload in a minute.", "warn"); }
