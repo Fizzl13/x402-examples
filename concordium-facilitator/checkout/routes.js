@@ -54,12 +54,18 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     .replace('__TITLE__', () => esc(data.title ? `${data.title} · Fizzl Checkout` : 'Fizzl Checkout'));
   let paid = { at: 0, list: [] };
   // Whether an account exists, asked of the node at most once in 5 minutes per account (a flood of new links for the
-  // same account asks the node once).
+  // same account asks the node once). A node that can't be asked is a 503, not "no such account", and isn't cached.
   const accounts = new Map(); // account -> { at, exists }
   async function accountExists(a) {
     const hit = accounts.get(a);
     if (hit && now() - hit.at < 5 * 60_000) return hit.exists;
-    const exists = Boolean(await node.accountInfo(a));
+    let exists;
+    try {
+      exists = node.accountExists ? await node.accountExists(a) : Boolean(await node.accountInfo(a));
+    } catch (err) {
+      console.error('[checkout]', err?.message || err);
+      throw new CheckoutError(`the Concordium ${net} node can't be reached just now; try again in a minute`, 503);
+    }
     if (accounts.size >= 5000) accounts.delete(accounts.keys().next().value);
     accounts.set(a, { at: now(), exists });
     return exists;
@@ -159,7 +165,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
       }
       return send(res, 404, { error: 'not found' });
     } catch (err) {
-      if (err instanceof CheckoutError) return send(res, err.status, { error: err.status === 404 ? 'not_found' : 'invalid_request', message: err.message });
+      if (err instanceof CheckoutError) return send(res, err.status, { error: err.status === 404 ? 'not_found' : err.status === 503 ? 'node_unavailable' : 'invalid_request', message: err.message }, err.status === 503 ? { 'retry-after': '60' } : {});
       console.error('[checkout]', err?.message || err);
       return send(res, 500, { error: 'checkout error' });
     }
