@@ -22,6 +22,12 @@ embargoed country (Cuba, Iran, North Korea). The seller learns only that it is t
 4. The wallet signs and sends it; the page then asks `/c/<id>` again with the payment, like any x402 client, and gets
    the paid answer and the transaction on CCDExplorer.
 
+**The till (`/checkout/till`, also `/checkout/kassa`):** for a counter with a different amount each time. The seller
+types the amount on a keypad (euro or CCD, optionally "buyer proves 18 or older"), the till makes a fresh link for that
+sale (the time in its title makes it unique) and shows its QR code; the buyer scans it and pays as above. The till asks
+`GET /checkout/status?id=` every 2 seconds, which lists the payments this facilitator settled for that link since it
+started, and shows "Paid" with the transaction once there is one.
+
 **How an agent pays:** `GET /c/<id>` with `accept: application/json` answers 402 with the payment requirements (CCD on
 this facilitator's network, `extra.buyerProof` when facts are asked, `extra.prepare`). The agent pays as with any
 seller of this facilitator, with its proof (or its owner's mandate) in `extensions`.

@@ -48,6 +48,7 @@ export const ROUTE_LIMITS = {
   'POST /checkout/new': 10,
   'GET /checkout/request': 30,
   'GET /checkout/payments': 30,
+  'GET /checkout/status': 60,
 };
 
 // One limiter per limited route. check(req, path) -> null, or the seconds to wait when the client is over its limit.

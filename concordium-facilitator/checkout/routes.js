@@ -53,6 +53,15 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     .replace('__CHECKOUT__', () => JSON.stringify({ mode, net, network, walletConnect: wc, ...data }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'))
     .replace('__TITLE__', () => esc(data.title ? `${data.title} · Fizzl Checkout` : 'Fizzl Checkout'));
   let paid = { at: 0, list: [] };
+  // The payments each link took through this facilitator since it started (GET /checkout/status), for the till: it
+  // shows "Paid" for exactly the sale on screen. In memory only; the chain (GET /checkout/payments) is the record.
+  const paidLinks = new Map(); // id -> [{ time, tx, amount_ccd, from }]
+  function notePaid(id, entry) {
+    const list = paidLinks.get(id) ?? [];
+    paidLinks.delete(id);
+    if (paidLinks.size >= 2000) paidLinks.delete(paidLinks.keys().next().value);
+    paidLinks.set(id, [...list, entry].slice(-20));
+  }
   // Whether an account exists, asked of the node at most once in 5 minutes per account (a flood of new links for the
   // same account asks the node once). A node that can't be asked is a 503, not "no such account", and isn't cached.
   const accounts = new Map(); // account -> { at, exists }
@@ -118,6 +127,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     const requirements = requirementsFor(d.c, { network, sponsor, prepareUrl: `${base(req)}/prepare`, amount });
     const s = await settle(requirements, p?.payload, d.url, p?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, null, p?.extensions?.['concordium-agent-mandate'] ?? null);
     if (!s.success) return required(`${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`, requirements);
+    notePaid(id, { time: new Date(now()).toISOString(), tx: s.transaction, amount_ccd: ccdText(amount), from: s.payer ?? null });
     res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(s)).toString('base64'), 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'payment-response' });
     return res.end(JSON.stringify({
       paid: true, title: d.c.title, amount_ccd: ccdText(amount), payTo: d.c.to, transaction: s.transaction, payer: s.payer, network,
@@ -139,6 +149,11 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
         res.writeHead(200, HTML_HEADERS);
         return res.end(page('seller', {}));
       }
+      // The till: the seller types an amount, the buyer scans the QR, the screen says "Paid".
+      if (req.method === 'GET' && (path === '/checkout/till' || path === '/checkout/kassa')) {
+        res.writeHead(200, HTML_HEADERS);
+        return res.end(page('till', {}));
+      }
       if (req.method === 'GET' && ASSETS[path]) {
         const [type, body] = ASSETS[path];
         res.writeHead(200, { 'content-type': type, 'cache-control': path.endsWith('sw.js') ? 'no-cache' : 'public, max-age=3600' });
@@ -157,6 +172,12 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
         if (!ACCOUNT_RE.test(account)) throw new CheckoutError('account: the Concordium account you pay from');
         if (!c.facts.length) return send(res, 200, { facts: [], statements: null, challenge: null });
         return send(res, 200, { network: net, account, facts: c.facts, challenge: buyerChallengeFor(net, account), statements: await statementsFor(c.facts) });
+      }
+      if (req.method === 'GET' && path === '/checkout/status') {
+        const id = String(u.searchParams.get('id') ?? '');
+        const c = readCheckout(secret, network, id);
+        const list = paidLinks.get(id) ?? [];
+        return send(res, 200, { id, payTo: c.to, network: net, paid: list.length > 0, payments: list.map((p) => ({ ...p, explorer: `https://ccdexplorer.io/${net}/transaction/${p.tx}` })) });
       }
       if (req.method === 'GET' && path === '/checkout/payments') {
         const c = readCheckout(secret, network, u.searchParams.get('id'));

@@ -245,3 +245,34 @@ test('the pay page offers "remember my proof" only when the facilitator remember
     } finally { await s.close(); }
   }
 });
+
+test('the till: its page, and /checkout/status says "paid" only once a payment to that link settled', async () => {
+  const settle = async () => ({ success: true, network: TESTNET, transaction: 'cd'.repeat(32), payer: BUYER });
+  const handle = createCheckoutRoutes({ settle, network: TESTNET, sponsor: SELLER.replace('3HF', '4nk'), node: { accountInfo: async () => ({}) }, secret: SECRET, publicUrl: 'https://pay.example', rate: fixedRate(400_000_000) });
+  const call = (url, headers = {}) => new Promise((resolve) => {
+    const res = { status: 0, headers: {}, body: '', writeHead(s, h) { this.status = s; Object.assign(this.headers, h); }, end(b) { this.body = String(b ?? ''); resolve(this); } };
+    handle({ method: 'GET', url, headers: { host: 'x', ...headers } }, res, new URL(url, 'http://x').pathname);
+  });
+  const page = await call('/checkout/till');
+  assert.equal(page.status, 200);
+  assert.match(page.body, /"mode":"till"/);
+  assert.match(page.body, /id="tillKeys"/);
+  assert.equal((await call('/checkout/kassa')).status, 200);
+
+  const id = signCheckout(SECRET, TESTNET, normalise({ title: 'Coffee · 21:40:05', payTo: SELLER, price: '2.5', currency: 'EUR', facts: [] }));
+  const other = signCheckout(SECRET, TESTNET, normalise({ title: 'Coffee · 21:41:10', payTo: SELLER, price: '2.5', currency: 'EUR', facts: [] }));
+  const before = JSON.parse((await call(`/checkout/status?id=${id}`)).body);
+  assert.deepEqual([before.paid, before.payments, before.payTo], [false, [], SELLER]);
+
+  const header = Buffer.from(JSON.stringify({ x402Version: 2, accepted: { amount: '1000000000' }, payload: { submittedTransaction: { hash: 'cd'.repeat(32), ticket: 't' } } })).toString('base64');
+  assert.equal((await call(`/c/${id}`, { accept: 'application/json', 'payment-signature': header })).status, 200);
+  const after = JSON.parse((await call(`/checkout/status?id=${id}`)).body);
+  assert.equal(after.paid, true);
+  assert.equal(after.payments[0].tx, 'cd'.repeat(32));
+  assert.equal(after.payments[0].from, BUYER);
+  assert.match(after.payments[0].explorer, /ccdexplorer\.io\/testnet\/transaction\/cdcd/);
+  // Another sale (another link) is not paid by it.
+  assert.equal(JSON.parse((await call(`/checkout/status?id=${other}`)).body).paid, false);
+  // A changed or foreign id is not found.
+  assert.equal((await call(`/checkout/status?id=${id.slice(0, -2)}xx`)).status, 404);
+});

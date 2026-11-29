@@ -95,7 +95,7 @@
         <button type="button" id="copyBtn">Copy link</button>
         <a class="btn ghost" id="openLink" target="_blank" rel="noopener">Open pay page</a>
       </div>
-      <p class="dim">Show the QR code at your counter, or send the link. Agents can pay the same link: it is an x402 endpoint.</p>
+      <p class="dim">Show the QR code at your counter, or send the link. Agents can pay the same link: it is an x402 endpoint. At a counter with a different amount each time, use <a href="/checkout/till">the till</a>.</p>
     </div>
     <div class="card" id="paidCard" hidden>
       <h2>Paid to this account</h2>
@@ -105,6 +105,38 @@
     <div class="card" id="mine" hidden>
       <h2>Your links on this device</h2>
       <div class="links" id="mineList"></div>
+    </div>
+  </section>
+
+  <!-- The till: type an amount, show the QR, see it paid -->
+  <section id="till" hidden>
+    <div class="card" id="tillPad">
+      <h2>Till</h2>
+      <div class="price" id="tillAmount" style="font-size:44px">€0</div>
+      <div class="row">
+        <label>Currency<select id="tillCur"><option>EUR</option><option>CCD</option></select></label>
+        <label>For (optional)<input id="tillWhat" maxlength="50" placeholder="Coffee"></label>
+      </div>
+      <div id="tillKeys" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px"></div>
+      <label class="check"><input type="checkbox" id="tillAdult"> Buyer proves 18 or older</label>
+      <label>Your Concordium account (paid to)<input id="tillPayTo" class="mono" minlength="50" maxlength="50" placeholder="4qqr…" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="tillGo">Show QR</button>
+      <p class="dim" id="tillErr"></p>
+      <p class="dim"><a href="/checkout">Make a pay link to share instead</a></p>
+    </div>
+    <div class="card" id="tillShow" hidden style="text-align:center;justify-items:center">
+      <h2 id="tillShowWhat"></h2>
+      <div class="price" id="tillShowAmount" style="font-size:40px"></div>
+      <img class="qr" id="tillQr" alt="QR code to pay" style="width:min(320px,80vw);height:auto">
+      <p class="dim" id="tillState">Scan with your phone camera, then pay in the Concordium app. Waiting for the payment…</p>
+      <button type="button" class="ghost" id="tillCancel">Cancel</button>
+    </div>
+    <div class="card done" id="tillPaid" hidden style="text-align:center">
+      <div class="tick">✓</div>
+      <h1>Paid</h1>
+      <p id="tillPaidText"></p>
+      <p><a id="tillPaidTx" target="_blank" rel="noopener" class="mono"></a></p>
+      <button type="button" id="tillNext">New sale</button>
     </div>
   </section>
 
@@ -403,7 +435,82 @@
       };
     }
   }
-  if (C.mode === "buyer") buyer(); else seller();
+  // ---- Till --------------------------------------------------------------------------------------------------------
+  // Each sale is a new link (the time in its title makes it unique), and the screen polls GET /checkout/status for that
+  // link until the facilitator has settled a payment to it.
+  function till() {
+    $("till").hidden = false;
+    let digits = "";
+    let timer = null;
+    const cur = () => $("tillCur").value;
+    const shown = () => {
+      const v = digits || "0";
+      $("tillAmount").textContent = cur() === "EUR" ? `€${v}` : `${v} CCD`;
+    };
+    const press = (k) => {
+      if (k === "⌫") digits = digits.slice(0, -1);
+      else if (k === ",") { if (!digits.includes(",")) digits = (digits || "0") + ","; }
+      else {
+        const [, dec = null] = digits.split(",");
+        if (dec !== null && dec.length >= (cur() === "EUR" ? 2 : 6)) return;
+        if (digits === "0") digits = "";
+        if (digits.replace(",", "").length < 9) digits += k;
+      }
+      shown();
+    };
+    $("tillKeys").innerHTML = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map((k) => `<button type="button" class="ghost" data-k="${k}" style="font-size:24px;padding:16px 0">${k}</button>`).join("");
+    $("tillKeys").querySelectorAll("button").forEach((b) => { b.onclick = () => press(b.dataset.k); });
+    $("tillCur").onchange = () => { digits = ""; shown(); };
+    $("tillPayTo").value = store.get(`fizzl-checkout:${NET}:payTo`, "");
+    $("tillAdult").checked = store.get(`fizzl-checkout:${NET}:tillAdult`, false);
+    const stop = () => { clearInterval(timer); timer = null; };
+    const back = () => { stop(); $("tillShow").hidden = true; $("tillPaid").hidden = true; $("tillPad").hidden = false; };
+    $("tillCancel").onclick = back;
+    $("tillNext").onclick = () => { digits = ""; shown(); back(); };
+    $("tillGo").onclick = async () => {
+      $("tillErr").textContent = "";
+      const price = digits.replace(",", ".");
+      if (!(Number(price) > 0)) { $("tillErr").textContent = "Type an amount first."; return; }
+      const payTo = $("tillPayTo").value.trim();
+      const what = $("tillWhat").value.trim() || "Sale";
+      const at = new Date();
+      const title = `${what} · ${at.toLocaleTimeString("en-GB")}`;
+      $("tillGo").disabled = true;
+      try {
+        const l = await api("POST", "/checkout/new", { title, price, currency: cur(), payTo, facts: $("tillAdult").checked ? ["adult"] : [] });
+        store.set(`fizzl-checkout:${NET}:payTo`, payTo);
+        store.set(`fizzl-checkout:${NET}:tillAdult`, $("tillAdult").checked);
+        $("tillShowWhat").textContent = what;
+        $("tillShowAmount").textContent = $("tillAmount").textContent;
+        $("tillQr").src = await qrOf(l.url);
+        $("tillState").textContent = "Scan with your phone camera, then pay in the Concordium app. Waiting for the payment…";
+        $("tillPad").hidden = true; $("tillShow").hidden = false;
+        scrollTo({ top: 0 });
+        const since = Date.now() - 5000;
+        const started = Date.now();
+        stop();
+        timer = setInterval(async () => {
+          if (Date.now() - started > 15 * 60 * 1000) { stop(); $("tillState").textContent = "No payment in 15 minutes. Cancel and start again."; return; }
+          try {
+            const s = await api("GET", `/checkout/status?id=${encodeURIComponent(l.id)}`);
+            const p = (s.payments || []).find((x) => Date.parse(x.time) >= since);
+            if (!p) return;
+            stop();
+            $("tillShow").hidden = true; $("tillPaid").hidden = false;
+            const eur = cur() === "EUR" ? `${$("tillShowAmount").textContent} (${p.amount_ccd} CCD)` : `${p.amount_ccd} CCD`;
+            $("tillPaidText").textContent = `${eur} for ${what}${p.from ? `, from ${short(p.from)}` : ""}.`;
+            scrollTo({ top: 0 });
+            $("tillPaidTx").textContent = `Transaction ${short(p.tx)}`;
+            $("tillPaidTx").href = p.explorer;
+            try { navigator.vibrate?.(200); } catch {}
+          } catch {}
+        }, 2000);
+      } catch (err) { $("tillErr").textContent = err.message; } finally { $("tillGo").disabled = false; }
+    };
+    shown();
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/checkout/sw.js", { scope: "/checkout/" }).catch(() => {});
+  }
+  if (C.mode === "buyer") buyer(); else if (C.mode === "till") till(); else seller();
 })();
 </script>
 </body>
