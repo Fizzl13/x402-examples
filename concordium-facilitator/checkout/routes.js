@@ -174,6 +174,11 @@ export function withCheckout(app, options) {
   app.on('request', (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     if (path === '/checkout' || path.startsWith('/checkout/') || path.startsWith('/c/')) return checkout(req, res, path);
+    // On its own address (checkout.fizzl.eu) the root is the app, not the facilitator's page.
+    if (path === '/' && (req.method === 'GET' || req.method === 'HEAD') && /^checkout\./i.test(String(req.headers.host ?? ''))) {
+      res.writeHead(302, { location: '/checkout', 'cache-control': 'no-store' });
+      return res.end();
+    }
     return handler(req, res);
   });
   return app;

@@ -1,5 +1,6 @@
 // Fizzl Checkout (checkout/): signed pay links, euro prices at the chain's rate, the seller's and the buyer's pages,
 // the same link as an x402 endpoint for agents, and a payment settled through the facilitator.
+import http from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
@@ -195,4 +196,19 @@ test('the seller\'s list: payments this sponsor paid to the link\'s account, fro
 test('requirements for a checkout', () => {
   const r = requirementsFor({ to: SELLER, facts: [] }, { network: TESTNET, sponsor: 'S', prepareUrl: 'https://f/prepare', amount: 7 });
   assert.deepEqual(r, { scheme: 'exact', network: TESTNET, amount: '7', asset: 'CCD', payTo: SELLER, maxTimeoutSeconds: 300, extra: { feePayer: 'S', prepare: 'https://f/prepare' } });
+});
+
+test('on checkout.<domain> the root opens the app; elsewhere it stays the facilitator page', async () => {
+  const s = await serve();
+  const get = (host) => new Promise((resolve, reject) => {
+    const u = new URL(s.base);
+    http.get({ host: u.hostname, port: u.port, path: '/', headers: { host } }, (res) => { res.resume(); resolve([res.statusCode, res.headers.location]); }).on('error', reject);
+  });
+  try {
+    assert.deepEqual(await get('checkout.fizzl.eu'), [302, '/checkout']);
+    assert.equal((await get('ccd-facilitator.fizzl.eu'))[0], 200);
+    assert.equal((await get('mycheckout.example'))[0], 200, 'only a host that starts with checkout.');
+  } finally {
+    await s.close();
+  }
 });

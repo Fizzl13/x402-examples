@@ -7,7 +7,7 @@ before the agent signs, check again when the payment settles (and pay its fee), 
 2. **https://fizzl.eu/concordium/proof/**: 9 claims, 129 checks on 29 transactions, re-read from Concordium; readable
    without JavaScript too.
 3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: MIT, `npm test`.
-4. New on 29 Nov, **[Fizzl Checkout](https://concordium-preview-mainnet-production.up.railway.app/checkout)**: a pay link in a minute; the buyer proves 18+ (or EU) with zero knowledge
+4. New on 29 Nov, **[Fizzl Checkout](https://checkout.fizzl.eu/checkout)**: a pay link in a minute; the buyer proves 18+ (or EU) with zero knowledge
    in the Concordium app and pays CCD, fee sponsored. First payment on mainnet: [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062).
 
 Status on 29 Nov: it runs on mainnet and testnet. The first payment by someone outside Fizzl came in on 29 Nov: a
@@ -285,7 +285,7 @@ payment, the server delivers. Three things go wrong today:
 
 ### 4. Used by real products, approved by a person
 
-- **Fizzl Checkout (Verify & Pay, new on 29 Nov):** a seller makes a pay link at [/checkout](https://concordium-preview-mainnet-production.up.railway.app/checkout) (an app for the
+- **Fizzl Checkout (Verify & Pay, new on 29 Nov):** a seller makes a pay link at [/checkout](https://checkout.fizzl.eu/checkout) (an app for the
   phone's home screen): a title, a price in euro or CCD, the account to pay, and what the buyer must prove (18 or older,
   living in the EU, an EU citizen, a valid ID, not from an embargoed country). The buyer opens the link, the Concordium
   app proves the facts with zero knowledge for the account that pays, and pays; our facilitator sponsors the fee and
