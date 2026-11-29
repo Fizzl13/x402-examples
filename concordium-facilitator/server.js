@@ -24,6 +24,9 @@
 //   JUDGE_BUYER_ADDRESS, JUDGE_BUYER_KEY  testnet only: a test account of this service's own that pays the demo seller
 //                     in the judge's run (GET /judge, src/judge.js); both unset: no judge page
 //   WALLET_PROXY      optional: Concordium wallet proxy for the payment history on the page (default per network)
+//   CHECKOUT_SECRET   optional, 16+ characters: turns on Fizzl Checkout (GET /checkout, pay links /c/<id>; checkout/):
+//                     the key its pay links are signed with, so a buyer can't change a price. Changing it ends every
+//                     link made before. Unset: no checkout. CHECKOUT=off turns it off while the secret stays set
 //   PORT              HTTP port (default 10000)
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createApp } from './src/app.js';
@@ -35,6 +38,7 @@ import { createIdentity } from './src/identity.js';
 import { createBuyerProofCheck, createCrossNetworkBuyerVerifier } from './src/proof.js';
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
 import { withMandatePage } from './mandate/routes.js';
+import { withCheckout } from './checkout/routes.js';
 import { readFileSync } from 'node:fs';
 
 const env = process.env;
@@ -96,6 +100,15 @@ if (env.MANDATE_PAGE?.trim() !== 'off') {
     nodes: { testnet: () => get('testnet'), mainnet: () => get('mainnet') },
     walletConnect: env.WALLETCONNECT_PROJECT_ID?.trim() || '',
     sponsors: { [own]: { address: sponsor, signer: buildBasicAccountSigner(key) } },
+  });
+}
+// Fizzl Checkout (checkout/routes.js): pay links with Verify & Pay, on this facilitator's own network.
+if (env.CHECKOUT?.trim() !== 'off' && (env.CHECKOUT_SECRET?.trim().length ?? 0) >= 16) {
+  withCheckout(app, {
+    network, sponsor, node, secret: env.CHECKOUT_SECRET.trim(),
+    publicUrl: /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(env.PUBLIC_URL?.trim() ?? '') ? env.PUBLIC_URL.trim() : null,
+    walletConnect: env.WALLETCONNECT_PROJECT_ID?.trim() || '',
+    ...(env.WALLET_PROXY?.trim() ? { proxy: env.WALLET_PROXY.trim().replace(/\/+$/, '') } : {}),
   });
 }
 app.listen(Number(env.PORT || 10000), () => console.log(`[facilitator] ${network}, sponsor ${sponsor}, port ${env.PORT || 10000}`));

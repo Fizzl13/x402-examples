@@ -1,0 +1,37 @@
+# Fizzl Checkout: Verify & Pay on Concordium
+
+A seller makes a pay link in a minute at `/checkout` (an app you can install on your phone's home screen). A person
+pays it from the Concordium app or Concordium Wallet for Web, proving first what the seller asks with zero knowledge;
+an agent pays the very same link as a plain x402 endpoint. This facilitator sponsors the network fee.
+
+**What the seller asks for:** a title, a price in euro or CCD, the Concordium account to be paid, and optionally what
+the buyer must prove: 18 or older, living in the EU, an EU citizen, an ID document that is still valid, not from an
+embargoed country (Cuba, Iran, North Korea). The seller learns only that it is true, never a name, birthday or country.
+
+**How a person pays (`/c/<id>`):**
+1. The page connects the buyer's wallet: Concordium Wallet for Web in the browser, or the Concordium app over
+   WalletConnect (a QR code on a computer, a button on a phone).
+2. If the seller asks for facts, the wallet proves them for the challenge
+   `sha256("concordium-x402-buyer-proof:v1|<network>|<the paying account>")` (`GET /checkout/request`). The proof is
+   bound to the account that pays, so it is worthless from any other account.
+3. `POST /prepare`: this facilitator checks the proof and the seller, builds the transfer and signs it as sponsor. Its
+   memo commits to a receipt that names this pay link.
+4. The wallet signs and sends it; the page then asks `/c/<id>` again with the payment, like any x402 client, and gets
+   the paid answer and the transaction on CCDExplorer.
+
+**How an agent pays:** `GET /c/<id>` with `accept: application/json` answers 402 with the payment requirements (CCD on
+this facilitator's network, `extra.buyerProof` when facts are asked, `extra.prepare`). The agent pays as with any
+seller of this facilitator, with its proof (or its owner's mandate) in `extensions`.
+
+**Nothing is stored.** A link carries what it sells, signed with `CHECKOUT_SECRET` (HMAC-SHA256), so a buyer can't
+change the price or the account. A euro price is turned into CCD at the rate Concordium itself prices fees with (the
+chain parameter `microGTUPerEuro`), rounded up to a whole CCD (0.01 CCD under 10 CCD); a quote made just before the
+hourly rate update still pays. The seller's list of payments is read from the chain: what this facilitator's sponsor
+paid for, to the seller's account (`GET /checkout/payments`).
+
+**Fees:** sellers this facilitator does not list in `SELLERS` get `FEE_CREDIT_FREE_PER_DAY` sponsored payments a day
+(3 by default) and after that pay the fee from CCD they deposit with the sponsor (`GET /fees`).
+
+Files: `checkout.js` (links, prices, requirements, the wallet's statements), `routes.js` (the routes), `page.html`
+(the seller's app and the pay page), `sw.js` and `manifest.webmanifest` (installable), the icons. Tests:
+`test/checkout.test.js`. A local preview with a stand-in chain: `node scripts/checkout-preview.mjs`.

@@ -30,6 +30,8 @@ protocol 10) through `@concordium/web-sdk` 12.
 | `POST /refund` | `{ receipt, tx, refund_tx }`: did `refund_tx` send that payment back? From the account that was paid to the account that paid, in the same asset, at least the amount; with the memo `x402refund:` + the same SHA-256 it names exactly this purchase (`matchedBy: "memo"`), without it a transfer back counts too (`"amount"`), with another purchase's memo it doesn't. x402 Doctor asks here for token refunds when it counts per seller whether refunds come. Free, read-only |
 | `GET /statement` | `?account=<the account an agent pays from>`: what that agent paid through this facilitator (when, to whom, how much, totals per asset) and who each payee is (identity-backed, provider, expired), read from the account's own history on chain |
 | `GET /mandate` | the owner's page (Concordium Wallet for Web): prove you are an adult, make your mandate registry, give your agent its mandate, watch a seller check it, and revoke it (also from the Concordium app on a phone, the fee sponsored by this facilitator on its own network; with `WALLETCONNECT_PROJECT_ID`). `?net=mainnet` for mainnet. `MANDATE_PAGE=off` turns it off |
+| `GET /checkout` | Fizzl Checkout, an installable app (PWA) for sellers: make a pay link and its QR code (a title, a price in euro or CCD, your account, and what the buyer must prove: 18 or older, living in the EU, …), and see what was paid. With `CHECKOUT_SECRET` (see `checkout/`) |
+| `GET /c/<id>` | a Checkout pay link: for a person the pay page (prove with the Concordium app or Concordium Wallet for Web, then pay, the fee sponsored); for an agent the same link is a plain x402 endpoint (402 with `extra.buyerProof`, 200 once paid) |
 | `GET /` | a page for people: what it is, its live state, and the 402 option a seller adds |
 
 What `/verify` checks: one plain transfer of exactly `amount` of `asset` to `payTo`; this facilitator as sole sponsor;
@@ -60,6 +62,7 @@ SPONSOR_ADDRESS=… SPONSOR_KEY=… npm start
 | `BUYER_DAILY_LIMIT` | sponsored payments per buyer account a day (default 10; 0 = no limit) |
 | `IDENTITY` | `report` (default): who the seller is rides along in /verify and /settle as `extensions["concordium-identity"]`; `agent`: sponsor only sellers paid at the wallet of a registered Concordium agent for that endpoint; `proof`: sponsor only sellers serving a verified zero-knowledge proof about the person behind their payTo (`/.well-known/concordium-proof.json`); `off` |
 | `BUYER_PROOF` | `on` (default): sellers may ask who stands behind the paying account (`extra.buyerProof`), and payments are sponsored only with a verified buyer proof (`paymentPayload.extensions["concordium-buyer-proof"]`); `off` |
+| `CHECKOUT_SECRET` | 16+ characters: turns on Fizzl Checkout; the key its pay links are signed with, so a buyer can't change a price (changing it ends every link made before). `CHECKOUT=off` turns it off |
 | `DEMO_PAY_TO` | testnet only: the demo seller's payTo (default agent #993's wallet), or `off` |
 | `WALLET_PROXY` | wallet proxy for the payment history (default: Concordium's, per network) |
 

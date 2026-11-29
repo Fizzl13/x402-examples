@@ -1,0 +1,189 @@
+// Fizzl Checkout (checkout/): signed pay links, euro prices at the chain's rate, the seller's and the buyer's pages,
+// the same link as an x402 endpoint for agents, and a payment settled through the facilitator.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { AccountAddress, buildBasicAccountSigner } from '@concordium/web-sdk';
+import { createApp } from '../src/app.js';
+import { buyerChallengeFor, factsOf } from '../src/proof.js';
+import { ccdForEuro, amountsFor, microCcdPerEuro, normalise, readCheckout, requirementsFor, signCheckout, statementsFor } from '../checkout/checkout.js';
+import { createCheckoutRoutes, withCheckout } from '../checkout/routes.js';
+
+const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
+const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
+const SECRET = 'test-secret-0123456789abcdef';
+const SELLER = '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3';
+const BUYER = '3acKWtGJQuFqoDgt16ghwvrcEVSQygj67fynVWaAKbmnEHaWeZ';
+const quiet = { info() {}, error() {} };
+
+function sponsorAccount() {
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const key = privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32).toString('hex');
+  return { address: AccountAddress.fromBuffer(Buffer.alloc(32, 7)).address, signer: buildBasicAccountSigner(key) };
+}
+const fixedRate = (...perEuro) => ({ rates: async () => perEuro });
+
+test('a link carries its checkout, signed: changed or foreign links are not found', () => {
+  const c = normalise({ title: '  Bottle of  Rioja ', payTo: SELLER, price: '12,5', currency: 'eur', facts: ['adult', 'adult'] });
+  assert.deepEqual(c, { title: 'Bottle of Rioja', to: SELLER, facts: ['adult'], eur: 1250 });
+  const id = signCheckout(SECRET, TESTNET, c);
+  assert.equal(readCheckout(SECRET, TESTNET, id).eur, 1250);
+  const [data, mac] = id.split('.');
+  const cheaper = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(data, 'base64url')), eur: 1 })).toString('base64url');
+  assert.throws(() => readCheckout(SECRET, TESTNET, `${cheaper}.${mac}`), { status: 404 }, 'a changed price is refused');
+  assert.throws(() => readCheckout('another-secret-0123456789', TESTNET, id), { status: 404 }, 'another service\'s link');
+  assert.throws(() => readCheckout(SECRET, MAINNET, id), { status: 404 }, 'a testnet link on mainnet');
+  assert.throws(() => readCheckout(SECRET, TESTNET, 'nonsense'), { status: 404 });
+});
+
+test('what a seller may ask: title, account, price, facts', () => {
+  const ok = { title: 'x', payTo: SELLER, price: '1' };
+  assert.equal(normalise({ ...ok, currency: 'CCD', price: '25.5' }).ccd, '25500000');
+  assert.throws(() => normalise({ ...ok, title: '' }), /title/);
+  assert.throws(() => normalise({ ...ok, title: 'x'.repeat(81) }), /at most 80/);
+  assert.throws(() => normalise({ ...ok, payTo: 'abc' }), /payTo/);
+  assert.throws(() => normalise({ ...ok, price: '0' }), /price/);
+  assert.throws(() => normalise({ ...ok, price: '1.234' }), /price/);
+  assert.throws(() => normalise({ ...ok, currency: 'CCD', price: '0.001' }), /price/);
+  assert.throws(() => normalise({ ...ok, currency: 'USD' }), /currency/);
+  assert.throws(() => normalise({ ...ok, facts: ['rich'] }), /facts/);
+  assert.throws(() => normalise({ ...ok, facts: ['eu-residence', 'outside-embargo'] }), /embargo/);
+});
+
+test('euro prices in CCD at the chain\'s rate, the last two rates accepted', async () => {
+  assert.equal(microCcdPerEuro({ microGTUPerEuro: { numerator: 1000000000, denominator: 3 } }), 1e9 / 3);
+  assert.equal(microCcdPerEuro({}), null);
+  const perEuro = 400_000_000; // 400 CCD a euro
+  assert.equal(ccdForEuro(1250, perEuro), '5000000000', '€12.50: 5,000 CCD');
+  assert.equal(ccdForEuro(1, perEuro), '4000000', '1 cent: 4 CCD (0.01 CCD steps under 10 CCD)');
+  assert.equal(ccdForEuro(1, 333_333_333.3), '3340000', 'rounded up, never down');
+  assert.equal(ccdForEuro(1000, 333_333_333.3), '3334000000', 'whole CCD from 10 CCD');
+  assert.deepEqual(await amountsFor({ eur: 100 }, fixedRate(400_000_000, 300_000_000)), ['400000000', '300000000']);
+  assert.deepEqual(await amountsFor({ eur: 100 }, fixedRate()), [], 'no rate, no euro price');
+  assert.deepEqual(await amountsFor({ ccd: '25000000' }, fixedRate()), ['25000000'], 'a CCD price needs no rate');
+});
+
+test('the facts a checkout asks are the facts the wallet\'s statements prove', async () => {
+  for (const facts of [['adult'], ['adult', 'eu-nationality', 'eu-residence', 'id-document-valid'], ['adult', 'outside-embargo']]) {
+    const [s] = await statementsFor(facts);
+    assert.deepEqual(factsOf(s.statement), [...facts].sort());
+  }
+});
+
+async function serve({ node: nodeOver = {}, rate = fixedRate(400_000_000), fetchImpl } = {}) {
+  const sponsor = sponsorAccount();
+  const node = { accountInfo: async (a) => (a === SELLER || a === BUYER ? { accountAmount: 0n } : null), ...nodeOver };
+  const app = createApp({ network: TESTNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node, log: quiet });
+  withCheckout(app, { network: TESTNET, sponsor: sponsor.address, node, secret: SECRET, rate, walletConnect: '0123456789abcdef0123456789abcdef', fetchImpl });
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { base, post, sponsor, close: () => new Promise((r) => app.close(r)) };
+}
+
+test('the seller makes a link; a person gets the pay page, an agent gets x402', async () => {
+  const s = await serve();
+  try {
+    const home = await fetch(`${s.base}/checkout`);
+    assert.equal(home.status, 200);
+    const html = await home.text();
+    assert.match(html, /Make pay link/);
+    assert.match(html, /rel="manifest" href="\/checkout\/manifest.webmanifest"/);
+    for (const p of ['/checkout/manifest.webmanifest', '/checkout/sw.js', '/checkout/icon-192.png', '/checkout/concordium.js']) assert.equal((await fetch(`${s.base}${p}`)).status, 200, p);
+
+    assert.equal((await s.post('/checkout/new', { title: 'Wine', payTo: '4'.repeat(50), price: '5' })).status, 400, 'an account that does not exist');
+    const made = await (await s.post('/checkout/new', { title: 'Wine <b>"$&"</b>', payTo: SELLER, price: '12.50', currency: 'EUR', facts: ['adult'] })).json();
+    assert.match(made.url, /\/c\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{27}$/);
+    const path = new URL(made.url).pathname;
+
+    const page = await fetch(`${s.base}${path}`, { headers: { accept: 'text/html,application/xhtml+xml' } });
+    assert.equal(page.status, 200);
+    const text = await page.text();
+    assert.match(text, /<title>Wine &lt;b&gt;&quot;\$&amp;&quot;&lt;\/b&gt; · Fizzl Checkout<\/title>/, 'the title is escaped, "$&" kept as text');
+    assert.ok(!text.includes('<b>"$&"</b>'), 'no raw markup from the seller');
+    assert.match(text, /"mode":"buyer"/);
+    assert.match(text, /"words":"18 or older"/);
+
+    const agent = await fetch(`${s.base}${path}`, { headers: { accept: 'application/json' } });
+    assert.equal(agent.status, 402);
+    const body = await agent.json();
+    assert.deepEqual(JSON.parse(Buffer.from(agent.headers.get('payment-required'), 'base64')), body);
+    const [r] = body.accepts;
+    assert.equal(r.network, TESTNET);
+    assert.equal(r.asset, 'CCD');
+    assert.equal(r.amount, '5000000000', '€12.50 at 400 CCD a euro');
+    assert.equal(r.payTo, SELLER);
+    assert.equal(r.extra.feePayer, s.sponsor.address);
+    assert.deepEqual(r.extra.buyerProof, ['adult']);
+    assert.match(r.extra.prepare, /\/prepare$/);
+    assert.ok(body.extensions['concordium-buyer-proof'], 'how to prove it');
+    assert.match(body.resource.description, /Wine.*18 or older/);
+
+    const req = await (await fetch(`${s.base}/checkout/request?id=${encodeURIComponent(made.id)}&account=${BUYER}`)).json();
+    assert.equal(req.challenge, buyerChallengeFor('testnet', BUYER));
+    assert.deepEqual(factsOf(req.statements[0].statement), ['adult']);
+
+    assert.equal((await fetch(`${s.base}/c/${made.id.slice(0, -2)}xx`, { headers: { accept: 'application/json' } })).status, 404, 'a changed link');
+    const bad = await fetch(`${s.base}${path}`, { headers: { accept: 'application/json', 'payment-signature': 'not base64 json' } });
+    assert.equal(bad.status, 402);
+    assert.match((await bad.json()).error, /not base64 JSON/);
+  } finally { await s.close(); }
+});
+
+test('no rate: the pay page says so, agents get 503', async () => {
+  const s = await serve({ rate: fixedRate() });
+  try {
+    const made = await (await s.post('/checkout/new', { title: 'Tea', payTo: SELLER, price: '3' })).json();
+    const path = new URL(made.url).pathname;
+    assert.equal((await fetch(`${s.base}${path}`, { headers: { accept: 'application/json' } })).status, 503);
+    assert.match(await (await fetch(`${s.base}${path}`, { headers: { accept: 'text/html' } })).text(), /"requirements":null/);
+  } finally { await s.close(); }
+});
+
+test('a payment settles through the facilitator, at the amount the buyer was quoted', async () => {
+  const calls = [];
+  const settle = async (...args) => { calls.push(args); return { success: true, network: TESTNET, transaction: 'ab'.repeat(32), payer: BUYER, extensions: { 'concordium-buyer-proof': { status: 'verified', facts: ['adult'] } } }; };
+  const handle = createCheckoutRoutes({ settle, network: TESTNET, sponsor: SELLER.replace('3HF', '4nk'), node: { accountInfo: async () => ({}) }, secret: SECRET, publicUrl: 'https://pay.example', rate: fixedRate(400_000_000, 300_000_000) });
+  const id = signCheckout(SECRET, TESTNET, normalise({ title: 'Wine', payTo: SELLER, price: '1', facts: ['adult'] }));
+  const call = (headers) => new Promise((resolve) => {
+    const res = { status: 0, headers: {}, body: '', writeHead(s, h) { this.status = s; Object.assign(this.headers, h); }, end(b) { this.body = String(b ?? ''); resolve(this); } };
+    handle({ method: 'GET', url: `/c/${id}`, headers: { accept: 'application/json', host: 'x', ...headers } }, res, `/c/${id}`);
+  });
+  const proof = { type: 'concordium-x402-buyer-proof', version: 1 };
+  const header = (amount) => Buffer.from(JSON.stringify({ x402Version: 2, accepted: { amount }, payload: { submittedTransaction: { hash: 'ab'.repeat(32), ticket: 't' } }, extensions: { 'concordium-buyer-proof': proof } })).toString('base64');
+
+  const ok = await call({ 'payment-signature': header('300000000') });
+  assert.equal(ok.status, 200);
+  const [requirements, payload, url, buyerFile] = calls[0];
+  assert.equal(requirements.amount, '300000000', 'the rate before still counts for a quote made just before it changed');
+  assert.deepEqual(requirements.extra.buyerProof, ['adult']);
+  assert.equal(url, `https://pay.example/c/${id}`, 'the receipt names this link');
+  assert.equal(payload.submittedTransaction.ticket, 't');
+  assert.deepEqual(buyerFile, proof);
+  const body = JSON.parse(ok.body);
+  assert.equal(body.paid, true);
+  assert.deepEqual(body.buyer.proved, ['adult']);
+  assert.match(body.explorer, /ccdexplorer\.io\/testnet\/transaction\/abab/);
+
+  await call({ 'payment-signature': header('1') });
+  assert.equal(calls[1][0].amount, '400000000', 'any other amount: settled against today\'s price (and refused there if it does not match)');
+});
+
+test('the seller\'s list: payments this sponsor paid to the link\'s account, from the chain', async () => {
+  const sponsor = sponsorAccount();
+  const tx = (hash, to, amount) => ({ transactionHash: hash, blockTime: 1795940000, sponsor: { sponsor: sponsor.address, cost: '6000000' }, details: { type: 'transferWithMemo', outcome: 'success', transferSource: BUYER, transferDestination: to, transferAmount: amount } });
+  const fetchImpl = async (u) => ({ ok: true, json: async () => ({ transactions: [tx('aa', SELLER, '5000000000'), tx('bb', BUYER.replace('3ac', '3dt'), '1000')] }) });
+  const handle = createCheckoutRoutes({ settle: async () => ({}), network: TESTNET, sponsor: sponsor.address, node: { accountInfo: async () => ({}) }, secret: SECRET, rate: fixedRate(), fetchImpl });
+  const id = signCheckout(SECRET, TESTNET, normalise({ title: 'Wine', payTo: SELLER, price: '1', currency: 'CCD' }));
+  const res = await new Promise((resolve) => {
+    const r = { writeHead(s) { this.status = s; }, end(b) { this.body = JSON.parse(b); resolve(this); } };
+    handle({ method: 'GET', url: `/checkout/payments?id=${id}`, headers: {} }, r, '/checkout/payments');
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.payments.map((p) => [p.tx, p.amount_ccd]), [['aa', '5000']]);
+});
+
+test('requirements for a checkout', () => {
+  const r = requirementsFor({ to: SELLER, facts: [] }, { network: TESTNET, sponsor: 'S', prepareUrl: 'https://f/prepare', amount: 7 });
+  assert.deepEqual(r, { scheme: 'exact', network: TESTNET, amount: '7', asset: 'CCD', payTo: SELLER, maxTimeoutSeconds: 300, extra: { feePayer: 'S', prepare: 'https://f/prepare' } });
+});
