@@ -1,0 +1,17 @@
+# Daily attacks on the testnet facilitator
+
+Each file is one day's run of our own attack test against the live testnet facilitator
+(https://ccd-facilitator.fizzl.eu), from `concordium-facilitator/scripts/testnet.js attacks`: a real payment first,
+then six forged or wrong payments and two replays of the real one. Every attack must be refused with the reason the x402
+spec names; `held` counts those that were.
+
+| Day | Held | Got through |
+|---|---|---|
+| [2026-11-25](2026-11-25.json) | 8 of 8 | 0 |
+| [2026-11-26](2026-11-26.json) | 8 of 8 | 0 |
+| [2026-11-27](2026-11-27.json) | 8 of 8 | 0 |
+
+The attacks: signed with another key, paid to another account than `payTo`, less than asked, another asset than
+asked, an expired transaction, a sponsor that isn't the facilitator, the real payment sent to the seller twice, and
+the real payment settled twice. Testnet only; the run ended
+with the release on 28 Nov 2026.

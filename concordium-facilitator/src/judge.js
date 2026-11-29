@@ -8,18 +8,21 @@
 // Testnet only, a few runs per visitor an hour and a daily cap, so the buyer's test CCD can't be drained. The buyer key
 // is a testnet key the owner sets on the service; it never leaves it.
 import { buildPayment } from './scheme.js';
+import { sponsoredPayment, WALLET_PROXY } from './history.js';
 
 export const BORROWED_PAY_TO = '3dt3UMPzRASZndjmKpSWgCP2HhmoxZrgs8FDPtZjNHZzj13hhB'; // an existing testnet account, not #993's
 
 const EXPLORER = (tx) => `https://ccdexplorer.io/testnet/transaction/${tx}`;
 
-export function createJudge({ network, node, identity, buyer, signer, sponsor, demo, settle, dailyLimit = 50, perVisitorPerHour = 5, now = () => Date.now() }) {
+export function createJudge({ network, node, identity, buyer, signer, sponsor, demo, settle, dailyLimit = 50, perVisitorPerHour = 5, now = () => Date.now(), fetchImpl = globalThis.fetch, proxy = WALLET_PROXY[network] }) {
   if (!network?.endsWith('0c0b3fd0f27')) throw new Error('the judge run is testnet only');
   if (!buyer || !signer || !demo?.payTo || !identity || typeof settle !== 'function') throw new Error('the judge run needs a buyer, its signer, the demo seller, identity checks and settle');
   let day = '';
   let runs = 0;
   const visitors = new Map(); // visitor -> [times]
   const borrowedPayTo = demo.borrowedPayTo || BORROWED_PAY_TO;
+  let last = null; // the last completed run on this server: { at, steps }
+  let shown = null; // what GET /judge shows when no run happened here yet, cached 10 minutes: { at, value }
 
   function allowed(visitor) {
     const t = now();
@@ -53,14 +56,54 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
     const s = await settle(requirements, payload, realUrl);
     const id = s.extensions?.['concordium-identity'] ?? null;
     steps.push({ step: 'verified', seller: realUrl, payTo: demo.payTo, concordium: id ? { outcome: id.outcome, agent: id.agent ? { tokenId: id.agent.tokenId ?? null, outcome: id.agent.outcome } : null, provider: id.credential?.provider ?? null, proof: id.proof?.status === 'verified' ? id.proof.facts : null } : null, decision: s.success ? 'paid' : `not paid: ${s.errorReason}${s.errorMessage ? ` (${s.errorMessage})` : ''}`, amount: requirements.amount, asset: requirements.asset, shown: requirements.asset === 'CCD' ? `${Number(requirements.amount) / 1e6} CCD` : `${requirements.amount} ${requirements.asset} (smallest unit)`, ...(s.transaction ? { transaction: s.transaction, explorer: EXPLORER(s.transaction) } : {}), payer: s.payer ?? buyer, sponsor });
+    if (s.success) last = { at: new Date(now()).toISOString(), steps };
     return { ok: Boolean(s.success), network, steps };
   }
 
-  return { run, borrowedPayTo };
+  // What GET /judge shows before anyone presses the button, so a reader who can't (a fetch, a model, no JavaScript)
+  // still sees a result: the last run on this server; else Concordium's live answer about the borrowed-badge seller
+  // (read-only, nothing paid) and the buyer's latest sponsored payment to the real seller, read from the chain.
+  async function lastRun(base) {
+    if (last) return { source: 'run', at: last.at, steps: last.steps };
+    if (shown && now() - shown.at < 10 * 60 * 1000) return shown.value;
+    const fake = await identity.check({ resourceUrl: `${base}/demo/borrowed`, payTo: borrowedPayTo }).catch(() => null);
+    let paid = null;
+    try {
+      const r = await fetchImpl(`${proxy}/v0/accTransactions/${encodeURIComponent(buyer)}?limit=30&order=descending`, { signal: AbortSignal.timeout(8000) });
+      const t = r.ok ? ((await r.json()).transactions || []).map((x) => sponsoredPayment(x, sponsor)).find((p) => p?.ok && p.to === demo.payTo) : null;
+      if (t) paid = { transaction: t.tx, explorer: EXPLORER(t.tx), at: t.time, amount: `${t.amount} ${t.asset}`, fee_ccd: t.fee_ccd };
+    } catch { /* the chain's answer is optional here */ }
+    const value = { source: 'chain', at: new Date(now()).toISOString(), borrowed: fake?.agent ? { outcome: fake.agent.outcome, reason: fake.agent.reason ?? null, tokenId: fake.agent.tokenId ?? null } : null, paid };
+    shown = { at: now(), value };
+    return value;
+  }
+
+  return { run, lastRun, borrowedPayTo };
 }
 
 // The page: one button, the steps as they come back. Plain HTML, no outside scripts.
-export function judgePage() {
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// The last result, as HTML (escaped), for the page before the button is pressed.
+export function lastRunHtml(l) {
+  if (!l) return '';
+  if (l.source === 'run') {
+    const [b, v] = [l.steps.find((x) => x.step === 'borrowed'), l.steps.find((x) => x.step === 'verified')];
+    return `<section class="last"><h2>The last run (${escHtml(l.at.slice(0, 16).replace('T', ' '))} UTC)</h2><ol>`
+      + (b ? `<li><b>Seller 1</b>, borrowed badge of agent #${escHtml(b.badge?.tokenId)}: Concordium says <b>${escHtml(b.concordium?.outcome)}</b> (${escHtml(b.concordium?.reason)}).<br><span class="ok">${escHtml(b.decision)}</span></li>` : '')
+      + (v ? `<li><b>Seller 2</b>, the agent's own wallet: Concordium says <b>${escHtml(v.concordium?.agent?.outcome ?? v.concordium?.outcome)}</b>.<br><span class="${v.decision === 'paid' ? 'ok' : 'no'}">${escHtml(v.decision)}</span> ${escHtml(v.shown)}${v.explorer ? `<br>Transaction: <a href="${escHtml(v.explorer)}">${escHtml(v.transaction)}</a>` : ''}</li>` : '')
+      + '</ol></section>';
+  }
+  const b = l.borrowed;
+  const p = l.paid;
+  if (!b && !p) return '';
+  return `<section class="last"><h2>Without pressing the button</h2><ol>`
+    + (b ? `<li><b>Seller 1</b>, borrowed badge${b.tokenId ? ` of agent #${escHtml(b.tokenId)}` : ''}: Concordium says <b>${escHtml(b.outcome)}</b>${b.reason ? ` (${escHtml(b.reason)})` : ''}, asked just now (${escHtml(l.at.slice(0, 16).replace('T', ' '))} UTC). <span class="ok">An agent refuses it; nothing is signed.</span></li>` : '')
+    + (p ? `<li><b>Seller 2</b>, the agent's own wallet: the latest payment to it from this service's test buyer, on chain: ${escHtml(p.amount)} on ${escHtml(String(p.at).slice(0, 16).replace('T', ' '))} UTC, the fee (${escHtml(p.fee_ccd)} CCD) paid by this facilitator.<br>Transaction: <a href="${escHtml(p.explorer)}">${escHtml(p.transaction)}</a></li>` : '')
+    + '</ol></section>';
+}
+
+export function judgePage(last = null) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Verified by Concordium: try it</title>
 <style>
@@ -72,17 +115,18 @@ h1{font-size:1.6rem;margin:0 0 .5rem}p{color:var(--muted);margin:.4rem 0}
 button{margin:1.2rem 0;font:inherit;font-weight:600;padding:.8rem 1.4rem;border:0;border-radius:.5rem;background:var(--accent);color:#fff;cursor:pointer}
 button[disabled]{opacity:.5;cursor:default}
 ol{padding:0;list-style:none}li{border:1px solid var(--line);border-radius:.6rem;padding:1rem;margin:.8rem 0}
-.ok{color:var(--ok);font-weight:600}.no{color:var(--no);font-weight:600}code{font-size:.85em;word-break:break-all}a{color:var(--accent)}
+h2{font-size:1.1rem;margin:1.4rem 0 .2rem}.ok{color:var(--ok);font-weight:600}.no{color:var(--no);font-weight:600}code{font-size:.85em;word-break:break-all}a{color:var(--accent)}
 </style></head><body><main>
 <h1>Two sellers, one badge</h1>
 <p>An agent is about to pay two x402 sellers on Concordium testnet. Both show the same <b>Verified by Concordium</b> badge (agent #993). One of them borrowed it. Press the button: the agent asks Concordium about each seller, refuses one and pays the other, and you get the transaction to check on CCDExplorer. No wallet needed; this service pays 0.001 test CCD from its own testnet account, and the fee is sponsored.</p>
+${lastRunHtml(last)}
 <button id="go">Run it</button>
 <ol id="out"></ol>
 <script>
 const out=document.getElementById('out'),go=document.getElementById('go');
 const li=(html)=>{const e=document.createElement('li');e.innerHTML=html;out.appendChild(e);return e};
 const esc=(s)=>String(s??'').replace(/[&<>"]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-go.onclick=async()=>{go.disabled=true;out.innerHTML='';const wait=li('Asking Concordium about both sellers, then paying… (about 10 seconds)');
+go.onclick=async()=>{go.disabled=true;out.innerHTML='';document.querySelectorAll('.last').forEach((e)=>e.remove());const wait=li('Asking Concordium about both sellers, then paying… (about 10 seconds)');
  try{const r=await (await fetch('judge/run',{method:'POST'})).json();wait.remove();
   for(const s of r.steps||[]){
    if(s.step==='borrowed')li('<b>Seller 1</b> <code>'+esc(s.seller)+'</code><br>Badge of agent #'+esc(s.badge&&s.badge.tokenId)+', but it wants to be paid at <code>'+esc(s.payTo)+'</code>.<br>Concordium: <b>'+esc(s.concordium&&s.concordium.outcome)+'</b> ('+esc(s.concordium&&s.concordium.reason)+')<br><span class="'+(s.decision.startsWith('refused')?'ok':'no')+'">'+esc(s.decision)+'</span>');

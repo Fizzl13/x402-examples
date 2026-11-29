@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { AccountAddress, buildBasicAccountSigner } from '@concordium/web-sdk';
-import { createJudge, judgePage, BORROWED_PAY_TO } from '../src/judge.js';
+import { createJudge, judgePage, lastRunHtml, BORROWED_PAY_TO } from '../src/judge.js';
 import { createApp } from '../src/app.js';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -72,7 +72,8 @@ test('the routes: /judge page, /demo/borrowed never takes a payment, nothing wit
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
   };
-  const on = await serve({ buyer: BUYER, signer: key() });
+  const chain = async () => ({ ok: true, json: async () => ({ transactions: [] }) });
+  const on = await serve({ buyer: BUYER, signer: key(), fetchImpl: chain });
   try {
     const page = await fetch(`${on.base}/judge`);
     assert.equal(page.status, 200);
@@ -91,4 +92,32 @@ test('the routes: /judge page, /demo/borrowed never takes a payment, nothing wit
     assert.equal((await fetch(`${off.base}/demo/borrowed`)).status, 404);
   } finally { await off.close(); }
   assert.match(judgePage(), /No wallet needed/);
+});
+
+test('/judge shows a result before the button is pressed: the chain first, then the last run here', async () => {
+  const tx = (hash, to, amount) => ({ transactionHash: hash, blockTime: 1795940000, sponsor: { sponsor: SPONSOR, cost: '5000000' }, details: { type: 'transfer', outcome: 'success', transferSource: BUYER, transferDestination: to, transferAmount: amount } });
+  let asked = 0;
+  const fetchImpl = async (url) => { asked += 1; assert.match(url, new RegExp(`/v0/accTransactions/${BUYER}`)); return { ok: true, json: async () => ({ transactions: [tx('cc'.repeat(32), BORROWED_PAY_TO, '1000'), tx('dd'.repeat(32), WALLET, '1000')] }) }; };
+  const { j } = judgeWith({ fetchImpl });
+  const before = await j.lastRun('https://ccd-facilitator.fizzl.eu');
+  assert.equal(before.source, 'chain');
+  assert.equal(before.borrowed.outcome, 'mismatch', 'Concordium asked live about the borrowed-badge seller');
+  assert.equal(before.paid.transaction, 'dd'.repeat(32), 'the latest sponsored payment to the real seller, not to anyone else');
+  assert.equal(before.paid.amount, '0.001 CCD');
+  await j.lastRun('https://ccd-facilitator.fizzl.eu');
+  assert.equal(asked, 1, 'cached for ten minutes');
+  const html = lastRunHtml(before);
+  assert.match(html, /Without pressing the button/);
+  assert.match(html, /mismatch/);
+  assert.match(html, /ccdexplorer\.io\/testnet\/transaction\/dddd/);
+  const r = await j.run('https://ccd-facilitator.fizzl.eu', 'v1');
+  assert.equal(r.ok, true);
+  const after = await j.lastRun('https://ccd-facilitator.fizzl.eu');
+  assert.equal(after.source, 'run');
+  const page = judgePage(after);
+  assert.match(page, /The last run/);
+  assert.match(page, /refused: nothing signed, nothing paid/);
+  assert.match(page, /abababab/);
+  assert.equal(lastRunHtml(null), '');
+  assert.ok(!lastRunHtml({ source: 'chain', at: '2026-11-29T11:00:00Z', borrowed: { outcome: '<img src=x onerror=1>' }, paid: null }).includes('<img'), 'escaped');
 });
