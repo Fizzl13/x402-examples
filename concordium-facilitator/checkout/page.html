@@ -163,7 +163,7 @@
   const api = async (method, path, body) => {
     const r = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Stop(j.message || j.error || `HTTP ${r.status}`);
+    if (!r.ok) throw Object.assign(new Stop(j.message || j.error || `HTTP ${r.status}`), { body: j });
     return j;
   };
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -274,6 +274,7 @@
     };
   }
   const header = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+  let warnedFor = null;
   async function pay() {
     $("log").innerHTML = ""; $("payBtn").disabled = true;
     let w = null;
@@ -286,6 +287,13 @@
       if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(w.account || "")) throw new Stop("No Concordium account was shared.");
       log(`Account ${short(w.account)}`);
       const extensions = {};
+      // The Concordium app proves with its own pick of account (its first one, seen 29 Nov 2026), whichever account
+      // is connected. Once we know which account that is, ask for it before the proof.
+      const proves = C.facts.length ? store.get(`fizzl-checkout:${NET}:proof-account`, "") : "";
+      if (proves && proves !== w.account && warnedFor !== w.account) {
+        warnedFor = w.account; // asked once; connecting the same account again goes ahead (another wallet may prove with it)
+        throw Object.assign(new Stop(`Your Concordium app proves with account ${short(proves)}. Pay from that account: tap the button below and connect ${short(proves)} in the app.`), { switchTo: proves });
+      }
       if (C.facts.length) {
         const r = await api("GET", `/checkout/request?id=${encodeURIComponent(C.id)}&account=${w.account}`);
         log(`Approve the proof in your wallet: ${C.facts.map((f) => f.words).join(", ")}. If it asks which account, pick ${short(w.account)}: the proof must come from the account that pays.`, "warn");
@@ -294,7 +302,16 @@
         extensions["concordium-buyer-proof"] = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account: w.account, proves: r.facts, challenge: r.challenge, created: new Date().toISOString(), presentation };
         log("Proof made.", "ok");
       }
-      const p = await api("POST", "/prepare", { paymentRequirements: requirements, sender: w.account, resource: C.url, extensions });
+      let p;
+      try { p = await api("POST", "/prepare", { paymentRequirements: requirements, sender: w.account, resource: C.url, extensions }); } catch (e) {
+        const other = e?.body?.extensions?.["concordium-buyer-proof"]?.credentialAccount;
+        if (other && other !== w.account) {
+          store.set(`fizzl-checkout:${NET}:proof-account`, other);
+          throw Object.assign(new Stop(`Your Concordium app made the proof with account ${short(other)}, not with ${short(w.account)}. Nothing was paid. Pay from ${short(other)}: tap the button below and connect that account in the app.`), { switchTo: other });
+        }
+        throw e;
+      }
+      if (C.facts.length) store.set(`fizzl-checkout:${NET}:proof-account`, w.account);
       log("Approve the payment in your wallet. The fee is paid by Fizzl.", "warn");
       const tx = window.ConcordiumSdk.Transaction.signableFromJSON(p.transaction);
       const hash = await w.send(tx);
@@ -320,6 +337,7 @@
     } catch (err) {
       log(err instanceof Stop ? err.message : `Something went wrong: ${err?.message || err}`, "bad");
       $("payBtn").disabled = false;
+      if (err?.switchTo) $("payBtn").textContent = `Connect ${short(err.switchTo)} and pay`;
     } finally { w?.close?.(); }
   }
   function buyer() {
