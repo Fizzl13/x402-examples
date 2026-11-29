@@ -12,9 +12,10 @@ const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const SELLER = '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3';
 const sponsor = { address: AccountAddress.fromBuffer(Buffer.alloc(32, 9)).address, signer: buildBasicAccountSigner(generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32).toString('hex')) };
 
-test('the client is the last X-Forwarded-For entry (the one our proxy appends), else the socket', () => {
+test('the client: X-Real-IP (Railway\'s edge), else the last X-Forwarded-For entry, else the socket', () => {
   assert.equal(clientOf({ headers: { 'x-forwarded-for': '1.1.1.1, 2.2.2.2, 9.9.9.9' } }), '9.9.9.9');
   assert.equal(clientOf({ headers: { 'x-forwarded-for': ' 9.9.9.9 ' } }), '9.9.9.9');
+  assert.equal(clientOf({ headers: { 'x-real-ip': '84.105.93.175', 'x-forwarded-for': '1.1.1.1, 152.233.30.101' } }), '84.105.93.175', 'Railway: X-Real-IP first');
   assert.equal(clientOf({ headers: {}, socket: { remoteAddress: '::1' } }), '::1');
   assert.equal(clientOf({ headers: {} }), 'unknown');
 });
