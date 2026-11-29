@@ -4,9 +4,11 @@
 before the agent signs, check again when the payment settles (and pay its fee), and keep the owner in charge.
 1. **https://ccd-facilitator.fizzl.eu/judge**: two sellers with the same badge; one is refused, one is paid. The
    page shows the latest result without pressing anything; the button runs it again (testnet, no wallet).
-2. **https://fizzl.eu/concordium/proof/**: 9 claims, 123 checks on 28 transactions, re-read from Concordium; readable
+2. **https://fizzl.eu/concordium/proof/**: 9 claims, 129 checks on 29 transactions, re-read from Concordium; readable
    without JavaScript too.
 3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: MIT, `npm test`.
+4. New on 29 Nov, **[Fizzl Checkout](https://concordium-preview-mainnet-production.up.railway.app/checkout)**: a pay link in a minute; the buyer proves 18+ (or EU) with zero knowledge
+   in the Concordium app and pays CCD, fee sponsored. First payment on mainnet: [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062).
 
 Honest status on 29 Nov: it runs on mainnet and testnet, but every mainnet payment so far is our own (the buyer
 `4qqr…` is Fizzl's test account, the seller `45R4…` is Fizzl). Payments by others are counted live on the proof page.
@@ -72,7 +74,7 @@ zero-knowledge facts about seller and buyer.
    replay): the daily results, 8 of 8 refused on each of 25, 26 and 27 Nov, are in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
 2. **https://fizzl.eu/concordium/proof/**: every on-chain claim below, re-read from Concordium in your browser when the
    page opens (CCDScan's API, the wallet proxy, the Agent Registry's own badge check; no server of ours is asked):
-   on 29 Nov all 9 claims hold (123 checks), including the sponsor that paid each fee, the refund paired with its payment by
+   on 29 Nov all 9 claims hold (129 checks), including the sponsor that paid each fee, the refund paired with its payment by
    the memo, the agent's payment before its owner revoked the mandate, and a Stellar key bound with CIS-8.
 3. https://fizzl.eu/concordium/ → *Check a record*: your browser checks an x402 seller's daily record against the root
    anchored on Concordium mainnet that day.
@@ -88,7 +90,7 @@ zero-knowledge facts about seller and buyer.
 
 | Part | Repo and path | Tests |
 |---|---|---|
-| The facilitator: the scheme, sponsor first, the seller and buying-agent checks at settlement, fee deposits, mandates, the judge's run | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-facilitator/src/` (`scheme.js`, `sponsor-first.js`, `identity.js`, `proof.js`, `mandate.js`, `fees.js`, `judge.js`) | 107 |
+| The facilitator: the scheme, sponsor first, the seller and buying-agent checks at settlement, fee deposits, mandates, the judge's run, Fizzl Checkout (`checkout/`) | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-facilitator/src/` (`scheme.js`, `sponsor-first.js`, `identity.js`, `proof.js`, `mandate.js`, `fees.js`, `judge.js`) | 107 |
 | The seller check before paying: badge, card, `payTo`, CIS-8 keys, ZK seller proof, receipts, refunds, lock destinations | [x402-doctor](https://github.com/Fizzl13/x402-doctor) `lib/concordium-*.js` | 1,126 (whole suite) |
 | The Agent Wallet: pay from a Concordium wallet or the app, badges in search, the owner's Concordium ID, an agent's own badge, spending rules, refunds | [x402-examples](https://github.com/Fizzl13/x402-examples) `wallet-server/` | 254 |
 | The pay guard: the owner's pinned rules before `pay_x402` and before ccd-signer | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-pay-guard/` | 28 |
@@ -280,6 +282,14 @@ payment, the server delivers. Three things go wrong today:
 
 ### 4. Used by real products, approved by a person
 
+- **Fizzl Checkout (Verify & Pay, new on 29 Nov):** a seller makes a pay link at [/checkout](https://concordium-preview-mainnet-production.up.railway.app/checkout) (an app for the
+  phone's home screen): a title, a price in euro or CCD, the account to pay, and what the buyer must prove (18 or older,
+  living in the EU, an EU citizen, a valid ID, not from an embargoed country). The buyer opens the link, the Concordium
+  app proves the facts with zero knowledge for the account that pays, and pays; our facilitator sponsors the fee and
+  checks the proof again when it settles. The seller learns only that the facts hold. An agent pays the same link as a
+  plain x402 endpoint (`extra.buyerProof`). Links are signed, nothing is stored; a euro price uses the chain's own CCD
+  rate. First mainnet payment, from an iPhone: [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062) (1 CCD
+  between our own two accounts). Code: `concordium-facilitator/checkout/`.
 - **Fizzl Agent Wallet:** an AI agent asks to pay (`pay_x402` over MCP); the owner gets a link, connects the
   Concordium Wallet for Web or scans a QR code with the Concordium app on their phone (WalletConnect), proves what
   the seller asks once, the page checks the prepared transaction is exactly that payment, and the wallet sends it.
@@ -471,6 +481,7 @@ Every row is re-read from Concordium when you open https://fizzl.eu/concordium/p
 | The agent pays on its own with that mandate: the facilitator checked the owner's registry, the credential's status, the proofs and today's total before it sponsored the fee; then the agent refused itself a payment over its limit | testnet | [c5cec1be…](https://ccdexplorer.io/testnet/transaction/c5cec1be8153c270fc91f4503de0f74c7d58a77f54c356413036d87e9077f4bf) |
 | The owner's mandate registry on mainnet (<10109,0>, Concordium Wallet for Web) and a mandate in it | **mainnet** | [a261e892…](https://ccdexplorer.io/mainnet/transaction/a261e892e3816c6708c3db35cf76b7e6beda22df0f9e96dce6c5c9c951793e4b), [3e03bde4…](https://ccdexplorer.io/mainnet/transaction/3e03bde4f1dd212ea89f35c65ab90711e140c9b1f7fe70853e6fe91ad4d39a74) |
 | The kill switch from a phone: the owner approved the revocation in the Concordium app (WalletConnect), the fee paid by our sponsor, so it cost the owner nothing | **mainnet** | [c513cbe8…](https://ccdexplorer.io/mainnet/transaction/c513cbe8f8eed8491b28618a052f648bc6d2ed5d51dc83395ca6f6fcce665f24) |
+| Fizzl Checkout: an 18+ proof with zero knowledge, then 1 CCD from the Concordium app on an iPhone, the fee sponsored (our own accounts; the app proves with its first account, so they swap roles) | **mainnet** | [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062) |
 | A payment at a real product: x402 Doctor's fix, 20 CCD ($0.05) from the Agent Wallet, approved on a phone, 28 Nov 2026 after the release | **mainnet** | [b0909b0f…](https://ccdexplorer.io/mainnet/transaction/b0909b0f3e421e198b97b35e65ccdfe9152da678ad1570f129eaff3b4cc25770) |
 | x402 Doctor registered, card pinned, Base key bound | **mainnet** | [e86da1f3…](https://ccdexplorer.io/mainnet/transaction/e86da1f3f49daf1898a488b7f2532b00793b5990f3b6bc826f339959015234d6), [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00), [6ba997ca…](https://ccdexplorer.io/mainnet/transaction/6ba997caf1691b4511d254cead6461f2fae5f011f93155315ae8758052ea4ae3) |
 
