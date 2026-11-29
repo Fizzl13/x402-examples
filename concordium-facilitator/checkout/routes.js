@@ -152,7 +152,9 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
       // The till: the seller types an amount, the buyer scans the QR, the screen says "Paid".
       if (req.method === 'GET' && (path === '/checkout/till' || path === '/checkout/kassa')) {
         res.writeHead(200, HTML_HEADERS);
-        return res.end(page('till', {}));
+        // Today's chain rate (microCCD per euro), so the till shows the other currency under the amount.
+        const [perEuro = null] = await prices.rates().catch(() => []);
+        return res.end(page('till', { perEuro }));
       }
       if (req.method === 'GET' && ASSETS[path]) {
         const [type, body] = ASSETS[path];

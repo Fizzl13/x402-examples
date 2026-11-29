@@ -257,6 +257,7 @@ test('the till: its page, and /checkout/status says "paid" only once a payment t
   assert.equal(page.status, 200);
   assert.match(page.body, /"mode":"till"/);
   assert.match(page.body, /id="tillKeys"/);
+  assert.match(page.body, /"perEuro":400000000/, 'the rate, for the other currency under the amount');
   assert.equal((await call('/checkout/kassa')).status, 200);
 
   const id = signCheckout(SECRET, TESTNET, normalise({ title: 'Coffee · 21:40:05', payTo: SELLER, price: '2.5', currency: 'EUR', facts: [] }));

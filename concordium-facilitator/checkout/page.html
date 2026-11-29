@@ -112,6 +112,7 @@
   <section id="till" hidden>
     <div class="card" id="tillPad">
       <h2>Till</h2>
+      <div class="dim" id="tillOther" hidden style="font-size:14px;margin-bottom:-6px"></div>
       <div class="price" id="tillAmount" style="font-size:44px">€0</div>
       <div class="row">
         <label>Currency<select id="tillCur"><option>EUR</option><option>CCD</option></select></label>
@@ -126,6 +127,7 @@
     </div>
     <div class="card" id="tillShow" hidden style="text-align:center;justify-items:center">
       <h2 id="tillShowWhat"></h2>
+      <div class="dim" id="tillShowOther" style="font-size:14px;margin-bottom:-6px"></div>
       <div class="price" id="tillShowAmount" style="font-size:40px"></div>
       <img class="qr" id="tillQr" alt="QR code to pay" style="width:min(320px,80vw);height:auto">
       <p class="dim" id="tillState">Scan with your phone camera, then pay in the Concordium app. Waiting for the payment…</p>
@@ -443,9 +445,24 @@
     let digits = "";
     let timer = null;
     const cur = () => $("tillCur").value;
+    // The other currency, small above the amount, at the chain's own rate (what a euro link asks: rounded up the same
+    // way as the facilitator does).
+    const nl = (n, max) => n.toLocaleString("nl-NL", { maximumFractionDigits: max });
+    const other = () => {
+      const n = Number((digits || "0").replace(",", "."));
+      if (!C.perEuro || !(n > 0)) return "";
+      if (cur() === "EUR") {
+        const micro = n * C.perEuro;
+        const step = micro < 10_000_000 ? 10_000 : 1_000_000;
+        return `≈ ${nl(Math.ceil(micro / step - 1e-9) * step / 1e6, 2)} CCD`;
+      }
+      return `≈ €${(n * 1e6 / C.perEuro).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
     const shown = () => {
       const v = digits || "0";
       $("tillAmount").textContent = cur() === "EUR" ? `€${v}` : `${v} CCD`;
+      $("tillOther").textContent = other();
+      $("tillOther").hidden = !$("tillOther").textContent;
     };
     const press = (k) => {
       if (k === "⌫") digits = digits.slice(0, -1);
@@ -482,6 +499,7 @@
         store.set(`fizzl-checkout:${NET}:tillAdult`, $("tillAdult").checked);
         $("tillShowWhat").textContent = what;
         $("tillShowAmount").textContent = $("tillAmount").textContent;
+        $("tillShowOther").textContent = other();
         $("tillQr").src = await qrOf(l.url);
         $("tillState").textContent = "Scan with your phone camera, then pay in the Concordium app. Waiting for the payment…";
         $("tillPad").hidden = true; $("tillShow").hidden = false;
