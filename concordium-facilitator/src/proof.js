@@ -80,7 +80,12 @@ async function checkPresentation({ vp, challenge, account, node, verify, now, wh
   if (account !== null) {
     const info = await node.accountInfo(account).catch(() => null);
     if (!info) return { status: 'invalid', reason: `the ${whose === 'paying account' ? 'paying' : 'payTo'} account could not be read` };
-    if (!credIdsOf(info).includes(credential)) return { status: 'invalid', reason: `the proof comes from a credential that is not the ${whose === 'paying account' ? 'paying' : 'payTo'} account's` };
+    if (!credIdsOf(info).includes(credential)) {
+      // Name the account the proof did come from, so a person with several accounts in one wallet knows what to pick.
+      const other = node.accountOfCredential ? await node.accountOfCredential(credential).catch(() => null) : null;
+      const which = whose === 'paying account' ? 'paying' : 'payTo';
+      return { status: 'invalid', reason: `the proof comes from a credential that is not the ${which} account's${other ? ` (it is account ${other.slice(0, 4)}…${other.slice(-4)}'s: make the proof with ${account.slice(0, 4)}…${account.slice(-4)}, the account that ${which === 'paying' ? 'pays' : 'is paid'})` : ''}`, ...(other ? { credentialAccount: other } : {}) };
+    }
   }
   const statements = (verified.credentialStatements || []).flatMap((c) => c?.statement || []);
   const facts = factsOf(statements, now());

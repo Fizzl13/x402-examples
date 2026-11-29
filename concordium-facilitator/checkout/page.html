@@ -288,7 +288,7 @@
       const extensions = {};
       if (C.facts.length) {
         const r = await api("GET", `/checkout/request?id=${encodeURIComponent(C.id)}&account=${w.account}`);
-        log(`Approve the proof in your wallet: ${C.facts.map((f) => f.words).join(", ")}.`, "warn");
+        log(`Approve the proof in your wallet: ${C.facts.map((f) => f.words).join(", ")}. If it asks which account, pick ${short(w.account)}: the proof must come from the account that pays.`, "warn");
         const vp = await w.prove(r.challenge, r.statements);
         const presentation = typeof vp === "string" ? JSON.parse(vp) : JSON.parse(typeof vp?.toString === "function" && vp.toString() !== "[object Object]" ? vp.toString() : JSON.stringify(vp));
         extensions["concordium-buyer-proof"] = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account: w.account, proves: r.facts, challenge: r.challenge, created: new Date().toISOString(), presentation };

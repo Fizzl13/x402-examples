@@ -1,5 +1,5 @@
 // The chain reads and writes the facilitator needs (src/scheme.js), over a Concordium node's gRPC API.
-import { AccountAddress, TransactionHash, TransactionKindString } from '@concordium/web-sdk';
+import { AccountAddress, CredentialRegistrationId, TransactionHash, TransactionKindString } from '@concordium/web-sdk';
 import { ConcordiumGRPCNodeClient, credentials } from '@concordium/web-sdk/nodejs';
 import { Cbor, CborAccountAddress, Token, TokenAmount, TokenId } from '@concordium/web-sdk/plt';
 import { memoText } from './sponsor-first.js';
@@ -34,6 +34,11 @@ export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000,
     grpc,
     identityProviders() { return grpc.getIdentityProviders(); },
     async accountInfo(a) { try { return await again(() => grpc.getAccountInfo(addr(a))); } catch { return null; } },
+    // The account a credential belongs to (its base58 address), or null: a credential registration id is also an
+    // account identifier on the node.
+    async accountOfCredential(credId) {
+      try { return AccountAddress.toBase58((await again(() => grpc.getAccountInfo(CredentialRegistrationId.fromHexString(String(credId))))).accountAddress); } catch { return null; }
+    },
     async nextNonce(a) { return (await again(() => grpc.getNextAccountNonce(addr(a)))).nonce.value; },
     async balance(a, asset) {
       const info = await again(() => grpc.getAccountInfo(addr(a)));
