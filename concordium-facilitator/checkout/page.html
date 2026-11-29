@@ -121,6 +121,7 @@
       </div>
       <p class="dim" id="bWhy" hidden>The seller learns only that this is true. Your Concordium identity (checked once by a regulated identity provider) proves it, without showing your name, birthday or country.</p>
       <label class="check" id="bRememberRow" hidden><input type="checkbox" id="bRemember" checked> <span id="bRememberText"></span></label>
+      <div id="iosOther" class="dim" hidden style="display:grid;gap:8px"><span>On iPhone, open this page in <b>Safari</b> to pay with the Concordium app.</span><button type="button" class="ghost" id="copyPayLink">Copy this link for Safari</button></div>
       <button id="payBtn">Pay with Concordium</button>
       <div id="wc" style="display:grid;gap:10px;justify-items:center"></div>
       <div class="log" id="log"></div>
@@ -147,6 +148,9 @@
   const NET = C.net;
   const NETWORK_ID = `ccd:${GENESIS[NET]}`;
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  // Chrome, Firefox, Edge or Opera on iPhone: WalletConnect did not start there for a buyer (29 Nov 2026) while Safari
+  // on the same phone did, so those get a hint to open the link in Safari.
+  const IOS_OTHER = IOS && /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
   const MOBILE = IOS || /Android/.test(navigator.userAgent);
   const appConnect = (uri) => `${IOS ? "concordiumwallet" : "cryptox-wc"}://wc?uri=${encodeURIComponent(uri)}`;
   const appOpen = (rid) => IOS ? "concordiumwallet://" : rid ? `cryptox-wc://r?requestId=${rid}` : "cryptox-wc://";
@@ -251,10 +255,13 @@
   async function phoneWallet() {
     if (!C.walletConnect) throw new Stop("No Concordium Wallet for Web in this browser, and the Concordium app can't connect here (no WalletConnect id). Open this page in a browser with Concordium Wallet for Web.");
     const [SignClient] = await Promise.all([loadScript("/checkout/concordium-wc.js", "WalletConnectSignClient"), loadScript("/checkout/concordium.js", "ConcordiumSdk")]);
-    const client = await within(20000, SignClient.init({ projectId: C.walletConnect, telemetryEnabled: false, metadata: { name: "Fizzl Checkout", description: C.title || "Fizzl Checkout", url: location.origin, icons: [`${location.origin}/checkout/icon-192.png`] } }), "WalletConnect did not answer (20 s)");
+    // 40 s for each step (a slow phone connection), and the step and the error behind it, so a screenshot says which.
+    const started = SignClient.init({ projectId: C.walletConnect, telemetryEnabled: false, metadata: { name: "Fizzl Checkout", description: C.title || "Fizzl Checkout", url: location.origin, icons: [`${location.origin}/checkout/icon-192.png`] } });
+    const client = await within(40000, started.catch((e) => { throw new Stop(`WalletConnect did not start: ${e?.message || e}${IOS_OTHER ? ". Open this page in Safari." : ""}`); }), `WalletConnect did not start (40 s)${IOS_OTHER ? ". Open this page in Safari." : ""}`);
     let rid = null;
     client.on("session_request_sent", (e) => { rid = e?.id ?? null; });
-    const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [NETWORK_ID], methods: ["request_verifiable_presentation", "sign_and_send_sponsored_transaction"], events: [] } } }), "WalletConnect did not answer (20 s)");
+    const linked = client.connect({ optionalNamespaces: { ccd: { chains: [NETWORK_ID], methods: ["request_verifiable_presentation", "sign_and_send_sponsored_transaction"], events: [] } } });
+    const { uri, approval } = await within(40000, linked.catch((e) => { throw new Stop(`WalletConnect could not make a link to the app: ${e?.message || e}${IOS_OTHER ? ". Open this page in Safari." : ""}`); }), `WalletConnect could not make a link to the app (40 s)${IOS_OTHER ? ". Open this page in Safari." : ""}`);
     showWc(MOBILE
       ? `<a class="btn" href="${appConnect(uri)}">Open the Concordium app</a><p class="dim">Or scan this from another phone:</p><img class="qr" alt="QR code" src="${window.WalletConnectQr(uri)}">`
       : `<p class="dim">Scan with the Concordium app (${NET}): Scan QR on its accounts screen.</p><img class="qr" alt="QR code" src="${window.WalletConnectQr(uri)}">`);
@@ -388,6 +395,13 @@
     }
     if (!C.requirements) { $("payBtn").disabled = true; log("The CCD/euro rate could not be read just now. Reload in a minute.", "warn"); }
     $("payBtn").onclick = pay;
+    if (IOS_OTHER && !window.concordium) {
+      $("iosOther").hidden = false;
+      $("copyPayLink").onclick = async () => {
+        try { await navigator.clipboard.writeText(location.href); $("copyPayLink").textContent = "Copied: paste it in Safari"; }
+        catch { $("copyPayLink").textContent = location.href; }
+      };
+    }
   }
   if (C.mode === "buyer") buyer(); else seller();
 })();
