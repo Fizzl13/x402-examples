@@ -1,6 +1,6 @@
 # Trusted payments for AI agents on Concordium
 
-**Released on 28 Nov 2026: the code is public in [x402-examples#571](https://github.com/Fizzl13/x402-examples/pull/571), [x402-doctor#673](https://github.com/Fizzl13/x402-doctor/pull/673), [ichimoku-signal#276](https://github.com/Fizzl13/ichimoku-signal/pull/276) and [fizzl.eu#256](https://github.com/Fizzl13/fizzl.eu/pull/256), and running on mainnet and testnet. Facts and links checked on 25 and 28 Nov 2026.**
+**Released on 28 Nov 2026: the code is public in [x402-examples#571](https://github.com/Fizzl13/x402-examples/pull/571), [x402-doctor#673](https://github.com/Fizzl13/x402-doctor/pull/673), [Ichimoku signal's Concordium code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/ichimoku-signal) and [fizzl.eu#256](https://github.com/Fizzl13/fizzl.eu/pull/256), and running on mainnet and testnet. Facts and links checked on 25 and 28 Nov 2026.**
 
 **In one minute**
 
@@ -80,7 +80,7 @@ zero-knowledge facts about seller and buyer.
 | The Agent Wallet: pay from a Concordium wallet or the app, badges in search, the owner's Concordium ID, an agent's own badge, spending rules, refunds | [x402-examples](https://github.com/Fizzl13/x402-examples) `wallet-server/` | 254 |
 | The pay guard: the owner's pinned rules before `pay_x402` and before ccd-signer | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-pay-guard/` | 28 |
 | The exam's Concordium sellers (real Doctor check, simulated registry) | [x402-examples](https://github.com/Fizzl13/x402-examples) `agent-safety-bench/` | in its suite |
-| Token and CCD payments at a second product | [ichimoku-signal](https://github.com/Fizzl13/ichimoku-signal) `concordium-pay.js`, `concordium-ccd.js` | 394 (whole suite) |
+| Token and CCD payments at a second product | [ichimoku-signal](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/ichimoku-signal) `concordium-pay.js`, `concordium-ccd.js` | 394 (whole suite) |
 
 ![The stack](stack.svg)
 
