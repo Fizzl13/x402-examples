@@ -61,7 +61,7 @@ zero-knowledge facts about seller and buyer.
   sellers they do not run (26 Nov), passed x402 Doctor on mainnet, its Base payout bound to its owner in CIS-8
   ([their check](https://github.com/jiahaoc040-ai/veriflow/blob/64a1967/JUDGES.md#L32)).
 - **A credible path to production: it is already there.** The same stack runs on mainnet: the first outside payment on 29 Nov
-  ([a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd), Fizzl Checkout, an 18+ proof), the rest our own test payments (the buyer `4qqr…` is Fizzl's account): x402
+  ([a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd), Fizzl Checkout, an 18+ proof; the same buyer paid twice more that evening, [8d20b7c0…](https://ccdexplorer.io/mainnet/transaction/8d20b7c0b779aeb1299831130b9a9cfe6cde130e5706dc0d161f1c4d6f6bd4aa) and [1fd42c38…](https://ccdexplorer.io/mainnet/transaction/1fd42c38bc58c8f9fd732d09caca476a74f0885f7fd6949e6d3b824ec7327e2d)), the rest our own test payments (the buyer `4qqr…` is Fizzl's account): x402
   payments in real CCD,
   two approved in the Concordium app on an iPhone, one by an agent under a mandate its owner then revoked from the
   phone, a refund found by its memo, and a daily anchor of the x402 Trust Index. Sellers pay their own fees after three
@@ -293,6 +293,16 @@ payment, the server delivers. Three things go wrong today:
   plain x402 endpoint (`extra.buyerProof`). Links are signed, nothing is stored; a euro price uses the chain's own CCD
   rate. First mainnet payment, from an iPhone: [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062) (1 CCD
   between our own two accounts). Code: `concordium-facilitator/checkout/`.
+  Built further the same evening from what the first outside users asked:
+  - **One approval after the first purchase.** The buyer can leave "Remember my proof" ticked: the facilitator keeps the
+    proof for that account for 30 days, checks it against the chain again on every use, and every later purchase is
+    only the payment, on any device and with any seller. The first purchase stays two approvals, because the
+    Concordium app asks for the proof and the payment separately.
+  - **A till for the counter** ([/checkout/kassa](https://checkout.fizzl.eu/checkout/kassa)): the seller types an amount
+    in euro or CCD (the other currency shown small above it, at the chain's rate), the buyer scans the QR code, and the
+    screen shows "Paid" a few seconds after the facilitator settles.
+  - **Phones:** a big "Open the Concordium app to pay 1 CCD" button after the proof, and on an iPhone outside Safari a
+    hint to open the link in Safari.
 - **Fizzl Agent Wallet:** an AI agent asks to pay (`pay_x402` over MCP); the owner gets a link, connects the
   Concordium Wallet for Web or scans a QR code with the Concordium app on their phone (WalletConnect), proves what
   the seller asks once, the page checks the prepared transaction is exactly that payment, and the wallet sends it.
