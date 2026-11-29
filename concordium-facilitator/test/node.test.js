@@ -2,7 +2,7 @@
 // errors, and a second failure, are passed on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTransient, retryTransient } from '../src/node.js';
+import { createNode, isNotFound, isTransient, retryTransient } from '../src/node.js';
 
 const nap = { pauseMs: 0, sleep: async () => {} };
 
@@ -32,4 +32,56 @@ test('what counts as transient', () => {
   assert.ok(isTransient(new Error('read ECONNRESET')));
   assert.ok(!isTransient(new Error('Received HTTP status code 404')));
   assert.ok(!isTransient(new Error('insufficient funds')));
+});
+
+test('the SDK names its gRPC status: UNAVAILABLE is transient, NOT_FOUND is not', () => {
+  assert.ok(isTransient({ code: 'UNAVAILABLE', message: 'No connection established. Last error: Error: read ECONNRESET' }));
+  assert.ok(!isTransient({ code: 'NOT_FOUND', message: 'account or block not found.' }));
+  assert.ok(isNotFound({ code: 'NOT_FOUND' }));
+  assert.ok(!isNotFound({ code: 'UNAVAILABLE' }));
+});
+
+// A fake SDK client per channel: `answers` says what each channel's getAccountInfo does.
+function fakeChannels(answers) {
+  const opened = [];
+  const connect = () => {
+    const i = opened.length;
+    const ch = { closed: false, client: { _transport: { close() { ch.closed = true; } } }, async getAccountInfo() { return answers(i); } };
+    opened.push(ch);
+    return ch;
+  };
+  return { opened, connect };
+}
+const A = '45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J';
+
+test('accountExists: true, false only when the node says NOT_FOUND, and a throw when the node is down', async () => {
+  const ok = createNode(fakeChannels(() => ({ accountAddress: A })));
+  assert.equal(await ok.accountExists(A), true);
+  const missing = createNode(fakeChannels(() => { throw Object.assign(new Error('account or block not found.'), { code: 'NOT_FOUND' }); }));
+  assert.equal(await missing.accountExists(A), false);
+  const down = createNode(fakeChannels(() => { throw Object.assign(new Error('No connection established'), { code: 'UNAVAILABLE' }); }));
+  await assert.rejects(down.accountExists(A), (e) => e.unavailable === true && /could not be asked/.test(e.message));
+  assert.equal(await down.accountInfo(A), null); // the old answer for callers that only want the info
+});
+
+test('a channel that keeps failing is replaced (at most once a minute), and the next call uses the new one', async () => {
+  let t = 1_000_000;
+  const f = fakeChannels((i) => { if (i === 0) throw Object.assign(new Error('No connection established'), { code: 'UNAVAILABLE' }); return { accountAddress: A }; });
+  const n = createNode({ connect: f.connect, now: () => t });
+  const first = n.grpc;
+  await assert.rejects(n.accountExists(A));
+  assert.equal(f.opened.length, 2);
+  assert.ok(!first.closed); // closed two minutes later, so a payment in flight on it can finish
+  assert.notEqual(n.grpc, first);
+  assert.equal(await n.accountExists(A), true);
+
+  // Within the minute a second broken channel is not replaced again.
+  const g = fakeChannels(() => { throw Object.assign(new Error('No connection established'), { code: 'UNAVAILABLE' }); });
+  const m = createNode({ connect: g.connect, now: () => t });
+  await assert.rejects(m.accountExists(A));
+  await assert.rejects(m.accountExists(A));
+  assert.equal(g.opened.length, 2);
+  t += 61_000;
+  await assert.rejects(m.accountExists(A));
+  assert.equal(g.opened.length, 3);
 });

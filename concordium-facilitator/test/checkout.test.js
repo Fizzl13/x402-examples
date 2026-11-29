@@ -212,3 +212,23 @@ test('on checkout.<domain> the root opens the app; elsewhere it stays the facili
     await s.close();
   }
 });
+
+test('a node that cannot be asked: a new link gets 503 "node unavailable", not "no such account", and it is not cached', async () => {
+  let down = true;
+  const s = await serve({ node: { accountExists: async (a) => { if (down) throw Object.assign(new Error('the Concordium node could not be asked'), { unavailable: true }); return a === SELLER; } } });
+  try {
+    const body = { title: 'Test link', price: '1', currency: 'CCD', payTo: SELLER, facts: [] };
+    const r = await s.post('/checkout/new', body);
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('retry-after'), '60');
+    const j = await r.json();
+    assert.equal(j.error, 'node_unavailable');
+    assert.match(j.message, /can't be reached just now/);
+    assert.doesNotMatch(j.message, /no such account/);
+    down = false;
+    assert.equal((await s.post('/checkout/new', body)).status, 200);
+    const other = await s.post('/checkout/new', { ...body, payTo: BUYER });
+    assert.equal(other.status, 400);
+    assert.match((await other.json()).message, /no such account/);
+  } finally { await s.close(); }
+});

@@ -7,10 +7,13 @@ import { memoText } from './sponsor-first.js';
 // A node (or the proxy in front of it) that is briefly unavailable answers gRPC UNAVAILABLE, e.g. "Received HTTP
 // status code 502" (the daily testnet check failed that way on 9 Nov 2026). Reads and the wait for finalization are
 // asked once more after a short pause; sending a transaction never is, so nothing is submitted twice.
+// The SDK's errors carry the gRPC status by name ('UNAVAILABLE'), older ones by number (14).
 export function isTransient(err) {
   const text = String(err?.message ?? err ?? '');
-  return err?.code === 14 || /UNAVAILABLE|Received HTTP status code 50[234]|ECONNRESET|socket hang up/i.test(text);
+  return err?.code === 14 || err?.code === 'UNAVAILABLE' || /UNAVAILABLE|No connection established|Received HTTP status code 50[234]|ECONNRESET|socket hang up/i.test(text);
 }
+// The node's answer for an account (or block) it doesn't know.
+export function isNotFound(err) { return err?.code === 'NOT_FOUND' || err?.code === 5; }
 export async function retryTransient(fn, { pauseMs = 1500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   try {
     return await fn();
@@ -21,9 +24,25 @@ export async function retryTransient(fn, { pauseMs = 1500, sleep = (ms) => new P
   }
 }
 
-export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000, timeoutMs = 15_000, finalizeMs = 60_000 } = {}) {
-  const grpc = new ConcordiumGRPCNodeClient(host, Number(port), credentials.createSsl(), { timeout: timeoutMs });
-  const again = retryTransient;
+// A channel that keeps failing after the retry (it stays broken until the process restarts, as mainnet's did on
+// 29 Nov 2026) is replaced by a new one, at most once a minute: the next call connects afresh.
+export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000, timeoutMs = 15_000, finalizeMs = 60_000, connect = null, now = () => Date.now() } = {}) {
+  const open = connect ?? (() => new ConcordiumGRPCNodeClient(host, Number(port), credentials.createSsl(), { timeout: timeoutMs }));
+  let grpc = open();
+  let renewedAt = 0;
+  function renew() {
+    if (now() - renewedAt < 60_000) return;
+    renewedAt = now();
+    const old = grpc;
+    grpc = open();
+    tokens.clear(); // a Token keeps the client it was read with
+    // Closed later, not now: a payment still waiting for finalization on the old channel finishes first.
+    setTimeout(() => { try { old?.client?._transport?.close?.(); } catch { /* dropped either way */ } }, 120_000).unref?.();
+    console.warn('[node] the gRPC channel kept failing; opened a new one');
+  }
+  const again = async (fn) => {
+    try { return await retryTransient(fn); } catch (err) { if (isTransient(err)) renew(); throw err; }
+  };
   const addr = (a) => AccountAddress.fromBase58(a);
   const tokens = new Map(); // id -> Token (its module state is refreshed by validateTransfer)
   async function tokenOf(id) {
@@ -31,9 +50,16 @@ export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000,
     return tokens.get(id);
   }
   return {
-    grpc,
+    get grpc() { return grpc; },
     identityProviders() { return grpc.getIdentityProviders(); },
     async accountInfo(a) { try { return await again(() => grpc.getAccountInfo(addr(a))); } catch { return null; } },
+    // true, false (the node doesn't know the account), or a throw: the node could not be asked (err.unavailable).
+    async accountExists(a) {
+      try { return Boolean(await again(() => grpc.getAccountInfo(addr(a)))); } catch (err) {
+        if (isNotFound(err)) return false;
+        throw Object.assign(new Error(`the Concordium node could not be asked: ${err?.message ?? err}`), { unavailable: true });
+      }
+    },
     // The account a credential belongs to (its base58 address), or null: a credential registration id is also an
     // account identifier on the node.
     async accountOfCredential(credId) {
