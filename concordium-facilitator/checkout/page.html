@@ -294,7 +294,16 @@
         warnedFor = w.account; // asked once; connecting the same account again goes ahead (another wallet may prove with it)
         throw Object.assign(new Stop(`Your Concordium app proves with account ${short(proves)}. Pay from that account: tap the button below and connect ${short(proves)} in the app.`), { switchTo: proves });
       }
-      if (C.facts.length) {
+      // A buyer proof is bound to the paying account (its challenge names the account, not the checkout), so one made
+      // here before still holds for any seller asking the same facts: kept on this device, the next purchase needs
+      // only the payment approved. The facilitator checks it again every time; a refused one is made anew.
+      const kept = C.facts.length ? store.get(`fizzl-checkout:${NET}:proof:${w.account}`, null) : null;
+      const reuse = kept && C.facts.every((f) => (kept.proves || []).includes(f.fact));
+      if (reuse) {
+        extensions["concordium-buyer-proof"] = kept;
+        log(`Your proof from ${String(kept.created || "").slice(0, 10)} still holds: ${C.facts.map((f) => f.words).join(", ")}.`, "ok");
+      }
+      if (C.facts.length && !reuse) {
         const r = await api("GET", `/checkout/request?id=${encodeURIComponent(C.id)}&account=${w.account}`);
         log(`Approve the proof in your wallet: ${C.facts.map((f) => f.words).join(", ")}. If it asks which account, pick ${short(w.account)}: the proof must come from the account that pays.`, "warn");
         const vp = await w.prove(r.challenge, r.statements);
@@ -304,6 +313,10 @@
       }
       let p;
       try { p = await api("POST", "/prepare", { paymentRequirements: requirements, sender: w.account, resource: C.url, extensions }); } catch (e) {
+        if (reuse) {
+          store.set(`fizzl-checkout:${NET}:proof:${w.account}`, null);
+          throw Object.assign(new Stop(`Your kept proof was not accepted this time (${e.message}). Tap Pay again to make a fresh one.`), { body: e.body });
+        }
         const other = e?.body?.extensions?.["concordium-buyer-proof"]?.credentialAccount;
         if (other && other !== w.account) {
           store.set(`fizzl-checkout:${NET}:proof-account`, other);
@@ -311,7 +324,10 @@
         }
         throw e;
       }
-      if (C.facts.length) store.set(`fizzl-checkout:${NET}:proof-account`, w.account);
+      if (C.facts.length) {
+        store.set(`fizzl-checkout:${NET}:proof-account`, w.account);
+        store.set(`fizzl-checkout:${NET}:proof:${w.account}`, extensions["concordium-buyer-proof"]);
+      }
       log("Approve the payment in your wallet. The fee is paid by Fizzl.", "warn");
       const tx = window.ConcordiumSdk.Transaction.signableFromJSON(p.transaction);
       const hash = await w.send(tx);
