@@ -27,6 +27,10 @@
 //   CHECKOUT_SECRET   optional, 16+ characters: turns on Fizzl Checkout (GET /checkout, pay links /c/<id>; checkout/):
 //                     the key its pay links are signed with, so a buyer can't change a price. Changing it ends every
 //                     link made before. Unset: no checkout. CHECKOUT=off turns it off while the secret stays set
+//   REFUND_ACCOUNT, REFUND_KEY, REFUND_SECRET  optional, all three: POST /refund/send (src/refund-send.js). A seller paid
+//                     into REFUND_ACCOUNT (an account kept for this; its key, hex, lives only here) that could not deliver
+//                     asks, with "authorization: Bearer <REFUND_SECRET>" (24+ characters), to send a CCD payment back.
+//                     REFUND_MAX_CCD (default 50) per refund, REFUND_PER_DAY (default 10). Unset: no refunds sent here
 //   PORT              HTTP port (default 10000)
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createApp } from './src/app.js';
@@ -39,6 +43,7 @@ import { createBuyerProofCheck, createCrossNetworkBuyerVerifier, createProofMemo
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
 import { withMandatePage } from './mandate/routes.js';
 import { withCheckout } from './checkout/routes.js';
+import { refundConfig } from './src/refund-send.js';
 import { readFileSync } from 'node:fs';
 
 const env = process.env;
@@ -68,6 +73,8 @@ const app = createApp({
   buyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createBuyerProofCheck({ network, node, memory: proofMemory }),
   crossBuyerProof: env.BUYER_PROOF?.trim() === 'off' ? null : createCrossNetworkBuyerVerifier({ network, node }),
   sponsorFirst: env.SPONSOR_FIRST?.trim() !== 'off',
+  // REFUND_ACCOUNT, REFUND_KEY, REFUND_SECRET (all three, or off): POST /refund/send (src/refund-send.js).
+  refund: refundConfig(env),
   // The agent's mandate (src/mandate.js): its owner's limits and kill switch, checked on chain; today's spending read
   // from the wallet proxy.
   ...(env.MANDATE?.trim() === 'off' ? {} : {
