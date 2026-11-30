@@ -278,3 +278,19 @@ test('the till: its page, and /checkout/status says "paid" only once a payment t
   // A changed or foreign id is not found.
   assert.equal((await call(`/checkout/status?id=${id.slice(0, -2)}xx`)).status, 404);
 });
+
+test('Fizzl Pay tried with CCD: the page on mainnet, with the sponsor and Fizzl Pay\'s address; none on testnet', async () => {
+  const routes = (network) => createCheckoutRoutes({ settle: async () => ({}), network, sponsor: SELLER.replace('3HF', '4nk'), node: { accountInfo: async () => ({}) }, secret: SECRET, walletConnect: '0123456789abcdef0123456789abcdef', rate: fixedRate(400_000_000) });
+  const call = (handle, url) => new Promise((resolve) => {
+    const res = { status: 0, headers: {}, body: '', writeHead(s, h) { this.status = s; Object.assign(this.headers, h); }, end(b) { this.body = String(b ?? ''); resolve(this); } };
+    handle({ method: 'GET', url, headers: { host: 'x' } }, res, new URL(url, 'http://x').pathname);
+  });
+  const page = await call(routes(MAINNET), '/checkout/fizzl-pay');
+  assert.equal(page.status, 200);
+  assert.match(page.headers['content-type'], /text\/html/);
+  assert.match(page.body, /"payUrl":"https:\/\/buy\.fizzl\.eu\/v1\/pay"/);
+  assert.match(page.body, new RegExp(`"sponsor":"${SELLER.replace('3HF', '4nk')}"`), 'only the CCD option this facilitator sponsors is paid');
+  assert.match(page.body, /ichimoku-signal\.fizzl\.eu\/signal\/BTC-USDT/);
+  assert.doesNotMatch(page.body, /__FIZZLPAY__/);
+  assert.equal((await call(routes(TESTNET), '/checkout/fizzl-pay')).status, 404, 'Fizzl Pay takes mainnet CCD only');
+});

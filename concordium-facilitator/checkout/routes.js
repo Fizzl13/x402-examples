@@ -3,6 +3,7 @@
 //   POST /checkout/new {title, payTo, price, currency, facts}   a signed pay link: { id, url }
 //   GET  /checkout/payments?id=        payments this facilitator sponsored to the link's account (read from the chain)
 //   GET  /checkout/request?id=&account=  what the buyer's wallet proves: { challenge, statements, facts }
+//   GET  /checkout/fizzl-pay           Fizzl Pay tried with CCD: pay an x402 API on Base from the Concordium app
 //   GET  /c/<id>                       the pay link: the pay page for a person (a browser asking for HTML), else
 //                                      x402 (402 with the payment requirements; 200 once paid, for agents and the page)
 // The pay page pays with the sponsor-first flow (POST /prepare, the wallet sends the transaction the sponsor signed)
@@ -15,6 +16,10 @@ import { CheckoutError, FACT_WORDS, amountsFor, createRate, normalise, readCheck
 
 const file = (name) => fs.readFileSync(new URL(name, import.meta.url));
 const PAGE = file('./page.html').toString('utf8');
+// Fizzl Pay's "Try it" page (30 Nov 2026): a person pays a Fizzl Pay quote in CCD from the Concordium app.
+const FIZZL_PAY_PAGE = file('./fizzl-pay.html').toString('utf8');
+const FIZZL_PAY_EXAMPLES = [['BTC signal', 'BTC-USDT'], ['ETH signal', 'ETH-USDT'], ['SOL signal', 'SOL-USDT'], ['XRP signal', 'XRP-USDT']]
+  .map(([label, pair]) => ({ label, url: `https://ichimoku-signal.fizzl.eu/signal/${pair}` }));
 const ASSETS = {
   '/checkout/sw.js': ['text/javascript; charset=utf-8', file('./sw.js')],
   '/checkout/manifest.webmanifest': ['application/manifest+json', file('./manifest.webmanifest')],
@@ -42,7 +47,7 @@ const eurText = (cents) => `€${(cents / 100).toFixed(2)}`;
 
 // settle: the app's settleOne (src/app.js); node: this network's node; secret: CHECKOUT_SECRET; walletConnect: a Reown
 // project id for the Concordium app; rate: createRate() (euro prices); proxy: the wallet proxy for the seller's list.
-export function createCheckoutRoutes({ settle, network, sponsor, node, secret, publicUrl = null, walletConnect = '', rememberDays = null, rate = null, proxy = WALLET_PROXY[network], fetchImpl = globalThis.fetch, limits = createRouteLimits(), now = () => Date.now() }) {
+export function createCheckoutRoutes({ settle, network, sponsor, node, secret, publicUrl = null, walletConnect = '', fizzlPayUrl = 'https://buy.fizzl.eu/v1/pay', rememberDays = null, rate = null, proxy = WALLET_PROXY[network], fetchImpl = globalThis.fetch, limits = createRouteLimits(), now = () => Date.now() }) {
   if (!secret || String(secret).length < 16) throw new Error('CHECKOUT_SECRET: at least 16 characters');
   const net = NAME[network];
   const prices = rate ?? createRate({ proxy, fetchImpl, now });
@@ -148,6 +153,13 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
       if (req.method === 'GET' && (path === '/checkout' || path === '/checkout/')) {
         res.writeHead(200, HTML_HEADERS);
         return res.end(page('seller', {}));
+      }
+      // Fizzl Pay with CCD, tried by a person: the page asks Fizzl Pay (buy.fizzl.eu, which lets this origin call it)
+      // for the 402, pays its CCD option through this facilitator's /prepare and shows the API's answer. Mainnet only:
+      // Fizzl Pay takes mainnet CCD.
+      if (req.method === 'GET' && path === '/checkout/fizzl-pay' && net === 'mainnet' && fizzlPayUrl) {
+        res.writeHead(200, HTML_HEADERS);
+        return res.end(FIZZL_PAY_PAGE.replace('__FIZZLPAY__', () => JSON.stringify({ net, walletConnect: wc, sponsor, payUrl: fizzlPayUrl, examples: FIZZL_PAY_EXAMPLES }).replace(/</g, '\\u003c')));
       }
       // The till: the seller types an amount, the buyer scans the QR, the screen says "Paid".
       if (req.method === 'GET' && (path === '/checkout/till' || path === '/checkout/kassa')) {
