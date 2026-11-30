@@ -44,6 +44,7 @@ import { createDayTotal, createExamLookup, createMandateCheck } from './src/mand
 import { withMandatePage } from './mandate/routes.js';
 import { withCheckout } from './checkout/routes.js';
 import { refundConfig } from './src/refund-send.js';
+import { createStats, statsAccounts } from './src/stats.js';
 import { readFileSync } from 'node:fs';
 
 const env = process.env;
@@ -75,6 +76,13 @@ const app = createApp({
   sponsorFirst: env.SPONSOR_FIRST?.trim() !== 'off',
   // REFUND_ACCOUNT, REFUND_KEY, REFUND_SECRET (all three, or off): POST /refund/send (src/refund-send.js).
   refund: refundConfig(env),
+  // GET /stats: this facilitator's numbers from the chain (src/stats.js). STATS_ACCOUNTS ("role=address,…") are the
+  // accounts whose CCD balance is shown next to the sponsor's; STATS_OWN_ACCOUNTS are Fizzl's own payers (counted apart).
+  stats: env.STATS?.trim() === 'off' ? null : createStats({
+    network, sponsor, url: env.WALLET_PROXY?.trim() || undefined,
+    accounts: statsAccounts(env.STATS_ACCOUNTS ?? (network.endsWith('acb') ? 'Fizzl and Fizzl Pay (paid into)=45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J' : '')),
+    own: (env.STATS_OWN_ACCOUNTS ?? (network.endsWith('acb') ? '4qqrSf3Ca8SnbsxGDQSVritpBULxGPPRzB6bVFB3KNzLkeoVoq,45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G' : '')).split(',').map((s) => s.trim()).filter(Boolean),
+  }),
   // The agent's mandate (src/mandate.js): its owner's limits and kill switch, checked on chain; today's spending read
   // from the wallet proxy.
   ...(env.MANDATE?.trim() === 'off' ? {} : {
