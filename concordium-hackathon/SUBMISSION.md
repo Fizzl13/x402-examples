@@ -39,9 +39,11 @@ Seller and buyer can prove facts about themselves (18 or older, lives in the EU)
 
 ## Where it stands
 
-- **Mainnet, real CCD.** The mainnet facilitator is at https://checkout.fizzl.eu/facilitator. It has sponsored 19
-  transactions so far. Most are our own test payments: the buyer `4qqr…` is Fizzl's test account, the seller `45R4…`
-  is Fizzl.
+- **Mainnet, real CCD.** The mainnet facilitator is at https://checkout.fizzl.eu/facilitator. It has sponsored 20
+  transactions so far: 16 payments and 4 mandate writes or revocations. Most are our own test payments: the buyer
+  `4qqr…` is Fizzl's test account, the seller `45R4…` is Fizzl. **The numbers are public and read live from the
+  chain** at [checkout.fizzl.eu/stats](https://checkout.fizzl.eu/stats): payments per day, how many came from outside
+  Fizzl, CCD moved, the fees our sponsor paid, and the CCD balances.
 - **First outside user.** On 29 Nov a trading platform's founder used **Fizzl Checkout**: a zero-knowledge proof of
   being 18 or older in the Concordium app, then 1 CCD, and two more payments that evening:
   [a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd),
@@ -49,6 +51,12 @@ Seller and buyer can prove facts about themselves (18 or older, lives in the EU)
   [1fd42c38…](https://ccdexplorer.io/mainnet/transaction/1fd42c38bc58c8f9fd732d09caca476a74f0885f7fd6949e6d3b824ec7327e2d).
   The proof page lists payments from outside Fizzl live. The 18+ proof happens in the Concordium app and is checked by
   the facilitator; it is not written on chain, so only the payments can be re-checked there.
+- **Fizzl Pay: CCD buys a service on another chain.** An agent or person who holds CCD pays an endpoint that only
+  takes USDC on Base. The CCD goes through our facilitator with the fee sponsored, Fizzl pays the endpoint on Base, and
+  the buyer gets one receipt with both transactions. The first outside purchase was on 30 Nov: 21 CCD from the
+  Concordium app for a $0.01 Ichimoku signal,
+  [d92def7f…](https://ccdexplorer.io/mainnet/transaction/d92def7f00e84786fadff73f8df92108889df8955a260952c34f01307884adcc).
+  Try it with the Concordium app: [checkout.fizzl.eu/checkout/fizzl-pay](https://checkout.fizzl.eu/checkout/fizzl-pay).
 - **Fizzl Checkout** ([checkout.fizzl.eu](https://checkout.fizzl.eu/checkout); screenshots on
   [fizzl.eu/checkout](https://fizzl.eu/checkout)).
   - A seller makes a pay link in a minute and can require facts the buyer must prove.
@@ -67,11 +75,12 @@ Seller and buyer can prove facts about themselves (18 or older, lives in the EU)
 | A receipt that can be checked: the memo is the SHA-256 of the receipt | [a75fee15…](https://ccdexplorer.io/mainnet/transaction/a75fee15808afc195a0cf4d448c57ce667f4b0c33dd2aeea0ee3800ecbd50a02) |
 | Our own purchase at a live product (Fizzl buying from Fizzl): x402 Doctor's fix, 20 CCD from the Agent Wallet | [b0909b0f…](https://ccdexplorer.io/mainnet/transaction/b0909b0f3e421e198b97b35e65ccdfe9152da678ad1570f129eaff3b4cc25770) |
 | An agent paid under its owner's mandate (written at [18e75886…](https://ccdexplorer.io/mainnet/transaction/18e75886808868e5027b3c332e62d8d7c1d0361ec618f0abc66ad766ea12b403), registry <10110,0>, made from the iPhone; the registry <10109,0> on the proof page was made the day before from Wallet for Web), paid again at 12:54, and the owner revoked it from the phone at 12:58 | [3fc860fd…](https://ccdexplorer.io/mainnet/transaction/3fc860fd4e4d5fed2847f5565375103e3c5b8fe198104a76c022aaf3102a00f7), [b81efdbd…](https://ccdexplorer.io/mainnet/transaction/b81efdbd186d614b7662d13c25717d731c32a319dc01953171ff786f1db567af) |
+| Fizzl Pay, the first outside purchase: 21 CCD from the Concordium app for an endpoint that only takes USDC on Base; Fizzl paid the endpoint on Base | [d92def7f…](https://ccdexplorer.io/mainnet/transaction/d92def7f00e84786fadff73f8df92108889df8955a260952c34f01307884adcc) |
 | A refund matched to its payment by the memo | [a5b1a617…](https://ccdexplorer.io/mainnet/transaction/a5b1a6170e3e1ae01f9e8413ad2760ba2daac682e6a434697b4403b33a947ecf) |
 | The daily x402 Trust Index anchor (first of 19 in a row) | [3d1ab689…](https://ccdexplorer.io/mainnet/transaction/3d1ab689088a594225dc50450478175d5c861d3b2788091e5d1a9169196c9760) |
 | x402 Doctor is agent #5120: its card pinned again on 18 Nov (the card served today; first pinned on 4 Nov, [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00)), badge valid | [dd44ccdd…](https://ccdexplorer.io/mainnet/transaction/dd44ccdd8ab64668bd6a7533577dbab0a38ecdb276772e863409d4c6d65e1a8e) |
 
-All 33 transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidence-on-chain).
+All transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidence-on-chain).
 
 ## Concordium components used
 
