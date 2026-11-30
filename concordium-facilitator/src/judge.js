@@ -63,9 +63,21 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
   // What GET /judge shows before anyone presses the button, so a reader who can't (a fetch, a model, no JavaScript)
   // still sees a result: the last run on this server; else Concordium's live answer about the borrowed-badge seller
   // (read-only, nothing paid) and the buyer's latest sponsored payment to the real seller, read from the chain.
+  // Why seller 2 is the real one, read from Concordium's Agent Registry (cached 10 minutes): the agent behind the badge,
+  // its status and its registered wallet, which is the account seller 2 asks to be paid at.
+  let realShown = null;
+  async function realSeller(base) {
+    if (realShown && now() - realShown.at < 10 * 60 * 1000) return realShown.value;
+    const r = await identity.check({ resourceUrl: `${base}/demo/paid`, payTo: demo.payTo }).catch(() => null);
+    const a = r?.agent;
+    const value = a ? { outcome: a.outcome, tokenId: a.tokenId ?? null, status: a.status ?? null, agentWallet: a.agentWallet ?? null, payTo: demo.payTo, at: new Date(now()).toISOString() } : null;
+    realShown = { at: now(), value };
+    return value;
+  }
   async function lastRun(base) {
-    if (last) return { source: 'run', at: last.at, steps: last.steps };
-    if (shown && now() - shown.at < 10 * 60 * 1000) return shown.value;
+    const real = await realSeller(base);
+    if (last) return { source: 'run', at: last.at, steps: last.steps, real };
+    if (shown && now() - shown.at < 10 * 60 * 1000) return { ...shown.value, real };
     const fake = await identity.check({ resourceUrl: `${base}/demo/borrowed`, payTo: borrowedPayTo }).catch(() => null);
     let paid = null;
     try {
@@ -75,7 +87,7 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
     } catch { /* the chain's answer is optional here */ }
     const value = { source: 'chain', at: new Date(now()).toISOString(), borrowed: fake?.agent ? { outcome: fake.agent.outcome, reason: fake.agent.reason ?? null, tokenId: fake.agent.tokenId ?? null } : null, paid };
     shown = { at: now(), value };
-    return value;
+    return { ...value, real };
   }
 
   return { run, lastRun, borrowedPayTo };
@@ -85,21 +97,31 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // The last result, as HTML (escaped), for the page before the button is pressed.
+const ACCOUNT = (a) => `https://ccdexplorer.io/testnet/account/${a}`;
+
+// Why seller 2 is legitimate, as Concordium's Agent Registry says it (read when the page is served).
+export function realSellerHtml(r) {
+  if (!r) return '';
+  const same = r.agentWallet && r.agentWallet === r.payTo;
+  return `<section class="last"><h2>Why seller 2 is the real one</h2><p>Concordium's Agent Registry, read ${escHtml(r.at.slice(0, 16).replace('T', ' '))} UTC: agent <b>#${escHtml(r.tokenId)}</b> is <b>${escHtml(r.status)}</b>, ${r.outcome === 'verified-wallet' ? 'its card is the one anchored on chain and lists this server' : 'read from the registry'}${r.agentWallet ? `, and its registered agent wallet is <a href="${escHtml(ACCOUNT(r.agentWallet))}"><code>${escHtml(r.agentWallet)}</code></a>` : ''}. Seller 2 asks to be paid at <code>${escHtml(r.payTo)}</code>: ${same ? '<span class="ok">the same account</span>' : '<span class="no">another account</span>'}, so Concordium answers <b>${escHtml(r.outcome)}</b>. Seller 1 shows the same badge but asks to be paid at <code>${escHtml(BORROWED_PAY_TO)}</code>, which is not that wallet.</p></section>`;
+}
+
 export function lastRunHtml(l) {
   if (!l) return '';
+  const real = realSellerHtml(l.real);
   if (l.source === 'run') {
     const [b, v] = [l.steps.find((x) => x.step === 'borrowed'), l.steps.find((x) => x.step === 'verified')];
-    return `<section class="last"><h2>The last run (${escHtml(l.at.slice(0, 16).replace('T', ' '))} UTC)</h2><ol>`
+    return real + `<section class="last"><h2>The last run of the button on this server (${escHtml(l.at.slice(0, 16).replace('T', ' '))} UTC, started by a visitor)</h2><ol>`
       + (b ? `<li><b>Seller 1</b>, borrowed badge of agent #${escHtml(b.badge?.tokenId)}: Concordium says <b>${escHtml(b.concordium?.outcome)}</b> (${escHtml(b.concordium?.reason)}).<br><span class="ok">${escHtml(b.decision)}</span></li>` : '')
       + (v ? `<li><b>Seller 2</b>, the agent's own wallet: Concordium says <b>${escHtml(v.concordium?.agent?.outcome ?? v.concordium?.outcome)}</b>.<br><span class="${v.decision === 'paid' ? 'ok' : 'no'}">${escHtml(v.decision)}</span> ${escHtml(v.shown)}${v.explorer ? `<br>Transaction: <a href="${escHtml(v.explorer)}">${escHtml(v.transaction)}</a>` : ''}</li>` : '')
       + '</ol></section>';
   }
   const b = l.borrowed;
   const p = l.paid;
-  if (!b && !p) return '';
-  return `<section class="last"><h2>Without pressing the button</h2><ol>`
+  if (!b && !p) return real;
+  return real + `<section class="last"><h2>Without pressing the button</h2><ol>`
     + (b ? `<li><b>Seller 1</b>, borrowed badge${b.tokenId ? ` of agent #${escHtml(b.tokenId)}` : ''}: Concordium says <b>${escHtml(b.outcome)}</b>${b.reason ? ` (${escHtml(b.reason)})` : ''}, asked just now (${escHtml(l.at.slice(0, 16).replace('T', ' '))} UTC). <span class="ok">An agent refuses it; nothing is signed.</span></li>` : '')
-    + (p ? `<li><b>Seller 2</b>, the agent's own wallet: the latest payment to it from this service's test buyer, on chain: ${escHtml(p.amount)} on ${escHtml(String(p.at).slice(0, 16).replace('T', ' '))} UTC, the fee (${escHtml(p.fee_ccd)} CCD) paid by this facilitator.<br>Transaction: <a href="${escHtml(p.explorer)}">${escHtml(p.transaction)}</a></li>` : '')
+    + (p ? `<li><b>Seller 2</b>, the agent's own wallet: the latest payment to it from this service's test buyer (made by an earlier press of the button), on chain: ${escHtml(p.amount)} on ${escHtml(String(p.at).slice(0, 16).replace('T', ' '))} UTC, the fee (${escHtml(p.fee_ccd)} CCD) paid by this facilitator.<br>Transaction: <a href="${escHtml(p.explorer)}">${escHtml(p.transaction)}</a></li>` : '')
     + '</ol></section>';
 }
 
@@ -114,7 +136,7 @@ main{max-width:44rem;margin:0 auto;padding:2rem max(16px,env(safe-area-inset-lef
 h1{font-size:1.6rem;margin:0 0 .5rem}p{color:var(--muted);margin:.4rem 0}
 button{margin:1.2rem 0;font:inherit;font-weight:600;padding:.8rem 1.4rem;border:0;border-radius:.5rem;background:var(--accent);color:#fff;cursor:pointer}
 button[disabled]{opacity:.5;cursor:default}
-ol{padding:0;list-style:none}li{border:1px solid var(--line);border-radius:.6rem;padding:1rem;margin:.8rem 0}
+ol{padding:0;list-style:none}li{border:1px solid var(--line);border-radius:.6rem;padding:1rem;margin:.8rem 0;overflow-wrap:anywhere}
 h2{font-size:1.1rem;margin:1.4rem 0 .2rem}.ok{color:var(--ok);font-weight:600}.no{color:var(--no);font-weight:600}code{font-size:.85em;word-break:break-all}a{color:var(--accent)}
 </style></head><body><main>
 <h1>Two sellers, one badge</h1>

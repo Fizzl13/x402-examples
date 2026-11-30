@@ -67,6 +67,13 @@
     <span class="net" id="net"></span>
   </header>
 
+  <!-- What this is, for a reader without JavaScript (a search engine, a model's web fetch); the script hides it. -->
+  <section id="about" class="card">
+    <h2>A pay link on Concordium</h2>
+    <p>A seller makes a link in a minute: a title, a price in CCD or euro, and the facts a buyer must prove, if any (18 or older, living in the EU). The buyer opens the link on a phone, proves those facts with zero knowledge in the Concordium app (nothing else is shared), and pays in CCD. This facilitator pays the transaction fee, so the buyer pays only the price.</p>
+    <p>The till (<a href="/checkout/kassa">/checkout/kassa</a>) shows a new QR code for each sale and says "Paid" when the payment is on chain. The pages need JavaScript and a Concordium wallet; screenshots from mainnet are on <a href="https://fizzl.eu/checkout">fizzl.eu/checkout</a>.</p>
+  </section>
+
   <!-- The seller: make a pay link -->
   <section id="seller" hidden>
     <div class="card">
@@ -178,6 +185,7 @@
 (() => {
   const C = __CHECKOUT__;
   const $ = (id) => document.getElementById(id);
+  $('about').hidden = true;
   const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
   const NET = C.net;
   const NETWORK_ID = `ccd:${GENESIS[NET]}`;

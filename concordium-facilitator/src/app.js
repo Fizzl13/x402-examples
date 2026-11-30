@@ -292,7 +292,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const wait = limits ? limits(req, path) : null;
     if (wait) return tooMany(res, wait, req);
     try {
-      if (req.method === 'GET' && path === '/') {
+      // The overview also at /facilitator, for a host whose root is another page (checkout.fizzl.eu shows Checkout).
+      if (req.method === 'GET' && (path === '/' || path === '/facilitator')) {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
         const onChain = history ? await history.get().catch(() => null) : null;
