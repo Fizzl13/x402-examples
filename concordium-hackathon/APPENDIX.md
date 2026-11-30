@@ -327,9 +327,15 @@ chains Concordium's Agent Registry can bind with ordinary wallet signatures (CIS
   (`POST buy.fizzl.eu/v1/pay?url=…`) runs x402 Doctor's preflight on the endpoint first (OFAC screen, track record,
   bait check), then its own 402 asks the endpoint's price plus 2% (at least $0.002) in CCD on Concordium mainnet, at
   the chain's own rate, settled by our facilitator with the fee sponsored. Fizzl pays the endpoint on Base
-  and passes its answer back; the agent's Concordium payment is settled only when the endpoint delivered. From $0.05,
-  the floor for a sponsored fee. Live for other chains since 26 Nov 2026 (a $0.01 endpoint quoted at $0.012 on nine
-  options); the Concordium options switched on at the release (x402-doctor#673, 28 Nov 2026).
+  and passes its answer back. From the Concordium app the buyer's wallet sends the transaction itself (sponsor first),
+  so the CCD moves before the endpoint answers: that is why the endpoint is checked first, and the answer carries a
+  receipt with both transactions (the CCD payment and Fizzl's payment on Base). From $0.05, the floor for a sponsored
+  fee. Live for other chains since 26 Nov 2026 (a $0.01 endpoint quoted at $0.012 on nine options); the Concordium
+  options switched on at the release (x402-doctor#673, 28 Nov 2026). **First outside purchase, 30 Nov 2026:** 21 CCD
+  from the Concordium app for a $0.01 Ichimoku signal on Base
+  ([d92def7f…](https://ccdexplorer.io/mainnet/transaction/d92def7f00e84786fadff73f8df92108889df8955a260952c34f01307884adcc)).
+  Try it: [checkout.fizzl.eu/checkout/fizzl-pay](https://checkout.fizzl.eu/checkout/fizzl-pay). Its paid calls, what
+  it paid the endpoints and its margin are public at [checkout.fizzl.eu/stats](https://checkout.fizzl.eu/stats).
 
 ## Concordium's six build ideas, in one stack
 
@@ -421,6 +427,7 @@ Every row is re-read from Concordium when you open https://fizzl.eu/concordium/p
 | The kill switch from a phone: the owner approved the revocation in the Concordium app (WalletConnect), the fee paid by our sponsor, so it cost the owner nothing | **mainnet** | [c513cbe8…](https://ccdexplorer.io/mainnet/transaction/c513cbe8f8eed8491b28618a052f648bc6d2ed5d51dc83395ca6f6fcce665f24) |
 | **The first payment from outside Fizzl:** a trading platform's founder, Fizzl Checkout, an 18+ proof with zero knowledge, then 1 CCD from the Concordium app, the fee sponsored, 29 Nov 2026 | **mainnet** | [a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd) |
 | Fizzl Checkout: an 18+ proof with zero knowledge, then 1 CCD from the Concordium app on an iPhone, the fee sponsored (our own accounts; the app proves with its first account, so they swap roles) | **mainnet** | [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062) |
+| Fizzl Pay, the first outside purchase: 21 CCD from the Concordium app for an endpoint that only takes USDC on Base, the fee sponsored; Fizzl paid the endpoint on Base and the buyer got a receipt with both transactions, 30 Nov 2026 | **mainnet** | [d92def7f…](https://ccdexplorer.io/mainnet/transaction/d92def7f00e84786fadff73f8df92108889df8955a260952c34f01307884adcc) |
 | A payment at a real product: x402 Doctor's fix, 20 CCD ($0.05) from the Agent Wallet, approved on a phone, 28 Nov 2026 after the release | **mainnet** | [b0909b0f…](https://ccdexplorer.io/mainnet/transaction/b0909b0f3e421e198b97b35e65ccdfe9152da678ad1570f129eaff3b4cc25770) |
 | x402 Doctor registered, card pinned, Base key bound | **mainnet** | [e86da1f3…](https://ccdexplorer.io/mainnet/transaction/e86da1f3f49daf1898a488b7f2532b00793b5990f3b6bc826f339959015234d6), [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00), [6ba997ca…](https://ccdexplorer.io/mainnet/transaction/6ba997caf1691b4511d254cead6461f2fae5f011f93155315ae8758052ea4ae3) |
 
