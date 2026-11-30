@@ -422,9 +422,10 @@ Concordium's workshop 3 (9 Nov 2026) listed six ideas for hackathon builds. Each
 
 ## What sets it apart
 
-Other public Concordium agent-payment projects we found (as of 26 Nov) show good ideas: badge checks before paying,
+Other public Concordium agent-payment projects we found (as of 30 Nov) show good ideas: badge checks before paying,
 audit memos and anchored audit logs, spending mandates, payment locks with approval from the owner's wallet, verdicts
-sealed on chain, a client library that checks any seller before it pays. They run on testnet, or offline on a mock
+sealed on chain, a client library that checks any seller before it pays (now also sold as a paid check), an escrow
+that pays only a registered agent's wallet, and a delivery record per payment. Their payments run on testnet, or offline on a mock
 chain, and most check their own agents. This stack runs on mainnet (with a first outside payment on 29 Nov), checks anyone, and does it as a service:
 the buying agent installs nothing, and the facilitator checks again at settlement.
 
@@ -436,15 +437,15 @@ front of either facilitator.
 
 | | This stack | Other public entries we found |
 |---|---|---|
-| Who gets checked | **Any seller**, independently, before any agent pays (free web check, MCP tool, paid preflight), as a hosted service the buyer needs no code for, with the seller's ZK facts, Trust Index record and refunds; the facilitator checks again at settlement | A project's own agents, or the calling agent; one client library checks any seller in the buyer's own code (registry, card hash, `payTo` = the agent's wallet), testnet payments (26 Nov) |
+| Who gets checked | **Any seller**, independently, before any agent pays (free web check, MCP tool, paid preflight), as a hosted service the buyer needs no code for, with the seller's ZK facts, Trust Index record and refunds; the facilitator checks again at settlement | A project's own agents, or the calling agent; one entry checks any seller in the buyer's own code (registry, card hash, `payTo` = the agent's wallet) and, since 30 Nov, as a paid check; payments on testnet |
 | Facilitator | **Public, and more than a settler**: with every payment it reports who the seller is (the identity and agent badge behind the `payTo`) and which agent is buying (its badge against the account that signs), can refuse sellers without a registered agent or proof, and writes the receipt into the memo; open to other teams' sellers (another team verified it, 10/10 checks, no adapter) | In-process, run for the team's own sellers, or Concordium's own (settles; the checks are up to each team) |
-| Buyer side | A wallet with limits and **phone approval**, a provable receipt in the memo, a lost reply found on chain | Budgets and locks in code, owner approval in a wallet, on testnet |
-| Agent accountability | The buying agent's **badge checked against the account that signs**, and for a buyer from any other wallet, the agents its account owns, from Concordium's own account check; the owner's **limits pinned on chain** in the agent's card; **refunds** asked with the receipt and found on chain, every seller's record public | Mandates or escrow contracts on testnet, a project's own agents |
+| Buyer side | A wallet with limits and **phone approval**, a provable receipt in the memo, a lost reply found on chain | Budgets and locks in code, owner approval in a wallet, an escrow that pays only a registered agent's wallet and refunds after a window; on testnet |
+| Agent accountability | The buying agent's **badge checked against the account that signs**, and for a buyer from any other wallet, the agents its account owns, from Concordium's own account check; the owner's **limits pinned on chain** in the agent's card; **refunds** asked with the receipt and found on chain, every seller's record public | Mandates or escrow contracts, per-payment proof and delivery records on chain; on testnet |
 | Trust data | The **daily Trust Index** (139,297 x402 resources on 11 Nov), its Merkle root anchored on mainnet every day | Per-project verdict or audit logs |
 | Seller identity | **Zero-knowledge proof** bound to the `payTo` and the site, checked against the chain | Badge or credential present |
 | Buyer identity | **Zero-knowledge buyer proof**, also for agents paying on **Base, Solana, Algorand or Stellar** (bound to the seller and the paying address), made on a laptop or with the Concordium app | `extra.buyerProof` on Concordium payments (VeriFlow, from our x402 issue, testnet); for other chains not found (23 Nov) |
 | Network | **Mainnet**, real CCD (the fee paid by our sponsor), paid from the Concordium app on an iPhone; CCD at the chain's own rate at x402 Doctor, Fizzl Pay and Ichimoku (the token option off until EURQ) | Testnet, or offline (mock chain); Concordium's own facilitator opens mainnet to every team |
-| Evidence | Mainnet transactions (below), **re-checked live in the judge's own browser** against Concordium's public services ([fizzl.eu/concordium/proof](https://fizzl.eu/concordium/proof/)) | Testnet transactions |
+| Evidence | Mainnet transactions (below), **re-checked live in the judge's own browser** against Concordium's public services ([fizzl.eu/concordium/proof](https://fizzl.eu/concordium/proof/)) | Testnet transactions; read-only checks of mainnet agents |
 
 ## Ready for what Concordium ships next
 
