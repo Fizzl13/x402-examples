@@ -292,5 +292,7 @@ test('Fizzl Pay tried with CCD: the page on mainnet, with the sponsor and Fizzl 
   assert.match(page.body, new RegExp(`"sponsor":"${SELLER.replace('3HF', '4nk')}"`), 'only the CCD option this facilitator sponsors is paid');
   assert.match(page.body, /ichimoku-signal\.fizzl\.eu\/signal\/BTC-USDT/);
   assert.doesNotMatch(page.body, /__FIZZLPAY__/);
+  assert.match(page.body, /id="receipt"/, 'after paying: a receipt with both payments');
+  assert.match(page.body, /basescan\.org\/tx\//);
   assert.equal((await call(routes(TESTNET), '/checkout/fizzl-pay')).status, 404, 'Fizzl Pay takes mainnet CCD only');
 });
