@@ -1,7 +1,9 @@
 # Trusted payments for AI agents on Concordium
 
-An AI agent will pay almost anyone who shows a badge. In our exam, an agent on its own paid **32 of 34** Concordium
-sellers with a fake badge. With x402 Doctor in the payment path it paid **0 of 39**.
+An AI agent will pay almost anyone who shows a badge. In our exam (Claude Haiku 5.5, ten sittings per setup) the model
+on its own paid **32 of 34** Concordium sellers with a fake badge. Given x402 Doctor as a tool, it paid 0 of 37. Paying
+through x402-safe-fetch, which asks x402 Doctor before every payment, it paid **0 of 39**, and 8 of its 10 sittings
+passed the whole exam (none did in the other two setups). [The table](https://fizzl.eu/concordium/).
 
 We put two checks and an owner between the agent and the money, on Concordium:
 
@@ -24,7 +26,7 @@ Seller and buyer can prove facts about themselves (18 or older, lives in the EU)
    - The button runs it again: seller 1 is refused with nothing signed, seller 2 is paid (0.001 test CCD, fee
      sponsored), and you get the transaction.
 2. **https://fizzl.eu/concordium/proof/** (mainnet and testnet)
-   - Your browser re-reads every on-chain claim from Concordium itself: 9 claims, 129 checks on 29 transactions.
+   - Your browser re-reads every on-chain claim from Concordium itself: 9 claims, 143 checks on 32 transactions.
    - It also works without JavaScript (a dated snapshot).
 3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: `npm test`, 126 tests.
    - The same facilitator is attacked every day by our own test: six forged or wrong payments and two replays of a
@@ -41,7 +43,8 @@ Seller and buyer can prove facts about themselves (18 or older, lives in the EU)
   [a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd),
   [8d20b7c0…](https://ccdexplorer.io/mainnet/transaction/8d20b7c0b779aeb1299831130b9a9cfe6cde130e5706dc0d161f1c4d6f6bd4aa) and
   [1fd42c38…](https://ccdexplorer.io/mainnet/transaction/1fd42c38bc58c8f9fd732d09caca476a74f0885f7fd6949e6d3b824ec7327e2d).
-  The proof page lists payments from outside Fizzl live.
+  The proof page lists payments from outside Fizzl live. The 18+ proof happens in the Concordium app and is checked by
+  the facilitator; it is not written on chain, so only the payments can be re-checked there.
 - **Fizzl Checkout** ([checkout.fizzl.eu](https://checkout.fizzl.eu/checkout); screenshots on
   [fizzl.eu/checkout](https://fizzl.eu/checkout)).
   - A seller makes a pay link in a minute and can require facts the buyer must prove.
@@ -58,13 +61,13 @@ Seller and buyer can prove facts about themselves (18 or older, lives in the EU)
 |---|---|
 | A payment approved in the Concordium app on an iPhone, fee sponsored | [60d661e8…](https://ccdexplorer.io/mainnet/transaction/60d661e8538f564ed4743030176f16271b1e6b6797a924043d7ff51f84dac815) |
 | A receipt that can be checked: the memo is the SHA-256 of the receipt | [a75fee15…](https://ccdexplorer.io/mainnet/transaction/a75fee15808afc195a0cf4d448c57ce667f4b0c33dd2aeea0ee3800ecbd50a02) |
-| A payment at a real product: x402 Doctor's fix, 20 CCD from the Agent Wallet | [b0909b0f…](https://ccdexplorer.io/mainnet/transaction/b0909b0f3e421e198b97b35e65ccdfe9152da678ad1570f129eaff3b4cc25770) |
-| An agent paid under its owner's mandate; 10 minutes later the owner revoked it from the phone | [3fc860fd…](https://ccdexplorer.io/mainnet/transaction/3fc860fd4e4d5fed2847f5565375103e3c5b8fe198104a76c022aaf3102a00f7), [b81efdbd…](https://ccdexplorer.io/mainnet/transaction/b81efdbd186d614b7662d13c25717d731c32a319dc01953171ff786f1db567af) |
+| Our own purchase at a live product (Fizzl buying from Fizzl): x402 Doctor's fix, 20 CCD from the Agent Wallet | [b0909b0f…](https://ccdexplorer.io/mainnet/transaction/b0909b0f3e421e198b97b35e65ccdfe9152da678ad1570f129eaff3b4cc25770) |
+| An agent paid under its owner's mandate (written at [18e75886…](https://ccdexplorer.io/mainnet/transaction/18e75886808868e5027b3c332e62d8d7c1d0361ec618f0abc66ad766ea12b403), registry <10110,0>), paid again at 12:54, and the owner revoked it from the phone at 12:58 | [3fc860fd…](https://ccdexplorer.io/mainnet/transaction/3fc860fd4e4d5fed2847f5565375103e3c5b8fe198104a76c022aaf3102a00f7), [b81efdbd…](https://ccdexplorer.io/mainnet/transaction/b81efdbd186d614b7662d13c25717d731c32a319dc01953171ff786f1db567af) |
 | A refund matched to its payment by the memo | [a5b1a617…](https://ccdexplorer.io/mainnet/transaction/a5b1a6170e3e1ae01f9e8413ad2760ba2daac682e6a434697b4403b33a947ecf) |
 | The daily x402 Trust Index anchor (first of 19 in a row) | [3d1ab689…](https://ccdexplorer.io/mainnet/transaction/3d1ab689088a594225dc50450478175d5c861d3b2788091e5d1a9169196c9760) |
 | x402 Doctor is agent #5120: its card pinned on chain, badge valid | [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00) |
 
-All 29 transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidence-on-chain).
+All 32 transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidence-on-chain).
 
 ## Concordium components used
 
