@@ -13,14 +13,14 @@
   },
   "dependencies": {
     "@algorandfoundation/algokit-utils": "^10.0.0-alpha.46",
-    "@algorandfoundation/xhd-wallet-api": "2.0.0-canary.1",
+    "@algorandfoundation/xhd-wallet-api": "2.0.0-canary.3",
     "@scure/bip39": "^1.6.0",
     "@solana/kit": "^8.6.0",
-    "@x402/avm": "^2.31.0",
-    "@x402/evm": "^2.31.0",
-    "@x402/fetch": "^2.31.0",
-    "@x402/svm": "^2.31.0",
-    "viem": "^2.58.0"
+    "@x402/avm": "^2.32.0",
+    "@x402/evm": "^2.32.0",
+    "@x402/fetch": "^2.32.0",
+    "@x402/svm": "^2.32.0",
+    "viem": "^2.58.8"
   },
   "license": "MIT"
 }
