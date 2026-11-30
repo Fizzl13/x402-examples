@@ -42,6 +42,7 @@ export const ROUTE_LIMITS = {
   'POST /prepare': 30,
   'POST /receipt': 60,
   'POST /refund': 60,
+  'POST /refund/send': 20,
   'POST /buyer-proof/check': 60,
   'GET /identity': 60,
   'GET /statement': 60,

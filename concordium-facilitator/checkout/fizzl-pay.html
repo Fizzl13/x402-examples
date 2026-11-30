@@ -269,13 +269,20 @@
       $("tx").href = `https://ccdexplorer.io/${NET}/transaction/${hash}`;
       const payment = { x402Version: 2, accepted: requirements, payload: { submittedTransaction: { hash, ticket: p.ticket, resource } } };
       // The transfer must be final on chain before Fizzl Pay accepts it: ask again for about half a minute.
-      let done = null, last = "";
+      let done = null, last = "", lastBody = null;
       for (let i = 0; i < 8 && !done; i++) {
         await sleep(i ? 4000 : 3000);
         const r = await fetch(url, { method: "POST", headers: { accept: "application/json", "content-type": "application/json", "payment-signature": header(payment) }, body: "{}" });
         const j = await r.json().catch(() => ({}));
-        if (r.ok && j.delivered) done = j; else last = j.error || `HTTP ${r.status}`;
+        if (r.ok && j.delivered) done = j; else { last = j.error || `HTTP ${r.status}`; lastBody = j; }
         if (!done && r.status !== 402) break;
+      }
+      // The API failed after the CCD moved: Fizzl Pay sends it back and says so (refund.refund_tx), or refunds by hand.
+      if (!done && lastBody?.refund?.refunded) {
+        log(`${last}`, "warn");
+        $("tx").hidden = false; $("tx").textContent = "See the refund on CCDExplorer"; $("tx").href = lastBody.refund.explorer || `https://ccdexplorer.io/${NET}/transaction/${lastBody.refund.refund_tx}`;
+        $("quote").appendChild($("tx"));
+        throw new Stop("The API did not deliver, so your CCD were sent back.");
       }
       if (!done) throw new Stop(`Fizzl Pay did not take the payment: ${last}. Your transaction is ${hash}; keep it.`);
       $("answer").textContent = JSON.stringify(done.answer, null, 2);

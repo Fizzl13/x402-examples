@@ -10,6 +10,7 @@ import { BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION, FACTS, PROOF_PATH,
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
+import { createRefunder } from './refund-send.js';
 import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
 import { clientOf, createRouteLimits, tooMany } from './limits.js';
 
@@ -34,13 +35,15 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, refund = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
   let day = '', settled = 0;
   const used = createUsedSet({ now }); // submitted transactions that already paid for a request (in memory)
   const startedAt = now(); // ...so one that landed before this start may have paid already: refused
+  // POST /refund/send (src/refund-send.js): a seller paid into REFUND_ACCOUNT that could not deliver sends the CCD back.
+  const refunder = refund ? createRefunder({ config: refund, network, sponsor, sponsorSigner, node, used, notBefore: startedAt, now, log }) : null;
   const prepares = new Map(); // `${sender}:${nonce}` -> how often /prepare was asked for it today
   const tickets = new Set(); // tickets agents chose for mandate payments today: each pays once
   const MAX_PREPARES_PER_NONCE = 5;
@@ -356,6 +359,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (req.method === 'POST' && path === '/receipt') {
         const out = await receiptCheck(await readBody(req));
         return json(res, out.status, out.body, OPEN);
+      }
+      if (refunder && req.method === 'POST' && path === '/refund/send') {
+        const out = await refunder.send(req, await readBody(req));
+        return json(res, out.status, out.body);
       }
       if (req.method === 'POST' && path === '/refund') {
         const out = await refundCheck(await readBody(req));
