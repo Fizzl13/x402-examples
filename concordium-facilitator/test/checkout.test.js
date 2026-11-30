@@ -98,6 +98,7 @@ test('the seller makes a link; a person gets the pay page, an agent gets x402', 
     assert.equal(home.status, 200);
     const html = await home.text();
     assert.match(html, /Make pay link/);
+    assert.match(html, /<section id="about" class="card">[\s\S]*A pay link on Concordium[\s\S]*fizzl\.eu\/checkout/, 'readable without JavaScript');
     assert.match(html, /rel="manifest" href="\/checkout\/manifest.webmanifest"/);
     for (const p of ['/checkout/manifest.webmanifest', '/checkout/sw.js', '/checkout/icon-192.png', '/checkout/concordium.js']) assert.equal((await fetch(`${s.base}${p}`)).status, 200, p);
 

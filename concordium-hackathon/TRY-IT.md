@@ -110,7 +110,7 @@ mainnet facilitator tells a seller per token, before going live, whether its pay
 seller account):
 
 ```sh
-curl -s 'https://concordium-preview-mainnet-production.up.railway.app/payto?payTo=45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J'
+curl -s 'https://checkout.fizzl.eu/payto?payTo=45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J'
 ```
 
 USDR, EURR, t-USDC and the VNX tokens say `can_receive: true`; eUSD, eEUR and the other allow-list tokens say

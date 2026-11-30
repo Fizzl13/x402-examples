@@ -60,6 +60,9 @@ test('GET / is a page with the network, the sponsor and how to use it', async ()
     assert.match(html, /Concordium testnet/);
     assert.ok(html.includes(sponsor.address));
     assert.ok(html.includes('&quot;feePayer&quot;'), 'the 402 example names the fee payer');
+    const again = await fetch(`${s.base}/facilitator`);
+    assert.equal(again.status, 200, 'the same page at /facilitator, for a host whose root shows Checkout');
+    assert.match(await again.text(), /Concordium testnet/);
     assert.match(html, /\/settle/);
     assert.ok(html.includes(new URL(s.base).host), 'shows its own host as the facilitator URL');
     assert.equal((await s.call('/health')).settled_today, 0);

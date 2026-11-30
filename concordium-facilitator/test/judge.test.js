@@ -13,7 +13,7 @@ const key = () => buildBasicAccountSigner(generateKeyPairSync('ed25519').private
 const addr = () => AccountAddress.toBase58(AccountAddress.fromBuffer(randomBytes(32)));
 const BUYER = addr(), SPONSOR = addr(), WALLET = addr();
 const node = { nextNonce: async () => 7n, token: async () => null };
-const identity = (outcomes) => ({ check: async ({ payTo }) => ({ outcome: 'identity-backed', agent: { tokenId: 993, tokenAddress: 'JyP9Y8gHmf4U8QPMm1TkT', outcome: outcomes[payTo] ?? 'mismatch', reason: outcomes[payTo] ? undefined : "payTo is not the agent's registered wallet" } }) });
+const identity = (outcomes) => ({ check: async ({ payTo }) => ({ outcome: 'identity-backed', agent: { tokenId: 993, tokenAddress: 'JyP9Y8gHmf4U8QPMm1TkT', status: 'Active', agentWallet: WALLET, outcome: outcomes[payTo] ?? 'mismatch', reason: outcomes[payTo] ? undefined : "payTo is not the agent's registered wallet" } }) });
 const demo = { payTo: WALLET };
 
 function judgeWith({ outcomes = { [WALLET]: 'verified-wallet' }, settle, ...over } = {}) {
@@ -106,7 +106,10 @@ test('/judge shows a result before the button is pressed: the chain first, then 
   assert.equal(before.paid.amount, '0.001 CCD');
   await j.lastRun('https://ccd-facilitator.fizzl.eu');
   assert.equal(asked, 1, 'cached for ten minutes');
+  assert.equal(before.real.outcome, 'verified-wallet', 'the registry names seller 2\'s payTo as the agent\'s wallet');
   const html = lastRunHtml(before);
+  assert.match(html, /Why seller 2 is the real one/);
+  assert.match(html, /the same account/);
   assert.match(html, /Without pressing the button/);
   assert.match(html, /mismatch/);
   assert.match(html, /ccdexplorer\.io\/testnet\/transaction\/dddd/);
@@ -115,7 +118,8 @@ test('/judge shows a result before the button is pressed: the chain first, then 
   const after = await j.lastRun('https://ccd-facilitator.fizzl.eu');
   assert.equal(after.source, 'run');
   const page = judgePage(after);
-  assert.match(page, /The last run/);
+  assert.match(page, /The last run of the button on this server .*started by a visitor/);
+  assert.match(page, /Why seller 2 is the real one/);
   assert.match(page, /refused: nothing signed, nothing paid/);
   assert.match(page, /abababab/);
   assert.equal(lastRunHtml(null), '');
