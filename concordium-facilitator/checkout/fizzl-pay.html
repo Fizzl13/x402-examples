@@ -39,6 +39,14 @@
   .flow { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; counter-reset: s; }
   .flow li { display: flex; gap: 10px; color: var(--muted); font-size: 14px; }
   .flow li::before { counter-increment: s; content: counter(s); color: var(--mint); font-weight: 600; width: 1.2em; flex: none; }
+  .receipt { border: 1px dashed var(--line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 10px; font-size: 15px; }
+  .r-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .r-row { display: grid; grid-template-columns: minmax(6.5em, 36%) 1fr; gap: 12px; }
+  .r-row > span:first-child { color: var(--muted); }
+  .r-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .r-row small { color: var(--muted); font-size: 13px; }
+  .r-sep { border-top: 1px dashed var(--soft); }
+  .r-total { border-top: 1px solid var(--line); padding-top: 10px; font-weight: 600; }
   pre { margin: 0; background: #050d0c; border: 1px solid var(--soft); border-radius: 12px; padding: 12px; overflow-x: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); max-height: 360px; }
   .pick { display: flex; flex-wrap: wrap; gap: 8px; }
   .pick button { padding: 8px 12px; font-size: 14px; }
@@ -84,10 +92,15 @@
   </section>
 
   <section class="card" id="done" hidden>
+    <h2>Your receipt</h2>
+    <div class="receipt" id="receipt"></div>
     <h2>The API's answer</h2>
     <pre id="answer"></pre>
-    <p class="dim" id="paidText"></p>
-    <a class="btn" id="tx" target="_blank" rel="noopener">See the payment on CCDExplorer</a>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button type="button" class="ghost" id="copyRcpt">Copy the full receipt (JSON)</button>
+    </div>
+    <p class="dim" id="copyNote"></p>
+    <a class="btn" id="tx" target="_blank" rel="noopener" hidden>See the payment on CCDExplorer</a>
   </section>
 
   <footer>
@@ -204,6 +217,36 @@
     };
   }
 
+  // The receipt: both payments (yours in CCD to Fizzl Pay on Concordium, Fizzl's in USDC to the API on Base), what it
+  // cost and who signed it. "Copy" gives the whole of it as JSON: this facilitator's payment receipt (the transfer's
+  // memo is its SHA-256) and Fizzl Pay's answer with its own signed receipt.
+  let receiptJson = "";
+  function showReceipt({ done, hash, amount, account, requirements, target, prepared }) {
+    const row = (k, v) => `<div class="r-row"><span>${esc(k)}</span><span>${v}</span></div>`;
+    const link = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+    const t = (() => { try { const u = new URL(target); return { host: u.host, path: u.pathname + u.search }; } catch { return { host: target, path: "" }; } })();
+    const paid = done.paid || {};
+    const signed = done.receipt && done.receipt.signer ? done.receipt : null;
+    $("receipt").innerHTML = [
+      `<div class="r-head"><span>Fizzl Pay · receipt</span><span>${esc(new Date().toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }))}</span></div>`,
+      row("Bought", `${esc(t.path || target)}<br><small>${esc(t.host)} · takes USDC on Base</small>`),
+      row("Answer", `HTTP ${esc(done.status ?? 200)}${done.ms ? ` in ${esc((done.ms / 1000).toFixed(1))} s` : ""}<br><small>passed on unchanged, below</small>`),
+      `<div class="r-sep"></div>`,
+      row("You paid", `<b style="color:var(--ccd)">${esc(amount)}</b><br><small>Concordium · ${esc(short(account))} → Fizzl Pay ${esc(short(requirements.payTo))}</small><br><small>${link(`https://ccdexplorer.io/${NET}/transaction/${hash}`, `${hash.slice(0, 8)}…${hash.slice(-6)} on CCDExplorer`)}</small>`),
+      row("Network fee", "paid by Fizzl<br><small>sponsored transaction: you paid no fee</small>"),
+      `<div class="r-sep"></div>`,
+      row("Fizzl paid the API", `$${esc(paid.seller_usd ?? "?")} USDC<br><small>Base${paid.seller_tx ? ` · ${link(paid.seller_tx_url || `https://basescan.org/tx/${paid.seller_tx}`, `${paid.seller_tx.slice(0, 10)}…${paid.seller_tx.slice(-6)} on Basescan`)}` : ""}</small>`),
+      row("Fizzl's fee", `$${esc(paid.fee_usd ?? "?")}`),
+      `<div class="r-row r-total"><span>Total</span><span>${esc(amount)}<br><small style="font-weight:400">at least $0.05 on Concordium, which also covers the network fee</small></span></div>`,
+      ...(signed ? [`<div class="r-sep"></div>`, row("Signed by", `Fizzl Pay ${esc(short(signed.signer))}<br><small>${esc(signed.signed_at || "")} · request ${esc(String(signed.request_id || "").slice(0, 8))}</small>`)] : []),
+    ].join("");
+    receiptJson = JSON.stringify({ concordium: { transaction: hash, network: NETWORK_ID, amount: requirements.amount, asset: "CCD", from: account, to: requirements.payTo, receipt: prepared.receipt ?? null }, fizzl_pay: done }, null, 2);
+  }
+  $("copyRcpt").onclick = async () => {
+    try { await navigator.clipboard.writeText(receiptJson); $("copyNote").textContent = "Copied."; }
+    catch { $("answer").textContent = receiptJson; $("copyNote").textContent = "Copying isn't allowed here: the full receipt is in the box above, select it and copy it."; }
+  };
+
   async function pay() {
     if (!offer) return;
     $("log").innerHTML = ""; $("payBtn").disabled = true;
@@ -236,7 +279,7 @@
       }
       if (!done) throw new Stop(`Fizzl Pay did not take the payment: ${last}. Your transaction is ${hash}; keep it.`);
       $("answer").textContent = JSON.stringify(done.answer, null, 2);
-      $("paidText").textContent = `You paid ${amount} on Concordium. Fizzl paid the API $${done.paid?.seller_usd ?? "?"} in USDC on Base and passed on its answer unchanged.`;
+      showReceipt({ done, hash, amount, account: w.account, requirements, target: offer.target, prepared: p });
       $("done").hidden = false; $("payBtn").hidden = true;
       log("Done.", "ok");
       $("done").scrollIntoView({ behavior: "smooth", block: "start" });
