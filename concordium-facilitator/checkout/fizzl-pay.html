@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Try Fizzl Pay with CCD · Fizzl Checkout</title>
+<meta name="description" content="Pay an x402 API that only takes USDC on Base with CCD from the Concordium app. Fizzl checks the API, you approve the CCD, Fizzl pays the API and shows its answer. The network fee is sponsored.">
+<meta name="theme-color" content="#020708">
+<link rel="icon" href="/checkout/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/checkout/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;600&family=Unbounded:wght@600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#020708; --panel:#0a1513; --mint:#61f5c3; --ccd:#7fb2ff; --text:#f4f8f7; --muted:#a8b5b2; --line:rgba(97,245,195,.28); --soft:rgba(255,255,255,.08); --warn:#ffcf6b; --bad:#ff7a7a; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Lexend", system-ui, -apple-system, Segoe UI, Arial, sans-serif; min-height: 100vh; }
+  main { max-width: 560px; margin: 0 auto; padding-block: max(20px, env(safe-area-inset-top)) 48px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); display: grid; gap: 18px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 17px "Unbounded", "Lexend", Arial, sans-serif; }
+  .brand img { width: 30px; height: 30px; }
+  .net { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); border: 1px solid var(--soft); border-radius: 99px; padding: 3px 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: grid; gap: 14px; min-width: 0; }
+  h1 { font: 600 clamp(22px, 6vw, 28px)/1.2 "Unbounded", "Lexend", Arial, sans-serif; margin: 0; text-wrap: balance; }
+  h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0; }
+  p { margin: 0; }
+  .dim { color: var(--muted); font-size: 14px; }
+  .price { font: 600 34px/1.1 "Unbounded", "Lexend", Arial, sans-serif; color: var(--ccd); }
+  label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+  input { font: inherit; color: var(--text); background: #050d0c; border: 1px solid var(--soft); border-radius: 12px; padding: 12px 14px; width: 100%; min-width: 0; }
+  input:focus { outline: 2px solid var(--mint); outline-offset: 1px; border-color: transparent; }
+  button, .btn { font: 600 16px "Lexend", Arial, sans-serif; color: #02140f; background: var(--mint); border: 0; border-radius: 14px; padding: 14px 18px; cursor: pointer; text-align: center; text-decoration: none; display: inline-block; }
+  button.ghost { background: transparent; color: var(--mint); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: wait; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
+  .qr { background: #fff; border-radius: 14px; padding: 10px; width: 220px; height: 220px; justify-self: center; }
+  .log { display: grid; gap: 6px; font-size: 14px; }
+  .log .ok { color: var(--mint); } .log .warn { color: var(--warn); } .log .bad { color: var(--bad); }
+  .flow { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; counter-reset: s; }
+  .flow li { display: flex; gap: 10px; color: var(--muted); font-size: 14px; }
+  .flow li::before { counter-increment: s; content: counter(s); color: var(--mint); font-weight: 600; width: 1.2em; flex: none; }
+  pre { margin: 0; background: #050d0c; border: 1px solid var(--soft); border-radius: 12px; padding: 12px; overflow-x: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); max-height: 360px; }
+  .pick { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pick button { padding: 8px 12px; font-size: 14px; }
+  a { color: var(--mint); }
+  footer { color: var(--muted); font-size: 13px; text-align: center; display: grid; gap: 4px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><img src="/checkout/icon.svg" alt=""> Fizzl Pay</div>
+    <span class="net" id="net">Mainnet</span>
+  </header>
+
+  <section class="card">
+    <h1>Pay a Base-only API with CCD</h1>
+    <p class="dim">This API takes only USDC on Base. You hold CCD. <a href="https://buy.fizzl.eu/v1/pay">Fizzl Pay</a> checks the API first, you approve the CCD in the Concordium app, Fizzl pays the API in USDC on Base and shows its answer here. Fizzl pays the network fee.</p>
+    <ol class="flow">
+      <li>Pick what to buy and get the price in CCD (free).</li>
+      <li>Connect the Concordium app and approve the payment.</li>
+      <li>The answer appears below, with your transaction.</li>
+    </ol>
+    <noscript><p class="dim">This page needs JavaScript and the Concordium app (or Concordium Wallet for Web).</p></noscript>
+  </section>
+
+  <section class="card" id="what">
+    <h2>What to buy</h2>
+    <div class="pick" id="pick"></div>
+    <label>x402 API (takes USDC on Base)<input id="url" class="mono" autocomplete="off" spellcheck="false" inputmode="url"></label>
+    <button type="button" id="quoteBtn">Get the price in CCD</button>
+    <p class="dim" id="quoteErr"></p>
+  </section>
+
+  <section class="card" id="quote" hidden>
+    <h2>Price</h2>
+    <div class="price" id="qCcd"></div>
+    <p class="dim" id="qNote"></p>
+    <p class="dim">Paid to Fizzl Pay <span class="mono" id="qTo"></span>. With CCD the app sends the payment itself, so the CCD moves before the API answers; that is why Fizzl checks the API first.</p>
+    <button type="button" id="payBtn">Pay with Concordium</button>
+    <div id="wc" style="display:grid;gap:10px"></div>
+    <div class="log" id="log"></div>
+  </section>
+
+  <section class="card" id="done" hidden>
+    <h2>The API's answer</h2>
+    <pre id="answer"></pre>
+    <p class="dim" id="paidText"></p>
+    <a class="btn" id="tx" target="_blank" rel="noopener">See the payment on CCDExplorer</a>
+  </section>
+
+  <footer>
+    <span>Concordium · sponsored transactions · x402 · <a href="https://buy.fizzl.eu/v1/pay">How Fizzl Pay works</a></span>
+    <span><a href="/checkout">Fizzl Checkout</a> · <a href="https://fizzl.eu/concordium/">Fizzl on Concordium</a></span>
+  </footer>
+</main>
+<script>
+(() => {
+  const C = __FIZZLPAY__;
+  const $ = (id) => document.getElementById(id);
+  const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
+  const NET = C.net;
+  const NETWORK_ID = `ccd:${GENESIS[NET]}`;
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const IOS_OTHER = IOS && /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
+  const MOBILE = IOS || /Android/.test(navigator.userAgent);
+  const appConnect = (uri) => `${IOS ? "concordiumwallet" : "cryptox-wc"}://wc?uri=${encodeURIComponent(uri)}`;
+  const appOpen = (rid) => IOS ? "concordiumwallet://" : rid ? `cryptox-wc://r?requestId=${rid}` : "cryptox-wc://";
+  const short = (a) => `${String(a).slice(0, 4)}…${String(a).slice(-4)}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  class Stop extends Error {}
+  const within = (ms, p, said) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Stop(said)), ms))]);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script"); sc.src = src;
+    sc.onload = () => resolve(window[name]); sc.onerror = () => reject(new Stop(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  const log = (text, cls = "") => { const p = document.createElement("p"); p.textContent = text; if (cls) p.className = cls; $("log").appendChild(p); };
+  const showWc = (html) => { $("wc").innerHTML = html; };
+  const header = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+  const ccdText = (micro) => `${(Number(micro) / 1e6).toLocaleString("en", { maximumFractionDigits: 6 })} CCD`;
+
+  // What to buy: a few of Ichimoku's $0.01 signals (an API that takes USDC on Base only), or any x402 URL.
+  const EXAMPLES = C.examples;
+  $("url").value = EXAMPLES[0].url;
+  $("pick").innerHTML = EXAMPLES.map((e, i) => `<button type="button" class="ghost" data-i="${i}">${esc(e.label)}</button>`).join("");
+  $("pick").querySelectorAll("button").forEach((b) => { b.onclick = () => { $("url").value = EXAMPLES[Number(b.dataset.i)].url; $("quote").hidden = true; }; });
+  $("url").oninput = () => { $("quote").hidden = true; };
+
+  const payUrl = (target) => `${C.payUrl}?url=${encodeURIComponent(target)}&method=GET`;
+  let offer = null; // { target, url, requirements, resource }
+
+  // The quote: Fizzl Pay checks the API and answers 402 with its price in every coin; this page takes the CCD one this
+  // facilitator sponsors.
+  async function getQuote() {
+    $("quoteErr").textContent = ""; $("quoteBtn").disabled = true; $("quote").hidden = true; $("done").hidden = true;
+    try {
+      const target = $("url").value.trim();
+      if (!/^https:\/\/\S+$/.test(target)) throw new Stop("Give an https:// address of an x402 API.");
+      const url = payUrl(target);
+      const r = await fetch(url, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: "{}" });
+      const j = await r.json().catch(() => ({}));
+      if (r.status !== 402) throw new Stop(j.error || j.message || `Fizzl Pay answered HTTP ${r.status}.`);
+      const requirements = (j.accepts || []).find((a) => a.network === NETWORK_ID && String(a.asset).toUpperCase() === "CCD" && a.extra?.feePayer === C.sponsor);
+      if (!requirements) throw new Stop("Fizzl Pay has no CCD price for this API just now.");
+      offer = { target, url, requirements, resource: j.resource?.url || url };
+      $("qCcd").textContent = ccdText(requirements.amount);
+      const usd = (() => { try { return JSON.parse(r.headers.get("x-fizzl-pay-quote") || "null"); } catch { return null; } })();
+      $("qNote").textContent = `${usd ? `The API asks $${usd.seller_usd}; ` : ""}on Concordium a payment is at least $0.05, because Fizzl also pays the network fee. You pay no fee.`;
+      $("qTo").textContent = short(requirements.payTo);
+      $("log").innerHTML = ""; $("payBtn").hidden = false; $("payBtn").disabled = false; $("payBtn").textContent = `Pay ${ccdText(requirements.amount)} with Concordium`;
+      $("quote").hidden = false;
+      $("quote").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      $("quoteErr").textContent = err instanceof Stop ? err.message : `Something went wrong: ${err?.message || err}`;
+    } finally { $("quoteBtn").disabled = false; }
+  }
+
+  // The wallet: Concordium Wallet for Web in this browser, else the Concordium app over WalletConnect (as on the
+  // Checkout pay page, checkout/page.html).
+  async function browserWallet() {
+    for (let i = 0; i < 20 && !window.concordium; i++) await sleep(100);
+    const w = window.concordium;
+    if (!w) return null;
+    await loadScript("/checkout/concordium.js", "ConcordiumSdk");
+    const a = await w.requestAccounts();
+    const list = (Array.isArray(a) ? a : [a]).filter(Boolean);
+    const recent = await Promise.resolve(w.getMostRecentlySelectedAccount?.()).catch(() => null);
+    const account = recent && list.includes(recent) ? recent : list[0];
+    const chain = String((await w.getSelectedChain?.()) || "");
+    if (chain && !chain.startsWith(GENESIS[NET])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${NET}.`);
+    return { account, send: async (tx) => String((await w.sendSponsoredTransaction(account, tx)) ?? "").replace(/^"|"$/g, ""), close() {} };
+  }
+  async function phoneWallet() {
+    if (!C.walletConnect) throw new Stop("No Concordium Wallet for Web in this browser, and the Concordium app can't connect here (no WalletConnect id).");
+    const [SignClient] = await Promise.all([loadScript("/checkout/concordium-wc.js", "WalletConnectSignClient"), loadScript("/checkout/concordium.js", "ConcordiumSdk")]);
+    const started = SignClient.init({ projectId: C.walletConnect, telemetryEnabled: false, metadata: { name: "Fizzl Pay", description: "Pay an x402 API with CCD", url: location.origin, icons: [`${location.origin}/checkout/icon-192.png`] } });
+    const client = await within(40000, started.catch((e) => { throw new Stop(`WalletConnect did not start: ${e?.message || e}${IOS_OTHER ? ". Open this page in Safari." : ""}`); }), `WalletConnect did not start (40 s)${IOS_OTHER ? ". Open this page in Safari." : ""}`);
+    let rid = null;
+    client.on("session_request_sent", (e) => { rid = e?.id ?? null; });
+    const linked = client.connect({ optionalNamespaces: { ccd: { chains: [NETWORK_ID], methods: ["sign_and_send_sponsored_transaction"], events: [] } } });
+    const { uri, approval } = await within(40000, linked.catch((e) => { throw new Stop(`WalletConnect could not make a link to the app: ${e?.message || e}`); }), "WalletConnect could not make a link to the app (40 s)");
+    showWc(MOBILE
+      ? `<a class="btn" href="${appConnect(uri)}">Open the Concordium app</a><p class="dim">Or scan this from another phone:</p><img class="qr" alt="QR code" src="${window.WalletConnectQr(uri)}">`
+      : `<p class="dim">Scan with the Concordium app (${NET}): Scan QR on its accounts screen.</p><img class="qr" alt="QR code" src="${window.WalletConnectQr(uri)}">`);
+    log("Connect your account in the Concordium app…");
+    const session = await within(180000, approval(), "No account was connected in the app (3 min)").finally(() => showWc(""));
+    const account = String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
+    const ask = async (method, params, what) => {
+      rid = null;
+      const answer = client.request({ topic: session.topic, chainId: NETWORK_ID, request: { method, params } });
+      if (MOBILE) setTimeout(() => {
+        showWc(`<a class="btn" style="display:block;width:100%;font-size:18px;padding:18px" href="${appOpen(rid)}">Open the Concordium app to ${esc(what)}</a>`);
+        $("wc").scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 300);
+      try { const r = await within(180000, answer, "The app did not answer (3 min)"); return typeof r === "string" ? JSON.parse(r) : r; } finally { showWc(""); }
+    };
+    return {
+      account, phone: MOBILE,
+      send: async (tx, what) => String((await ask("sign_and_send_sponsored_transaction", window.ConcordiumSdk.forPhone(tx), what))?.hash ?? ""),
+      close: () => client.disconnect({ topic: session.topic, reason: { code: 6000, message: "User disconnected." } }).catch(() => {}),
+    };
+  }
+
+  async function pay() {
+    if (!offer) return;
+    $("log").innerHTML = ""; $("payBtn").disabled = true;
+    let w = null;
+    try {
+      const { requirements, resource, url } = offer;
+      w = (await browserWallet()) || (await phoneWallet());
+      if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(w.account || "")) throw new Stop("No Concordium account was shared.");
+      log(`Account ${short(w.account)}`);
+      // This facilitator builds the transfer to Fizzl Pay from your account and signs it as sponsor (it pays the fee).
+      const pr = await fetch("/prepare", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ paymentRequirements: requirements, sender: w.account, resource, extensions: {} }) });
+      const p = await pr.json().catch(() => ({}));
+      if (!pr.ok) throw new Stop(p.message || p.error || `The payment could not be prepared (HTTP ${pr.status}).`);
+      const amount = ccdText(requirements.amount);
+      log(w.phone ? `Tap "Open the Concordium app to pay ${amount}" and approve it. The fee is paid by Fizzl.` : "Approve the payment in your wallet. The fee is paid by Fizzl.", "warn");
+      const tx = window.ConcordiumSdk.Transaction.signableFromJSON(p.transaction);
+      const hash = await w.send(tx, `pay ${amount}`);
+      if (!/^[0-9a-f]{64}$/.test(hash)) throw new Stop("The wallet did not return a transaction hash.");
+      log(`Sent: ${short(hash)}. Waiting for the chain, then Fizzl pays the API…`);
+      $("tx").href = `https://ccdexplorer.io/${NET}/transaction/${hash}`;
+      const payment = { x402Version: 2, accepted: requirements, payload: { submittedTransaction: { hash, ticket: p.ticket, resource } } };
+      // The transfer must be final on chain before Fizzl Pay accepts it: ask again for about half a minute.
+      let done = null, last = "";
+      for (let i = 0; i < 8 && !done; i++) {
+        await sleep(i ? 4000 : 3000);
+        const r = await fetch(url, { method: "POST", headers: { accept: "application/json", "content-type": "application/json", "payment-signature": header(payment) }, body: "{}" });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.delivered) done = j; else last = j.error || `HTTP ${r.status}`;
+        if (!done && r.status !== 402) break;
+      }
+      if (!done) throw new Stop(`Fizzl Pay did not take the payment: ${last}. Your transaction is ${hash}; keep it.`);
+      $("answer").textContent = JSON.stringify(done.answer, null, 2);
+      $("paidText").textContent = `You paid ${amount} on Concordium. Fizzl paid the API $${done.paid?.seller_usd ?? "?"} in USDC on Base and passed on its answer unchanged.`;
+      $("done").hidden = false; $("payBtn").hidden = true;
+      log("Done.", "ok");
+      $("done").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      log(err instanceof Stop ? err.message : `Something went wrong: ${err?.message || err}`, "bad");
+      $("payBtn").disabled = false;
+    } finally { w?.close?.(); }
+  }
+  $("quoteBtn").onclick = getQuote;
+  $("payBtn").onclick = pay;
+})();
+</script>
+</body>
+</html>

@@ -44,3 +44,9 @@ paid for, to the seller's account (`GET /checkout/payments`).
 Files: `checkout.js` (links, prices, requirements, the wallet's statements), `routes.js` (the routes), `page.html`
 (the seller's app and the pay page), `sw.js` and `manifest.webmanifest` (installable), the icons. Tests:
 `test/checkout.test.js`. A local preview with a stand-in chain: `node scripts/checkout-preview.mjs`.
+
+**Fizzl Pay tried with CCD (`/checkout/fizzl-pay`, mainnet only):** a person pays an x402 API that takes only USDC on Base
+with CCD from the Concordium app. The page asks Fizzl Pay (`https://buy.fizzl.eu/v1/pay`, which allows this origin) for
+its 402, takes the CCD option this facilitator sponsors, pays it through `/prepare` like the pay page, then sends the
+payment to Fizzl Pay and shows the API's answer. With CCD the transfer is on chain before the API answers, which is why
+Fizzl Pay checks the API before it quotes. Files: `fizzl-pay.html`.
