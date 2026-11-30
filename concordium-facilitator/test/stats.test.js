@@ -38,6 +38,12 @@ test('GET /stats: JSON for a program, the page for a browser', async () => {
     assert.equal((await j.json()).total.payments, 3);
     const h = await fetch(`${base}/stats`, { headers: { accept: 'text/html,*/*' } });
     assert.match(h.headers.get('content-type'), /text\/html/);
-    assert.match(await h.text(), /buy\.fizzl\.eu\/v1\/pay-stats/);
+    assert.equal(h.headers.get('vary'), 'Accept');
+    const page = await h.text();
+    assert.match(page, /buy\.fizzl\.eu\/v1\/pay-stats/);
+    assert.match(page, /fetch\("\/stats\.json"/, 'the page reads its own URL, never the cached page');
+    const sj = await fetch(`${base}/stats.json`, { headers: { accept: 'text/html,*/*' } });
+    assert.match(sj.headers.get('content-type'), /application\/json/, '/stats.json is JSON whatever the Accept');
+    assert.equal((await sj.json()).total.payments, 3);
   } finally { await new Promise((r) => server.close(r)); }
 });
