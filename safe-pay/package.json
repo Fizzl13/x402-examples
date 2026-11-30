@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@algorandfoundation/algokit-utils": "^10.0.0-alpha.46",
-    "@algorandfoundation/xhd-wallet-api": "2.0.0-canary.1",
+    "@algorandfoundation/xhd-wallet-api": "2.0.0-canary.3",
     "@scure/bip39": "^1.6.0",
     "@solana/kit": "^8.6.0",
     "@x402/avm": "^2.31.0",
