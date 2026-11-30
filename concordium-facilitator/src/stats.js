@@ -3,7 +3,7 @@
 // on Concordium (the wallet proxy lists it), so the numbers need no log of ours and anyone can check them:
 //   per UTC day: sponsored payments, how many came from outside Fizzl, the amount moved per asset, the fees paid (CCD)
 //   balances: the sponsor's CCD (what pays the fees) and the accounts sellers are paid into (STATS_ACCOUNTS)
-// GET /stats (JSON) and GET /stats.html (a page that also shows Fizzl Pay's own numbers from buy.fizzl.eu/v1/pay-stats).
+// GET /stats.json (JSON; /stats too for a program) and GET /stats in a browser (a page that also shows Fizzl Pay's own numbers from buy.fizzl.eu/v1/pay-stats).
 // Cached for 5 minutes. Own payers (Fizzl's test accounts) via STATS_OWN_ACCOUNTS.
 import { WALLET_PROXY, sponsoredPayment } from './history.js';
 

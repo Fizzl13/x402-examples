@@ -37,7 +37,7 @@ export const STATS_PAGE = `<!doctype html>
 <main>
   <h1>Fizzl on Concordium: the numbers</h1>
   <p>Read live from the chain and from Fizzl Pay's own log, for the last 30 days. Nothing here is typed in by hand. <span id="updated"></span></p>
-  <noscript><p>This page needs JavaScript. The numbers as JSON: <a href="/stats">/stats</a> (this facilitator, from the chain) and <a href="https://buy.fizzl.eu/v1/pay-stats">buy.fizzl.eu/v1/pay-stats</a> (Fizzl Pay).</p></noscript>
+  <noscript><p>This page needs JavaScript. The numbers as JSON: <a href="/stats.json">/stats.json</a> (this facilitator, from the chain) and <a href="https://buy.fizzl.eu/v1/pay-stats">buy.fizzl.eu/v1/pay-stats</a> (Fizzl Pay).</p></noscript>
 
   <section class="card">
     <h2>The facilitator: payments it sponsored</h2>
@@ -61,7 +61,7 @@ export const STATS_PAGE = `<!doctype html>
     <div class="scroll"><table><thead><tr><th>Day (UTC)</th><th>Sponsored</th><th>From outside</th><th>Moved</th><th>Fees paid (CCD)</th><th>Fizzl Pay calls</th><th>Fizzl Pay received</th></tr></thead><tbody id="days"></tbody></table></div>
   </section>
 
-  <p class="note">Sources: <a href="/stats">/stats</a> reads the sponsor account's history on Concordium (every payment it paid the fee for); <a href="https://buy.fizzl.eu/v1/pay-stats">buy.fizzl.eu/v1/pay-stats</a> reads Fizzl Pay's usage log. "From outside" leaves out Fizzl's own test accounts. Fizzl Pay's margin is before the network fees above and before gas on Base. More: <a href="https://fizzl.eu/concordium/proof/">the proof page</a> re-checks the claims on chain.</p>
+  <p class="note">Sources: <a href="/stats.json">/stats.json</a> reads the sponsor account's history on Concordium (every payment it paid the fee for); <a href="https://buy.fizzl.eu/v1/pay-stats">buy.fizzl.eu/v1/pay-stats</a> reads Fizzl Pay's usage log. "From outside" leaves out Fizzl's own test accounts. Fizzl Pay's margin is before the network fees above and before gas on Base. More: <a href="https://fizzl.eu/concordium/proof/">the proof page</a> re-checks the claims on chain.</p>
 </main>
 <script>
 (() => {
@@ -74,7 +74,7 @@ export const STATS_PAGE = `<!doctype html>
   const amounts = (a) => Object.entries(a || {}).map(([k, v]) => num(v) + " " + k).join(", ") || "0";
   const netName = (k) => k.startsWith("ccd:") ? "CCD" : k.startsWith("xrpl:") ? "XRPL" : k.startsWith("solana:") ? "Solana" : k === "eip155:8453" ? "Base" : k === "eip155:137" ? "Polygon" : k === "eip155:42161" ? "Arbitrum" : k === "eip155:43114" ? "Avalanche" : k === "eip155:143" ? "Monad" : k.startsWith("algorand:") ? "Algorand" : k.startsWith("stellar:") ? "Stellar" : k;
   Promise.allSettled([
-    fetch("/stats", { headers: { accept: "application/json" } }).then((r) => r.ok ? r.json() : Promise.reject(r.status)),
+    fetch("/stats.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : Promise.reject(r.status)),
     fetch("https://buy.fizzl.eu/v1/pay-stats").then((r) => r.ok ? r.json() : Promise.reject(r.status)),
   ]).then(([f, p]) => {
     const fac = f.status === "fulfilled" ? f.value : null;

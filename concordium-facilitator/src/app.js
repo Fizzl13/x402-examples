@@ -339,14 +339,16 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         return json(res, 200, { network, ...out }, OPEN);
       }
       // The public numbers (src/stats.js): JSON for a program, the page (src/stats-page.js) for a browser.
-      if (stats && req.method === 'GET' && (path === '/stats' || path === '/stats/')) {
+      // The page fetches /stats.json: one URL per kind, so a browser's cache never hands the page back as the JSON
+      // (30 Nov 2026: Safari did, as /stats served both); /stats itself varies on Accept for that reason.
+      if (stats && req.method === 'GET' && (path === '/stats' || path === '/stats/' || path === '/stats.json')) {
         const accept = String(req.headers.accept || '');
-        if (/text\/html/.test(accept) && !/application\/json/.test(accept.split(',')[0])) {
-          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' });
+        if (path !== '/stats.json' && /text\/html/.test(accept) && !/application\/json/.test(accept.split(',')[0])) {
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', vary: 'Accept' });
           return res.end(STATS_PAGE);
         }
         const s = await stats.get().catch(() => null);
-        return json(res, s ? 200 : 503, s ?? { error: 'the chain could not be read just now' }, OPEN);
+        return json(res, s ? 200 : 503, s ?? { error: 'the chain could not be read just now' }, { ...OPEN, vary: 'Accept' });
       }
       if (req.method === 'GET' && path === '/payments') {
         const onChain = history ? await history.get().catch(() => null) : null;
