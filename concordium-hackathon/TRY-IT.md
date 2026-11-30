@@ -118,7 +118,7 @@ USDR, EURR, t-USDC and the VNX tokens say `can_receive: true`; eUSD, eEUR and th
 
 ## 4. An agent's mandate, and the owner's kill switch
 
-On the facilitator's own page (after the release: https://ccd-facilitator.fizzl.eu/mandate, testnet; `?net=mainnet`
+Live now on the facilitator's own page (https://ccd-facilitator.fizzl.eu/mandate, testnet; `?net=mainnet`
 for mainnet), with Concordium Wallet for Web and a little testnet CCD for three small fees:
 
 1. Connect and prove you are 18 or older (once; nothing else leaves the wallet).
@@ -136,7 +136,7 @@ cryptography.
 
 ## 5. An agent that pays on Base, proving an adult stands behind it
 
-After the release, with a Concordium identity on testnet (Concordium Wallet for Web, or the Concordium app on a
+Live now. With a Concordium identity on testnet (Concordium Wallet for Web, or the Concordium app on a
 phone):
 
 1. Open https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer&pay=other, give a seller (any https site, e.g.
