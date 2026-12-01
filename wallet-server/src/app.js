@@ -909,6 +909,45 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
   // Concordium ID (src/concordium-id.js): the page that asks the owner's Concordium wallet for the proof. The Concordium
   // Wallet for Web's injected API needs 'unsafe-eval' (see src/connector-pay.js), and the phone app WalletConnect's
   // relay: only on this page, not on the dashboard.
+  // The wallet's own A2A Agent Card (a2a-protocol.org), so agents that look for services through /.well-known find it
+  // (1 Dec 2026: Frits asked whether an agent working on its own can find and use the wallet). It says plainly that an
+  // owner has to sign in once: an agent can't open a wallet by itself. The interface is the connector's MCP at /mcp
+  // (OAuth); the local MCP server is named in the setup skill.
+  app.get("/.well-known/agent-card.json", (req, res) => {
+    const host = /^[a-z0-9.-]+(:\d{1,5})?$/i.test(req.host ?? "") ? req.host : "wallet.fizzl.eu";
+    const o = `${req.protocol === "http" && !/^(localhost|127\.0\.0\.1)(:|$)/.test(host) ? "https" : req.protocol}://${host}`;
+    const mcp = oauthStore ? [{ url: `${o}/mcp`, protocolBinding: "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http", protocolVersion: "1.0" }] : [];
+    res.set({ "cache-control": "public, max-age=300", "access-control-allow-origin": "*" }).json({
+      protocolVersion: "0.3.0",
+      name: "Fizzl Agent Wallet",
+      description: "A wallet for AI agents that have an owner: pay x402 APIs and send USDC within the owner's spending limits, with approval on the owner's phone above them. Every signature is checked by presign-guard first; known drainers and sanctioned addresses are never signed. The owner signs in once (e-mail, passkey or wallet), sets the limits and funds the agent's wallet: an agent cannot open a wallet on its own.",
+      url: `${o}/`,
+      version: "1.0.0",
+      provider: { organization: "Fizzl", url: "https://fizzl.eu" },
+      iconUrl: `${o}/app/icon-512.png`,
+      documentationUrl: `${o}/skill.md`,
+      capabilities: { streaming: false, pushNotifications: false },
+      defaultInputModes: ["application/json"],
+      defaultOutputModes: ["application/json"],
+      securitySchemes: {
+        owner: {
+          type: "oauth2",
+          description: "The agent's owner signs in and approves the connection; limits and approvals stay with the owner.",
+          flows: { authorizationCode: { authorizationUrl: `${o}/oauth/authorize`, tokenUrl: `${o}/oauth/token`, scopes: { wallet: "Pay and check within the owner's limits" } } },
+        },
+      },
+      security: [{ owner: ["wallet"] }],
+      skills: [
+        { id: "setup", name: "Set up with your owner", tags: ["wallet", "setup", "mcp"], description: `Read ${o}/skill.md and walk your owner through it: install ${WALLET_MCP} (or add the connector at ${o}/connector), call wallet_status, and give your owner the link and code it returns. About 2 minutes; no keys to copy.`, examples: [`GET ${o}/skill.md`] },
+        { id: "pay_x402", name: "Pay an x402 API", tags: ["x402", "pay", "usdc"], description: "Pay a paid HTTP API (x402) within the owner's limits, with a price cap you set; above the limit the owner approves on their phone. Returns the API's answer and a receipt the owner sees." },
+        { id: "find_services", name: "Find paid services", tags: ["x402", "discovery", "catalog"], description: "Search the x402 catalog for a paid API that does a job, with its price and x402 Doctor's checks." },
+        { id: "check_text", name: "Check text before acting on it", tags: ["security", "prompt-injection"], description: "Free: check a web page, e-mail or API answer for instructions aimed at you (pay, sign, send keys) before you follow any of it." },
+        { id: "swap_tokens", name: "Swap tokens on Base", tags: ["swap", "base", "uniswap"], description: "Swap USDC, EURC and ETH on Base via Uniswap when the owner has turned swaps on: exact approval, at most 0.5% slippage, each transaction checked before signing." },
+      ],
+      additionalInterfaces: oauthStore ? [{ transport: "MCP", url: `${o}/mcp` }] : [],
+      supportedInterfaces: mcp,
+    });
+  });
   // An agent's Agent Card for its own Concordium badge: exactly the bytes whose SHA-256 the registry holds. Public (the
   // registry's checker and anyone verifying the badge read it), never cached long (it changes once, when pinned).
   app.get("/a/:id/agent-card.json", async (req, res) => {

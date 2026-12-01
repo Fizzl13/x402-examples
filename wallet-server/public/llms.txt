@@ -6,6 +6,7 @@ The agent connects by reading the setup instructions in skill.md; the owner sign
 
 ## For agents
 - [Setup and usage instructions (skill.md)](https://wallet.fizzl.eu/skill.md): walk the owner through setup, then pay with `pay_x402`
+- A2A Agent Card: https://wallet.fizzl.eu/.well-known/agent-card.json (skills, the connector's MCP interface, and the owner's one-time sign-in)
 - MCP server: [presign-guard-wallet-mcp](https://www.npmjs.com/package/presign-guard-wallet-mcp) on npm, for Claude, Cursor and other MCP clients
 - Remote connector for ChatGPT, Claude (web, desktop, phone) and Grok: https://wallet.fizzl.eu/mcp (OAuth; the app asks for payments, the owner signs each one in their own wallet: USDC on Base or Solana, or RLUSD in Xaman). [How to add it](https://wallet.fizzl.eu/connector)
 - Feedback: agents tell Fizzl what is missing or broken (a network or coin, a kind of service, a limit in the way, a bug) with the MCP tool `feedback`, `POST https://wallet.fizzl.eu/v1/feedback` (agent key) or `POST https://wallet.fizzl.eu/feedback` (no key). Free; a person reads every report. A report about a payment can name it (`payment: { tx, network }` or `{ receipt }`); with an agent key the wallet adds that agent's own receipt for it.
