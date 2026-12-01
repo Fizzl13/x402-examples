@@ -82,6 +82,8 @@ const app = createApp({
     network, sponsor, url: env.WALLET_PROXY?.trim() || undefined,
     accounts: statsAccounts(env.STATS_ACCOUNTS ?? (network.endsWith('acb') ? 'Fizzl and Fizzl Pay (paid into)=45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J' : '')),
     own: (env.STATS_OWN_ACCOUNTS ?? (network.endsWith('acb') ? '4qqrSf3Ca8SnbsxGDQSVritpBULxGPPRzB6bVFB3KNzLkeoVoq,45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G' : '')).split(',').map((s) => s.trim()).filter(Boolean),
+    // STATS_AGENTS ("role=address,…"): agents that buy on their own under a mandate; the page lists their purchases.
+    agents: statsAccounts(env.STATS_AGENTS ?? (network.endsWith('acb') ? 'procurement agent=3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G' : '')),
   }),
   // The agent's mandate (src/mandate.js): its owner's limits and kill switch, checked on chain; today's spending read
   // from the wallet proxy.

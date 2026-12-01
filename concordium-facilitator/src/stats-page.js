@@ -51,6 +51,14 @@ export const STATS_PAGE = `<!doctype html>
     <p class="note" id="payNote" style="margin-top:10px"></p>
   </section>
 
+  <section class="card" id="agentCard" hidden>
+    <h2>The procurement agent: what it bought on its own</h2>
+    <p class="note" style="margin-bottom:10px">An agent with its own Concordium account buys x402 services in CCD, within a mandate its owner signed on a phone (most per payment, most per day, revocable). The facilitator checks the mandate before it sponsors the fee; over the limit, the agent refuses itself before anything is signed.</p>
+    <div class="tiles" id="agentTiles"></div>
+    <p class="note" id="agentNote" style="margin-top:10px"></p>
+    <div class="scroll" style="margin-top:10px"><table><thead><tr><th>When (UTC)</th><th>Paid</th><th>To</th><th>Transaction</th></tr></thead><tbody id="agentRows"></tbody></table></div>
+  </section>
+
   <section class="card">
     <h2>CCD working balances</h2>
     <div class="scroll"><table><thead><tr><th>Role</th><th>CCD</th><th>Account</th></tr></thead><tbody id="balances"></tbody></table></div>
@@ -85,6 +93,13 @@ export const STATS_PAGE = `<!doctype html>
       $("facNote").textContent = fac.period.from + " to " + fac.period.to + (fac.complete ? "" : " (older history not read)") + ". Sponsor " + short(fac.sponsor) + ".";
       $("balances").innerHTML = (fac.balances || []).map((b) => '<tr><td style="white-space:normal">' + esc(b.role) + '</td><td class="ccd">' + esc(b.ccd == null ? "?" : num(b.ccd)) + '</td><td class="mono"><a href="https://ccdexplorer.io/mainnet/account/' + esc(b.address) + '">' + esc(short(b.address)) + '</a></td></tr>').join("");
       $("updated").textContent = "Updated " + new Date(fac.updated).toUTCString() + ".";
+      const ag = (fac.agents || [])[0];
+      if (ag) {
+        $("agentCard").hidden = false;
+        $("agentTiles").innerHTML = tile(ag.payments, "purchases in 30 days", "mint") + tile(amounts(ag.amounts), "spent", "ccd");
+        $("agentNote").innerHTML = 'Its account: <a class="mono" href="https://ccdexplorer.io/mainnet/account/' + esc(ag.address) + '">' + esc(short(ag.address)) + '</a>. Its CCD balance is in the table below.';
+        $("agentRows").innerHTML = (ag.last || []).map((p) => '<tr><td>' + esc(String(p.time || "").slice(0, 16).replace("T", " ")) + '</td><td class="ccd">' + esc(num(p.amount) + " " + p.asset) + '</td><td class="mono">' + esc(short(p.to)) + '</td><td class="mono"><a href="https://ccdexplorer.io/mainnet/transaction/' + esc(p.tx) + '">' + esc(String(p.tx).slice(0, 8)) + '…</a></td></tr>').join("") || '<tr><td colspan="4">No purchases yet in this period.</td></tr>';
+      }
     } else { $("facTiles").innerHTML = tile("–", "the chain could not be read just now"); }
     if (pay) {
       const t = pay.total;

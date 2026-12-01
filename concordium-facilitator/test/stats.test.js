@@ -47,3 +47,15 @@ test('GET /stats: JSON for a program, the page for a browser', async () => {
     assert.equal((await sj.json()).total.payments, 3);
   } finally { await new Promise((r) => server.close(r)); }
 });
+
+test('an agent that buys under a mandate: its purchases from the chain, newest first, and its balance', async () => {
+  const AGENT = '3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G';
+  const txs = [tx(7, '2026-11-30', AGENT, '20000000'), tx(6, '2026-11-29', AGENT, '20000000'), ...history];
+  const s = createStats({ network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', sponsor: SPONSOR, url: 'https://proxy.test', fetch: proxy(txs), own: [OWN, PAYTO, AGENT], agents: statsAccounts(`procurement agent=${AGENT}`), now: () => NOW });
+  const o = await s.get();
+  assert.equal(o.agents.length, 1);
+  assert.deepEqual([o.agents[0].payments, o.agents[0].amounts], [2, { CCD: '40' }]);
+  assert.deepEqual(o.agents[0].last.map((p) => [p.time.slice(0, 10), p.to, p.amount]), [['2026-11-30', PAYTO, '20'], ['2026-11-29', PAYTO, '20']]);
+  assert.ok(o.balances.some((b) => b.address === AGENT), 'its CCD balance is shown');
+  assert.equal(o.total.outside_payments, 2, 'its own purchases are not counted as outside');
+});

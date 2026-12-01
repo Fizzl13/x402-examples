@@ -1,0 +1,112 @@
+// A procurement agent (1 Dec 2026, Frits: "Doe maar" on the plan): an agent that buys x402 services on its own, in CCD,
+// within the mandate its owner gave it on Concordium (src/mandate.js). For each endpoint it asks the price, takes the
+// CCD offer whose facilitator sponsors the fee (extra.feePayer, extra.prepare), proves its mandate for exactly this
+// payment, has the facilitator prepare the transaction (/prepare: the facilitator checks the mandate there), signs and
+// sends it from its own account, then asks again with the payment (PAYMENT-SIGNATURE) and keeps the answer and receipt.
+// Before it signs anything it refuses itself: an offer over the mandate's limits, over this run's budget, or from a
+// facilitator it doesn't know. It never holds CCD for fees: the facilitator's sponsor pays them.
+//
+//   createProcurer({ mandate, global, dayTotal, send, fetchImpl, facilitators, budget }) -> { buy({ url, method, body, headers }) }
+//     mandate       the agent's mandate file (mandate/mandate_issuer.js): its `payer` is the account it pays from
+//     global        the chain's cryptographic parameters (node.grpc.getCryptographicParameters())
+//     dayTotal      (payer, asset) -> what the account paid today, atomic (src/mandate.js createDayTotal)
+//     send          (transactionJson) -> hash, once finalized and successful (the agent's key signs it)
+//     facilitators  origins the agent pays through (others are refused before anything is signed)
+//     budget        the most this run may spend, atomic (microCCD)
+import crypto from 'node:crypto';
+import { AccountAddress, Transaction } from '@concordium/web-sdk';
+import { MANDATE_EXTENSION, presentMandate } from './mandate.js';
+import { transferOf } from './scheme.js';
+
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
+const unb64 = (s) => { try { return JSON.parse(Buffer.from(String(s), 'base64').toString('utf8')); } catch { return null; } };
+const ccd = (micro) => { const v = BigInt(micro); return `${v / 1_000_000n}.${String(v % 1_000_000n).padStart(6, '0')}`.replace(/\.?0+$/, '') || '0'; };
+
+// The x402 v2 payment requirements of a 402: the PAYMENT-REQUIRED header, or the body.
+async function requirementsOf(res) {
+  const h = res.headers.get('payment-required');
+  if (h) { const d = unb64(h); if (d?.accepts) return d; }
+  try { const d = await res.clone().json(); if (Array.isArray(d?.accepts)) return d; } catch { /* not JSON */ }
+  return null;
+}
+
+export function createProcurer({ mandate, global, dayTotal, send, fetchImpl = globalThis.fetch, facilitators = [], budget = null, retries = 8, pauseMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const payer = mandate.payer;
+  const asset = mandate.values?.asset || 'CCD';
+  const known = new Set(facilitators.map((f) => new URL(f).origin));
+  let spent = 0n;
+  const checked = new Map(); // facilitator origin -> its /supported answer, read once
+
+  async function supportedOf(origin) {
+    if (!checked.has(origin)) checked.set(origin, fetchImpl(`${origin}/supported`).then((r) => r.json()).catch(() => null));
+    return checked.get(origin);
+  }
+
+  return {
+    get spent() { return spent; },
+    async buy({ url, method = 'GET', body = null, headers = {} }) {
+      const ask = (extra = {}) => fetchImpl(url, { method, headers: { ...headers, ...extra }, ...(body != null ? { body } : {}) });
+      const first = await ask();
+      if (first.status !== 402) return { status: 'no-payment-asked', http: first.status };
+      const reqs = await requirementsOf(first);
+      const offer = reqs?.accepts?.find((a) => a?.network === mandate.network && a?.asset === asset && a?.extra?.feePayer && a?.extra?.prepare);
+      if (!offer) return { status: 'no-offer', reason: `no ${asset} offer on ${mandate.network} with a sponsored fee`, networks: (reqs?.accepts || []).map((a) => a?.network) };
+      const amount = BigInt(offer.amount);
+      const base = { url, payTo: offer.payTo, amount: String(amount), amount_ccd: ccd(amount) };
+      // Refused by the agent itself, before anything is signed or sent.
+      let prepareUrl;
+      try { prepareUrl = new URL(offer.extra.prepare); } catch { return { ...base, status: 'refused-by-agent', reason: 'the offer names no valid facilitator' }; }
+      if (known.size && !known.has(prepareUrl.origin)) return { ...base, status: 'refused-by-agent', reason: `facilitator ${prepareUrl.origin} is not one the agent pays through` };
+      const sup = await supportedOf(prepareUrl.origin);
+      const kind = (sup?.kinds || []).find((k) => k.network === mandate.network);
+      if (!kind || kind.extra?.feePayer !== offer.extra.feePayer) return { ...base, status: 'refused-by-agent', reason: 'the facilitator does not sponsor this offer (its /supported names another fee payer)' };
+      if (!(sup.extensions || []).includes(MANDATE_EXTENSION)) return { ...base, status: 'refused-by-agent', reason: 'the facilitator does not check mandates' };
+      if (budget != null && spent + amount > BigInt(budget)) return { ...base, status: 'refused-by-agent', reason: `over this run's budget (${ccd(budget)} CCD; ${ccd(spent)} spent)` };
+      const ticket = crypto.randomBytes(24).toString('base64url');
+      const today = await dayTotal(payer, asset);
+      let file;
+      try { file = await presentMandate({ mandate, payTo: offer.payTo, amount: String(amount), ref: ticket, dayTotal: String(today + amount), global }); } catch (err) {
+        return { ...base, status: 'refused-by-agent', reason: err.message };
+      }
+      // The facilitator checks the mandate and builds the transaction; the agent signs and sends it.
+      const pr = await fetchImpl(prepareUrl.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: offer, sender: payer, ticket, extensions: { [MANDATE_EXTENSION]: file } }) });
+      const p = await pr.json().catch(() => ({}));
+      if (pr.status !== 200) return { ...base, status: 'refused-by-facilitator', http: pr.status, reason: `${p.error || ''} ${p.message || ''}`.trim(), mandate: p.extensions?.[MANDATE_EXTENSION] };
+      // The agent signs only what it agreed to: this amount of CCD to this payTo, from its own account, the fee on the
+      // sponsor. A facilitator that hands back anything else is refused (nothing signed).
+      const wrong = (() => {
+        let tx;
+        try { tx = Transaction.signableFromJSON(p.transaction); } catch { return 'it is not a transaction'; }
+        const t = transferOf(tx);
+        if (!t || t.asset !== 'CCD') return 'it is not a CCD transfer';
+        if (t.amount !== amount) return `it moves ${ccd(t.amount)} CCD, not ${ccd(amount)}`;
+        if (t.to !== offer.payTo) return 'it pays another account';
+        if (AccountAddress.toBase58(tx.header.sender) !== payer) return 'it is sent from another account';
+        const sp = tx.header.sponsor;
+        if (!sp || AccountAddress.toBase58(sp.account ?? sp) !== offer.extra.feePayer) return 'its fee is not on the sponsor';
+        return null;
+      })();
+      if (wrong) return { ...base, status: 'refused-by-agent', reason: `the facilitator's transaction does not match the offer: ${wrong}` };
+      const hash = await send(p.transaction);
+      spent += amount;
+      const submitted = { ...(p.payload?.submittedTransaction || {}), hash, ticket };
+      const payment = b64({ x402Version: 2, accepted: offer, payload: { submittedTransaction: submitted }, extensions: { [MANDATE_EXTENSION]: file } });
+      let res;
+      for (let i = 0; i < retries; i++) {
+        res = await ask({ 'payment-signature': payment });
+        if (res.status !== 402) break;
+        await sleep(pauseMs);
+      }
+      const text = await res.text();
+      let answer = null; try { answer = JSON.parse(text); } catch { /* not JSON */ }
+      const settled = unb64(res.headers.get('payment-response') || res.headers.get('x-payment-response') || '');
+      return {
+        ...base, status: res.ok ? 'delivered' : 'not-delivered', http: res.status, tx: hash,
+        mandate: p.extensions?.[MANDATE_EXTENSION] ?? null,
+        receipt: answer?.paid ?? answer?.receipt ?? null,
+        settled: settled ? { success: settled.success, transaction: settled.transaction, mandate: settled.extensions?.[MANDATE_EXTENSION]?.status ?? null } : null,
+        answer: answer ?? text.slice(0, 500),
+      };
+    },
+  };
+}
