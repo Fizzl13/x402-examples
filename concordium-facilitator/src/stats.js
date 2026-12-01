@@ -12,9 +12,11 @@ const DAY_MS = 86_400_000;
 const micro = (s) => { const [i, f = ''] = String(s ?? '0').split('.'); return BigInt(i || '0') * 1_000_000n + BigInt((f + '000000').slice(0, 6)); };
 const ccd = (m) => { const neg = m < 0n; const v = neg ? -m : m; const s = `${v / 1_000_000n}.${String(v % 1_000_000n).padStart(6, '0')}`.replace(/\.?0+$/, ''); return `${neg ? '-' : ''}${s || '0'}`; };
 
-export function createStats({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, accounts = [], own = [], days = 30, now = () => Date.now(), ttlMs = 5 * 60_000, maxPages = 10 } = {}) {
+export function createStats({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, accounts = [], own = [], agents = [], days = 30, now = () => Date.now(), ttlMs = 5 * 60_000, maxPages = 10 } = {}) {
   const ownSet = new Set(own.filter((a) => ACCOUNT_RE.test(a)));
   const named = accounts.filter((a) => a && ACCOUNT_RE.test(a.address));
+  // Agents that pay on their own under a mandate (STATS_AGENTS): what they bought, from the chain.
+  const buyers = agents.filter((a) => a && ACCOUNT_RE.test(a.address));
   async function history(since) {
     const out = [];
     let from = null;
@@ -57,7 +59,13 @@ export function createStats({ network, sponsor, url = WALLET_PROXY[network], fet
       }
     }
     const shape = (d) => ({ payments: d.payments, outside_payments: d.outside, other_sponsored: d.other, amounts: d.amounts, fees_ccd: ccd(d.fees) });
-    const balances = [{ role: 'sponsor (pays the network fees)', address: sponsor }, ...named].map((a) => ({ ...a }));
+    const agentRows = buyers.map((a) => {
+      const paid = inPeriod.filter((p) => p.from === a.address && p.asset);
+      const amounts = {};
+      for (const p of paid) if (p.amount) amounts[p.asset] = ccd(micro(amounts[p.asset] ?? '0') + micro(p.amount));
+      return { role: a.role, address: a.address, payments: paid.length, amounts, last: paid.slice(0, 10).map((p) => ({ tx: p.tx, time: p.time, to: p.to, asset: p.asset, amount: p.amount })) };
+    });
+    const balances = [{ role: 'sponsor (pays the network fees)', address: sponsor }, ...named, ...buyers.filter((b) => !named.some((n) => n.address === b.address))].map((a) => ({ ...a }));
     await Promise.all(balances.map(async (a) => { a.ccd = await balance(a.address).catch(() => null); }));
     return {
       facilitator: network,
@@ -68,6 +76,7 @@ export function createStats({ network, sponsor, url = WALLET_PROXY[network], fet
       total: shape(total),
       days: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, d]) => ({ day, ...shape(d) })),
       balances,
+      agents: agentRows,
       source: `${url}/v0/accTransactions/${sponsor} (every payment this sponsor paid the fee for)`,
     };
   }
