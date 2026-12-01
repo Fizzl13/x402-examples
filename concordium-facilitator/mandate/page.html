@@ -280,6 +280,8 @@
     const exam = $("exam").value.trim();
     if (exam && !/^[0-9a-f]{24}$/.test(exam)) throw new Stop("The exam result id: 24 hex characters, from exam.fizzl.eu.");
     const until = $("until").value ? Date.parse(`${$("until").value}T23:59:59Z`) : Date.now() + 30 * 864e5;
+    // A date in the past makes a mandate that is expired from its first block (1 Dec 2026: the year stayed on 2026).
+    if (!Number.isFinite(until) || until <= Date.now() + 3600e3) throw new Stop(`Valid until ${$("until").value} has passed or ends within the hour: pick a later date (check the year).`);
     const values = { maxPerPayment: Number(micro($("perPay").value)), maxPerDay: Number(micro($("perDay").value)), asset: "CCD", payer: payer.slice(0, 31), ...(exam ? { exam } : {}) };
     if (values.maxPerPayment > values.maxPerDay) throw new Stop("Most per payment is more than most per day.");
     // The agent's own Web3 ID key (in this demo the page is the agent, so it is made and kept here).
@@ -403,7 +405,11 @@
   $("b5p").onclick = () => run($("b5p"), step5phone);
   $("amount").oninput = render;
   $("copy").onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(state.mandate, null, 1)); log("The agent's mandate file is on the clipboard. It holds the agent's key: treat it as the agent's secret.", "ok"); } catch { log("Could not copy.", "bad"); } };
-  $("reset").onclick = () => { if (state.mandate && !state.revoked && !$("reset").dataset.sure) { $("reset").dataset.sure = "1"; $("reset").textContent = "Sure? The mandate stays active on chain"; return; } state = {}; save(); $("seller").innerHTML = ""; $("reset").textContent = "Start over"; delete $("reset").dataset.sure; render(); log("Started over (the registry and any mandate stay on chain)."); };
+  $("reset").onclick = () => { if (state.mandate && !state.revoked && !$("reset").dataset.sure) { $("reset").dataset.sure = "1"; $("reset").textContent = "Sure? The mandate stays active on chain"; return; } // Start over keeps your registry and its issuer key (kept only in this browser: without it no new mandate can be
+    // signed in that registry, 1 Dec 2026), and the proof that you own it; it clears the mandate and the agent.
+    const keep = { owner: state.owner, ownerProof: state.ownerProof, registry: state.registry, registryTx: state.registryTx, issuerKey: state.issuerKey };
+    state = Object.fromEntries(Object.entries(keep).filter(([, v]) => v != null)); save(); $("seller").innerHTML = ""; $("reset").textContent = "Start over"; delete $("reset").dataset.sure; render();
+    log(state.registry ? `Started over: give a new mandate in your registry <${state.registry.index},${state.registry.subindex}> (any earlier mandate stays on chain until it expires or you revoke it).` : "Started over."); };
   // A registration sent before a reload: see whether it went through.
   if (state.pending) waitFinal(state.pending.hash, "Mandate").then(() => { state.mandate = state.pending.mandate; delete state.pending; save(); render(); }, (e) => log(e.message, "warn"));
   if (state.registryTx && !state.registry) waitFinal(state.registryTx, "Registry").then((o) => { state.registry = o.contract; save(); render(); }, (e) => log(e.message, "warn"));
