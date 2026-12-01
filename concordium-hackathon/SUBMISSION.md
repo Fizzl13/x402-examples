@@ -20,6 +20,11 @@ We put two checks and an owner between the agent and the money, on Concordium:
 
 Seller and buyer can prove facts about themselves (18 or older, lives in the EU) with zero knowledge.
 
+This follows the [custody model](https://www.concordium.com/article/ai-agent-custody-architecture) Concordium published on
+1 Dec 2026: the owner account, the agent's signing key and its payment wallet are kept apart, and the limits live outside
+CIS-8. Our agents pay from their own low-balance accounts, and their limits are a credential the facilitator checks at every
+payment, not a promise in the Agent Card. x402 Doctor also checks the registry contracts' module references.
+
 **Team:** Frits Zwager (Fizzl), solo. **Code:** MIT, public since 28 Nov 2026. **Facts checked:** 30 Nov 2026.
 
 ## Check it in two minutes (no wallet, no account)
