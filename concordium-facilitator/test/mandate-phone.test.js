@@ -40,6 +40,10 @@ test('the phone kill switch: sponsored revoke for the registry owner only', asyn
   assert.match(page, /const PHONE_NETS = "mainnet"/);
   assert.match(page, /Concordium <b id="net">mainnet<\/b>/, 'the network is named without JavaScript');
   assert.match(await (await fetch(`${s.base}/mandate`)).text(), /<span id="net2">testnet<\/span>/, 'testnet by default');
+  const head = await fetch(`${s.base}/mandate/schema.json`, { method: 'HEAD' });
+  assert.equal(head.status, 200, 'the schema answers HEAD too');
+  assert.equal(head.headers.get('content-type'), 'application/json');
+  assert.equal((await fetch(`${s.base}/mandate/schema.json`)).status, 200);
   // Refusals before any chain read.
   assert.equal((await s.post({ net: 'testnet', registry: { index: 13047, subindex: 0 }, holderId, sender: OWNER })).status, 400, 'no sponsor on testnet');
   assert.equal((await s.post({ net: 'mainnet', registry: { index: 13047, subindex: 0 }, holderId: 'xyz', sender: OWNER })).status, 400);

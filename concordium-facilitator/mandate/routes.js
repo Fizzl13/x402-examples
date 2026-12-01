@@ -96,7 +96,8 @@ export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo
       if (req.method === 'GET' && path === '/mandate/concordium.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' }); return res.end(PHONE_SDK); }
       if (req.method === 'GET' && path === '/mandate/concordium-wc.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' }); return res.end(WC); }
       if (req.method === 'GET' && path === '/mandate/sdk.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' }); return res.end(SDK); }
-      if (req.method === 'GET' && path === '/mandate/schema.json') {
+      // HEAD too: some wallets and link checkers ask HEAD first (it answered 404 until 1 Dec 2026). Node sends no body for HEAD.
+      if ((req.method === 'GET' || req.method === 'HEAD') && path === '/mandate/schema.json') {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' });
         return res.end(JSON.stringify(credentialSchema(`https://${req.headers.host}/mandate/schema.json`)));
       }

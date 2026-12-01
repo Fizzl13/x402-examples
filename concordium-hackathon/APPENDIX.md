@@ -336,6 +336,15 @@ chains Concordium's Agent Registry can bind with ordinary wallet signatures (CIS
   ([d92def7f…](https://ccdexplorer.io/mainnet/transaction/d92def7f00e84786fadff73f8df92108889df8955a260952c34f01307884adcc)).
   Try it: [checkout.fizzl.eu/checkout/fizzl-pay](https://checkout.fizzl.eu/checkout/fizzl-pay). Its paid calls, what
   it paid the endpoints and its margin are public at [checkout.fizzl.eu/stats](https://checkout.fizzl.eu/stats).
+- **An agent that buys on its own: the procurement agent.** `scripts/procure.mjs` (x402-examples#617) is an x402
+  client with its own Concordium account (`3h7B…`) and its owner's CIS-4 mandate. It asks the facilitator to prepare
+  the sponsored transaction with the mandate attached, and checks that transaction before it signs: the amount, the
+  payee and its own account as sender must match the offer, and our sponsor must pay the fee; otherwise it refuses.
+  It stops at its own budget and at the mandate's limits (it checks itself before the facilitator does). The
+  facilitator checks the mandate again at settle (owner's registry, credential status, proofs, today's total).
+  **First mainnet purchase, 1 Dec 2026:** 20 CCD through Fizzl Pay for an Ichimoku signal, no person approving
+  ([9d4d19e9…](https://ccdexplorer.io/mainnet/transaction/9d4d19e95f36e846b48ff9b6baac99ce0cda8f4da46eba2ac2917e20d95b33f2)); in the same run it refused itself 25.000001 CCD, one micro-CCD over the mandate.
+  Its payments and balance are a card on [checkout.fizzl.eu/stats](https://checkout.fizzl.eu/stats).
 
 ## Concordium's six build ideas, in one stack
 
@@ -428,6 +437,7 @@ Every row is re-read from Concordium when you open https://fizzl.eu/concordium/p
 | **The first payment from outside Fizzl:** a trading platform's founder, Fizzl Checkout, an 18+ proof with zero knowledge, then 1 CCD from the Concordium app, the fee sponsored, 29 Nov 2026 | **mainnet** | [a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd) |
 | Fizzl Checkout: an 18+ proof with zero knowledge, then 1 CCD from the Concordium app on an iPhone, the fee sponsored (our own accounts; the app proves with its first account, so they swap roles) | **mainnet** | [73bab29f…](https://ccdexplorer.io/mainnet/transaction/73bab29fef8203036157f570e1d1c8a387be7463fc5dcf9924834f53f1392062) |
 | Fizzl Pay, the first outside purchase: 21 CCD from the Concordium app for an endpoint that only takes USDC on Base, the fee sponsored; Fizzl paid the endpoint on Base and the buyer got a receipt with both transactions, 30 Nov 2026 | **mainnet** | [d92def7f…](https://ccdexplorer.io/mainnet/transaction/d92def7f00e84786fadff73f8df92108889df8955a260952c34f01307884adcc) |
+| The procurement agent's first purchase on its own: 20 CCD through Fizzl Pay under its owner's CIS-4 mandate (25 CCD a payment, 50 a day), the fee sponsored, no person approving; in the same run it refused itself 25.000001 CCD, 1 Dec 2026 | **mainnet** | [9d4d19e9…](https://ccdexplorer.io/mainnet/transaction/9d4d19e95f36e846b48ff9b6baac99ce0cda8f4da46eba2ac2917e20d95b33f2) |
 | A payment at a real product: x402 Doctor's fix, 20 CCD ($0.05) from the Agent Wallet, approved on a phone, 28 Nov 2026 after the release | **mainnet** | [b0909b0f…](https://ccdexplorer.io/mainnet/transaction/b0909b0f3e421e198b97b35e65ccdfe9152da678ad1570f129eaff3b4cc25770) |
 | x402 Doctor registered, card pinned, Base key bound | **mainnet** | [e86da1f3…](https://ccdexplorer.io/mainnet/transaction/e86da1f3f49daf1898a488b7f2532b00793b5990f3b6bc826f339959015234d6), [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00), [6ba997ca…](https://ccdexplorer.io/mainnet/transaction/6ba997caf1691b4511d254cead6461f2fae5f011f93155315ae8758052ea4ae3) |
 
