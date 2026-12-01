@@ -1544,6 +1544,26 @@ test("search bar in the demo: the same catalog without signing in, rate-limited,
   } finally { server.close(); }
 });
 
+test("agent card: the wallet's A2A card says an owner signs in, points at skill.md and the connector", async () => {
+  const { base, server } = await boot();
+  try {
+    const r = await fetch(`${base}/.well-known/agent-card.json`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("access-control-allow-origin"), "*");
+    const card = await r.json();
+    assert.equal(card.name, "Fizzl Agent Wallet");
+    assert.equal(card.url, `${base}/`);
+    assert.equal(card.documentationUrl, `${base}/skill.md`);
+    assert.match(card.description, /cannot open a wallet on its own/);
+    assert.deepEqual(card.skills.map((s) => s.id), ["setup", "pay_x402", "find_services", "check_text", "swap_tokens"]);
+    assert.ok(card.skills[0].description.includes("presign-guard-wallet-mcp@"));
+    assert.equal(card.securitySchemes.owner.flows.authorizationCode.tokenUrl, `${base}/oauth/token`);
+    // Behind a proxy on a real domain the addresses are https.
+    const viaProxy = await (await fetch(`${base}/.well-known/agent-card.json`, { headers: { "x-forwarded-proto": "https", "x-forwarded-host": "wallet.example" } })).json();
+    assert.equal(viaProxy.url, "https://wallet.example/");
+  } finally { server.close(); }
+});
+
 test("skill.md: instructions an agent can follow, with this server's address", async () => {
   const { base, server } = await boot();
   try {
