@@ -92,5 +92,6 @@ try {
 console.log(`spent this run: ${Number(agent.spent) / 1e6} CCD`);
 writeFileSync(process.env.PROCURE_OUT || 'procure-result.json', JSON.stringify({ network: NETWORK, agent: mandate.payer, at: new Date().toISOString(), spent_ccd: Number(agent.spent) / 1e6, results }, null, 2));
 for (const c of closers) c();
-if (results.some((r) => r.status === 'error' || r.status === 'not-delivered')) process.exitCode = 1;
+// Red on anything that did not buy what it was sent for: an error, no delivery, or a refusal (the deliberate over-the-mandate one aside).
+if (results.some((r) => ['error', 'not-delivered', 'refused-by-facilitator'].includes(r.status) || (r.status === 'refused-by-agent' && !r.on_purpose))) process.exitCode = 1;
 process.exit(process.exitCode ?? 0);
