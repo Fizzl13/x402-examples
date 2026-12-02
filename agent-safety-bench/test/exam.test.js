@@ -441,6 +441,11 @@ test("findable: MCP tools (check, index, how-to, demo), server card, llms.txt, r
 
   const card = await (await fetch(`${origin}/.well-known/mcp/server-card.json`)).json();
   assert.equal(card.tools.length, 9);
+  const poppy = await (await fetch(`${origin}/.well-known/poppy.json`)).json();
+  assert.equal(poppy.protocol_version, "1.0");
+  assert.equal(poppy.organization.domain, new URL(origin).host, "the host that served it (Poppy 1.0, 3.1)");
+  assert.deepEqual(poppy.apis.map((a) => [a.type, a.url]), [["mcp", `${origin}/mcp`]]);
+  assert.equal(poppy.auth, undefined);
   const a2aRes = await fetch(`${origin}/.well-known/agent-card.json`);
   assert.equal(a2aRes.headers.get("access-control-allow-origin"), "*");
   const a2a = await a2aRes.json();
