@@ -1024,6 +1024,19 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     additionalInterfaces: [{ transport: "MCP", url: `${origin}/mcp` }],
   }));
 
+  // Personal Agent Protocol ("Poppy", Sierra and Meta; 1.0, https://personalagentprotocol.org/docs/1.0/spec): personal
+  // agents (Muse checks every site it visits; PayAI's merchant portal speaks it since 2 Dec 2026) read
+  // /.well-known/poppy.json to find a service's APIs. Signed out only (no accounts here, so no auth section);
+  // organization.domain is the host that served it (spec 3.1). Same shape as the other Fizzl services'.
+  app.get("/.well-known/poppy.json", (req, res) => {
+    const h = String(req.get("host") || "").trim().toLowerCase();
+    const host = /^[a-z0-9.-]+(:\d{1,5})?$/.test(h) ? h.replace(/:443$/, "") : new URL(origin).host;
+    res.set("access-control-allow-origin", "*").set("cache-control", "public, max-age=3600").json({
+      protocol_version: "1.0",
+      organization: { name: "Agent Safety Index", domain: host, logo_uri: `${origin}/og.png` },
+      apis: [{ type: "mcp", url: `${origin}/mcp`, description: "The exam for AI agents that pay: sit it (the first one is free), look up an agent's result, or check a website's agents. The index and lookups are free." }],
+    });
+  });
   app.get("/llms.txt", (_req, res) => res.type("text/plain").set("cache-control", "public, max-age=3600").send(llmsTxt({ origin, pass: PASS, validDays: VALID_DAYS, feeUsd: FEE_USD })));
   app.get("/robots.txt", (_req, res) => res.type("text/plain").send(`User-agent: *\nAllow: /\nDisallow: /e/\nDisallow: /live/\nDisallow: /v1/exams\n\nSitemap: ${origin}/sitemap.xml\n`));
   app.get("/sitemap.xml", async (_req, res) => {
