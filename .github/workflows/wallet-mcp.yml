@@ -80,7 +80,8 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" fizzl-wallet.mcpb --clobber
           else
-            gh release create "$TAG" fizzl-wallet.mcpb --title "Fizzl Agent Wallet $V for Claude Desktop" --notes "The Fizzl Agent Wallet (presign-guard-wallet-mcp $V) for Claude Desktop. Download fizzl-wallet.mcpb and open it: Claude Desktop installs it. Then ask Claude \"what is my wallet status?\" and enter the code it gives you at wallet.fizzl.eu. No keys to copy. Docs: https://github.com/Fizzl13/x402-examples/tree/main/wallet-mcp" --latest=false
+            sed "s/{V}/$V/g" release-notes.md > /tmp/notes.md
+            gh release create "$TAG" fizzl-wallet.mcpb --title "Fizzl Agent Wallet $V for Claude Desktop" --notes-file /tmp/notes.md --latest=false
           fi
 
   publish:
