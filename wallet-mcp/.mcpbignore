@@ -4,3 +4,4 @@
 *.mcpb
 server.json
 package-lock.json
+release-notes.md
