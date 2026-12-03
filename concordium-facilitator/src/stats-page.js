@@ -6,7 +6,7 @@ export const STATS_PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Fizzl on Concordium: the numbers</title>
+<title>Fizzl on Concordium: the numbers (__CHAIN_LABEL__)</title>
 <meta name="description" content="Payments this Concordium x402 facilitator sponsored, per day, from the chain; the network fees it paid; its CCD balances; and Fizzl Pay's paid calls, sellers paid and margin.">
 <meta name="theme-color" content="#020708">
 <style>
@@ -15,6 +15,9 @@ export const STATS_PAGE = `<!doctype html>
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
   main { max-width: 900px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); display: grid; gap: 18px; }
   h1 { font-size: clamp(24px, 5vw, 32px); line-height: 1.2; margin: 0; text-wrap: balance; }
+  .chain { display: inline-block; vertical-align: middle; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; border: 1px solid; }
+  .chain-mainnet { color: var(--mint); border-color: var(--mint); }
+  .chain-testnet { color: var(--amber); border-color: var(--amber); }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
   p { margin: 0; color: var(--muted); }
   a { color: var(--mint); }
@@ -35,18 +38,19 @@ export const STATS_PAGE = `<!doctype html>
 </head>
 <body>
 <main>
-  <h1>Fizzl on Concordium: the numbers</h1>
+  <h1>Fizzl on Concordium: the numbers <span class="chain chain-__CHAIN__">__CHAIN_LABEL__</span></h1>
   <p>Read live from the chain and from Fizzl Pay's own log, for the last 30 days. Nothing here is typed in by hand. <span id="updated"></span></p>
   <noscript><p>This page needs JavaScript. The numbers as JSON: <a href="/stats.json">/stats.json</a> (this facilitator, from the chain) and <a href="https://buy.fizzl.eu/v1/pay-stats">buy.fizzl.eu/v1/pay-stats</a> (Fizzl Pay).</p></noscript>
 
   <section class="card">
-    <h2>The facilitator: payments it sponsored</h2>
+    <h2>The facilitator on __CHAIN__: payments it sponsored</h2>
+    __TESTNET_NOTE__
     <div class="tiles" id="facTiles"><div class="tile"><b>…</b><span>loading</span></div></div>
     <p class="note" id="facNote" style="margin-top:10px"></p>
   </section>
 
   <section class="card">
-    <h2>Fizzl Pay: paid calls (any coin, the API paid on Base)</h2>
+    <h2>Fizzl Pay on mainnet: paid calls (any coin, the API paid on Base)</h2>
     <div class="tiles" id="payTiles"><div class="tile"><b>…</b><span>loading</span></div></div>
     <p class="note" id="payNote" style="margin-top:10px"></p>
   </section>
@@ -91,14 +95,14 @@ export const STATS_PAGE = `<!doctype html>
       const t = fac.total;
       $("facTiles").innerHTML = tile(t.payments, "payments sponsored", "mint") + tile(t.outside_payments, "from outside Fizzl", "mint") + tile(amounts(t.amounts), "moved", "ccd") + tile(num(t.fees_ccd) + " CCD", "network fees Fizzl paid", "ccd") + tile(t.other_sponsored ?? 0, "mandates written or revoked", "mint");
       $("facNote").textContent = fac.period.from + " to " + fac.period.to + (fac.complete ? "" : " (older history not read)") + ". Sponsor " + short(fac.sponsor) + ".";
-      $("balances").innerHTML = (fac.balances || []).map((b) => '<tr><td style="white-space:normal">' + esc(b.role) + '</td><td class="ccd">' + esc(b.ccd == null ? "?" : num(b.ccd)) + '</td><td class="mono"><a href="https://ccdexplorer.io/mainnet/account/' + esc(b.address) + '">' + esc(short(b.address)) + '</a></td></tr>').join("");
+      $("balances").innerHTML = (fac.balances || []).map((b) => '<tr><td style="white-space:normal">' + esc(b.role) + '</td><td class="ccd">' + esc(b.ccd == null ? "?" : num(b.ccd)) + '</td><td class="mono"><a href="https://ccdexplorer.io/__CHAIN__/account/' + esc(b.address) + '">' + esc(short(b.address)) + '</a></td></tr>').join("");
       $("updated").textContent = "Updated " + new Date(fac.updated).toUTCString() + ".";
       const ag = (fac.agents || [])[0];
       if (ag) {
         $("agentCard").hidden = false;
         $("agentTiles").innerHTML = tile(ag.payments, "purchases in 30 days", "mint") + tile(amounts(ag.amounts), "spent", "ccd");
-        $("agentNote").innerHTML = 'Its account: <a class="mono" href="https://ccdexplorer.io/mainnet/account/' + esc(ag.address) + '">' + esc(short(ag.address)) + '</a>. Its CCD balance is in the table below.';
-        $("agentRows").innerHTML = (ag.last || []).map((p) => '<tr><td>' + esc(String(p.time || "").slice(0, 16).replace("T", " ")) + '</td><td class="ccd">' + esc(num(p.amount) + " " + p.asset) + '</td><td class="mono">' + esc(short(p.to)) + '</td><td class="mono"><a href="https://ccdexplorer.io/mainnet/transaction/' + esc(p.tx) + '">' + esc(String(p.tx).slice(0, 8)) + '…</a></td></tr>').join("") || '<tr><td colspan="4">No purchases yet in this period.</td></tr>';
+        $("agentNote").innerHTML = 'Its account: <a class="mono" href="https://ccdexplorer.io/__CHAIN__/account/' + esc(ag.address) + '">' + esc(short(ag.address)) + '</a>. Its CCD balance is in the table below.';
+        $("agentRows").innerHTML = (ag.last || []).map((p) => '<tr><td>' + esc(String(p.time || "").slice(0, 16).replace("T", " ")) + '</td><td class="ccd">' + esc(num(p.amount) + " " + p.asset) + '</td><td class="mono">' + esc(short(p.to)) + '</td><td class="mono"><a href="https://ccdexplorer.io/__CHAIN__/transaction/' + esc(p.tx) + '">' + esc(String(p.tx).slice(0, 8)) + '…</a></td></tr>').join("") || '<tr><td colspan="4">No purchases yet in this period.</td></tr>';
       }
     } else { $("facTiles").innerHTML = tile("–", "the chain could not be read just now"); }
     if (pay) {
@@ -116,3 +120,12 @@ export const STATS_PAGE = `<!doctype html>
 </body>
 </html>
 `;
+
+/** The page for one facilitator: names its chain (mainnet or testnet) in the title and heading, also without JavaScript. */
+export function statsPage(chain) {
+  const name = chain === "testnet" ? "testnet" : "mainnet";
+  const note = name === "testnet"
+    ? '<p class="note" style="margin:0 0 10px">Test CCD only, no real money. Fizzl\'s own test account (3acK…) is not counted as outside.</p>'
+    : "";
+  return STATS_PAGE.replaceAll("__CHAIN_LABEL__", name === "testnet" ? "Testnet" : "Mainnet").replaceAll("__CHAIN__", name).replace("__TESTNET_NOTE__", note);
+}

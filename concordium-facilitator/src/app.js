@@ -11,7 +11,8 @@ import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
 import { createRefunder } from './refund-send.js';
-import { STATS_PAGE } from './stats-page.js';
+import { statsPage } from './stats-page.js';
+import { chainName } from './stats.js';
 import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
 import { clientOf, createRouteLimits, tooMany } from './limits.js';
 
@@ -345,7 +346,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const accept = String(req.headers.accept || '');
         if (path !== '/stats.json' && /text\/html/.test(accept) && !/application\/json/.test(accept.split(',')[0])) {
           res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', vary: 'Accept' });
-          return res.end(STATS_PAGE);
+          return res.end(statsPage(chainName(network)));
         }
         const s = await stats.get().catch(() => null);
         return json(res, s ? 200 : 503, s ?? { error: 'the chain could not be read just now' }, { ...OPEN, vary: 'Accept' });

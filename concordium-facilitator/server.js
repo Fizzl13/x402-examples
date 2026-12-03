@@ -78,12 +78,13 @@ const app = createApp({
   refund: refundConfig(env),
   // GET /stats: this facilitator's numbers from the chain (src/stats.js). STATS_ACCOUNTS ("role=address,…") are the
   // accounts whose CCD balance is shown next to the sponsor's; STATS_OWN_ACCOUNTS are Fizzl's own payers (counted apart).
+  // On testnet Fizzl's own payer is the test buyer 3acK… (daily attack runs, /judge, release checks).
   // Since 1 Dec 2026 Fizzl Pay's CCD is paid into its refund account 3h5F… (FIZZL_PAY_CCD_PAY_TO); its refunds are
   // sponsored transfers from that account, so it is one of our own payers too (a refund is never an outside payment).
   stats: env.STATS?.trim() === 'off' ? null : createStats({
     network, sponsor, url: env.WALLET_PROXY?.trim() || undefined,
     accounts: statsAccounts(env.STATS_ACCOUNTS ?? (network.endsWith('acb') ? 'Fizzl (paid into)=45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,Fizzl Pay (paid into; sends refunds)=3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' : '')),
-    own: (env.STATS_OWN_ACCOUNTS ?? (network.endsWith('acb') ? '4qqrSf3Ca8SnbsxGDQSVritpBULxGPPRzB6bVFB3KNzLkeoVoq,45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G,3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' : '')).split(',').map((s) => s.trim()).filter(Boolean),
+    own: (env.STATS_OWN_ACCOUNTS ?? (network.endsWith('acb') ? '4qqrSf3Ca8SnbsxGDQSVritpBULxGPPRzB6bVFB3KNzLkeoVoq,45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G,3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' : '3acKWtGJQuFqoDgt16ghwvrcEVSQygj67fynVWaAKbmnEHaWeZ')).split(',').map((s) => s.trim()).filter(Boolean),
     // STATS_AGENTS ("role=address,…"): agents that buy on their own under a mandate; the page lists their purchases.
     agents: statsAccounts(env.STATS_AGENTS ?? (network.endsWith('acb') ? 'procurement agent=3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G' : '')),
   }),

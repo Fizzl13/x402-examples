@@ -8,6 +8,8 @@
 import { WALLET_PROXY, sponsoredPayment } from './history.js';
 
 const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
+/** Which Concordium chain a facilitator network id is: 'mainnet', 'testnet' or null. */
+export const chainName = (network) => ({ 'ccd:9dd9ca4d19e9393877d2c44b70f89acb': 'mainnet', 'ccd:4221332d34e1694168c2a0c0b3fd0f27': 'testnet' })[network] ?? null;
 const DAY_MS = 86_400_000;
 const micro = (s) => { const [i, f = ''] = String(s ?? '0').split('.'); return BigInt(i || '0') * 1_000_000n + BigInt((f + '000000').slice(0, 6)); };
 const ccd = (m) => { const neg = m < 0n; const v = neg ? -m : m; const s = `${v / 1_000_000n}.${String(v % 1_000_000n).padStart(6, '0')}`.replace(/\.?0+$/, ''); return `${neg ? '-' : ''}${s || '0'}`; };
@@ -69,6 +71,7 @@ export function createStats({ network, sponsor, url = WALLET_PROXY[network], fet
     await Promise.all(balances.map(async (a) => { a.ccd = await balance(a.address).catch(() => null); }));
     return {
       facilitator: network,
+      chain: chainName(network),
       sponsor,
       period: { from: new Date(since).toISOString().slice(0, 10), to: new Date(t).toISOString().slice(0, 10), days },
       updated: new Date(t).toISOString(),
