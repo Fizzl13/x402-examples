@@ -11,10 +11,10 @@ No account and no key needed (the first two take a minute):
    Concordium badge; Concordium says one of them is paid at an account that isn't the agent's, so the agent refuses it
    with nothing signed, and pays the other (0.001 test CCD, fee sponsored). You get the transaction on CCDExplorer. Testnet,
    no wallet needed. The same facilitator is attacked every day by our own test (six forged or wrong payments and two
-   replays of a real one): 8 of 8 refused on every day from 25 to 29 Nov, each day's report in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
+   replays of a real one): 8 of 8 refused on every run from 25 Nov to 2 Dec (GitHub skipped the 1 Dec schedule), each run's report in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
 2. **https://fizzl.eu/concordium/proof/**: every on-chain claim below, re-read from Concordium in your browser when the
    page opens (CCDScan's API, the wallet proxy, the Agent Registry's own badge check; no server of ours is asked):
-   on 30 Nov all 9 claims hold (147 checks on 33 transactions), including the sponsor that paid each fee, the refund paired with its payment by
+   on 1 Dec all 10 claims hold (161 checks on 35 transactions), including the sponsor that paid each fee, the refund paired with its payment by
    the memo, the agent's payment before its owner revoked the mandate, and a Stellar key bound with CIS-8.
 3. https://fizzl.eu/concordium/ → *Check a record*: your browser checks an x402 seller's daily record against the root
    anchored on Concordium mainnet that day.
@@ -457,7 +457,7 @@ What it costs: our mainnet sponsor paid 11.19 CCD in fees for the first two main
 | A fake "verified" claim in the 402 | The facilitator and Doctor verify proofs against the chain, not the seller's words |
 | A card whose badge points at the seller's own "verifier" (the badge's `verifyUrl` hint, answering "valid" for anything) | Doctor never follows a card's verification hints; it resolves the badge itself against the official registry |
 | A proof copied from another seller | The proof is bound to the `payTo` and the site, and must come from the `payTo` account's own credential |
-| Forged, swapped, short, expired or replayed payments to the facilitator | Checked every day against the live testnet facilitator by our own attack run (six forged or wrong payments `/verify` must refuse, and a real payment sent twice and settled twice): 8 of 8 refused on every day from 25 to 29 Nov, [the daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks) |
+| Forged, swapped, short, expired or replayed payments to the facilitator | Checked every day against the live testnet facilitator by our own attack run (six forged or wrong payments `/verify` must refuse, and a real payment sent twice and settled twice): 8 of 8 refused on every run from 25 Nov to 2 Dec (GitHub skipped the 1 Dec schedule), [the daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks) |
 | Replaying a payment, or someone else spending it | Sponsor first: memo bound to a secret ticket, used once, fresh, landed after start |
 | Fake "paid but not delivered" reports to sink a seller (or fake good ones) | Doctor counts a payment report on Concordium only with its receipt: it must match the transaction on chain and the reported route. It must pay a `payTo` the seller's own 402 offers, and not the payer's own account. It counts once per transaction, by the paying identity-backed account. A complaint costs a real payment to that seller |
 | A changed receipt (another route or amount claimed for a payment) | The memo is the receipt's SHA-256; any changed field no longer matches the chain |
@@ -520,7 +520,7 @@ the chain itself. It reads token receipts (USDR) through our own facilitator's n
 | Where | The testnet facilitator (ccd-facilitator.fizzl.eu) and the mainnet one (checkout.fizzl.eu/facilitator) on Railway; Doctor, the Agent Wallet server and Ichimoku Signal on Render (paid instances) |
 | Watched | Error tracking (Sentry) on every service; a health and payment check every three hours; our own attack run against the live testnet facilitator every day; a scheduled buyer that pays the testnet demo seller every day; Node security releases checked daily |
 | Who pays for it | Each seller gets 3 sponsored payments a day free; after that it pays its own fees from a CCD deposit it sends to the sponsor, on chain (`GET /fees?payTo=`). A mainnet payment costs the sponsor about 5.6 CCD (≈ €0.015 at 9 Nov prices), the daily anchor about 3.4 CCD. Doctor's paid checks and the two products' paid routes (x402 Doctor's fix, Ichimoku's signal alert) are the revenue |
-| Who uses it | Three other teams' buyers paid through the facilitator on testnet (13 payments from 3 accounts, 11-27 Nov); another team verified a payment through it with its own verifier (10 of 10 checks, no adapter); another team's seller check passed x402 Doctor on mainnet (26 Nov); our own two products take Concordium payments on mainnet |
+| Who uses it | Three other teams' buyers paid through the facilitator on testnet (13 payments from 3 accounts, 11-27 Nov), and since 2 Dec two more outside accounts pay two sellers that aren't ours through it (5 payments by 3 Dec); another team verified a payment through it with its own verifier (10 of 10 checks, no adapter); another team's seller check passed x402 Doctor on mainnet (26 Nov); our own two products take Concordium payments on mainnet |
 
 **Released with the submission (28 Nov):** sponsor first; the Agent Wallet on Concordium (laptop and phone); token
 payments at Doctor and Ichimoku Signal; in the Agent Wallet, Verified by Concordium from search to receipt, the

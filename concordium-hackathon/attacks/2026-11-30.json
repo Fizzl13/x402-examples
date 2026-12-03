@@ -1,0 +1,61 @@
+{
+  "v": 1,
+  "at": "2026-11-30T23:39:32.836Z",
+  "network": "ccd:4221332d34e1694168c2a0c0b3fd0f27",
+  "facilitator": "https://ccd-facilitator.fizzl.eu",
+  "sponsor": "4nkWEqH5534jL4LkSQAuL6zZdZugaU171DXqVvWB7uHbecuYS6",
+  "payment": "f91063914ab4f122c38fca50215e9c44f7155c019d26c5e6a72f4c54558e08ca",
+  "held": 8,
+  "refused": 0,
+  "through": 0,
+  "results": [
+    {
+      "attack": "signed with another key",
+      "expected": "invalid_exact_signature",
+      "got": "invalid_exact_signature",
+      "outcome": "held"
+    },
+    {
+      "attack": "paid to another account than payTo",
+      "expected": "invalid_exact_recipient_mismatch",
+      "got": "invalid_exact_recipient_mismatch",
+      "outcome": "held"
+    },
+    {
+      "attack": "less than asked",
+      "expected": "invalid_exact_amount_mismatch",
+      "got": "invalid_exact_amount_mismatch",
+      "outcome": "held"
+    },
+    {
+      "attack": "another asset than asked",
+      "expected": "invalid_exact_asset_mismatch",
+      "got": "invalid_exact_asset_mismatch",
+      "outcome": "held"
+    },
+    {
+      "attack": "expired",
+      "expected": "invalid_exact_expired",
+      "got": "invalid_exact_expired",
+      "outcome": "held"
+    },
+    {
+      "attack": "a sponsor that is not the facilitator",
+      "expected": "invalid_payment_requirements",
+      "got": "invalid_payment_requirements",
+      "outcome": "held"
+    },
+    {
+      "attack": "the same payment sent to the seller twice",
+      "expected": "not served again",
+      "got": "HTTP 402",
+      "outcome": "held"
+    },
+    {
+      "attack": "the same payment settled twice",
+      "expected": "refused (nonce used)",
+      "got": "invalid_payload",
+      "outcome": "held"
+    }
+  ]
+}
