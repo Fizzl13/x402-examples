@@ -25,7 +25,7 @@ This follows the [custody model](https://www.concordium.com/article/ai-agent-cus
 CIS-8. Our agents pay from their own low-balance accounts, and their limits are a credential the facilitator checks at every
 payment, not a promise in the Agent Card. x402 Doctor also checks the registry contracts' module references.
 
-**Team:** Frits Zwager (Fizzl), solo. **Code:** MIT, public since 28 Nov 2026. **Facts checked:** 30 Nov 2026.
+**Team:** Frits Zwager (Fizzl), solo. **Code:** MIT, public since 28 Nov 2026. **Facts checked:** 3 Dec 2026.
 
 ## Check it in two minutes (no wallet, no account)
 
@@ -35,12 +35,12 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
    - The button runs it again: seller 1 is refused with nothing signed, seller 2 is paid (0.001 test CCD, fee
      sponsored), and you get the transaction.
 2. **https://fizzl.eu/concordium/proof/** (mainnet and testnet)
-   - Your browser re-reads every on-chain claim from Concordium itself: 9 claims, 147 checks on 33 transactions.
+   - Your browser re-reads every on-chain claim from Concordium itself: 10 claims, 161 checks on 35 transactions.
    - It also works without JavaScript (a dated snapshot).
-3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: `npm test`, 126 tests.
+3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: `npm test`, 139 tests.
    - The same facilitator is attacked every day by our own test: six forged or wrong payments and two replays of a
      real one.
-   - All 8 were refused on every day from 25 to 29 Nov ([daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks)).
+   - All 8 were refused on every run from 25 Nov to 2 Dec; GitHub skipped the 1 Dec schedule ([daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks)).
 
 ## Where it stands
 
@@ -73,6 +73,7 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
   - A seller makes a pay link in a minute and can require facts the buyer must prove.
   - A till shows a QR code for each sale.
 - **Other teams.** On testnet, 13 payments from 3 other teams' accounts went through our facilitator (11-27 Nov).
+  Since 2 Dec two more outside accounts pay two sellers that aren't ours through it (5 payments by 3 Dec).
   Another team verified one of those payments with its own checker, and all 10 of its checks passed.
 - **What a payment costs.** The fee is about 6 CCD per transfer (≈ $0.015), whatever the amount, and the buyer
   doesn't pay it. Our sponsor pays it; sellers get 3 sponsored payments a day free, then pay their fees in advance from
