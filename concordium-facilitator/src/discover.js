@@ -22,6 +22,12 @@
 // that tool's input schema gives the body (filled in: a question and an answer about agent registries; a seller that
 // refuses it before the 402 is left out).
 // Nothing here pays: every request is a free one (a card, an OpenAPI file, a 402).
+//
+// catalog (3 Dec 2026, Frits: "Ook buiten de registry zoeken"): besides the registry, x402 Doctor's Trust Index of
+// x402 endpoints on Base (catalogUrls: its daily views, one JSON array per part). Only endpoints Doctor found payable
+// with a "go" on every one of the last 30 days, at most catalogMaxUsd, not ours; catalogPick of them per run, a
+// different handful each run (catalogSeed), asked unpaid (GET) for their 402 like the registry's operations; the
+// example query parameters a 402 publishes (bazaar input.queryParams) go into the URL bought.
 
 const BASE = 'eip155:8453';
 const BASE_USDC = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
@@ -56,6 +62,10 @@ export async function discoverOffers({
   maxPerService = 8,
   maxQuotes = 10,
   direct = null,
+  catalogUrls = [],
+  catalogPick = 12,
+  catalogSeed = 0,
+  catalogMaxUsd = 0.1,
   timeoutMs = 8000,
   log = () => {},
 } = {}) {
@@ -150,6 +160,21 @@ export async function discoverOffers({
     byOrigin.set(k, list);
   }
   for (const list of byOrigin.values()) perService.push(list.sort((a, b) => (b.body ? 1 : 0) - (a.body ? 1 : 0)));
+  // The Trust Index: a seeded handful of steady, cheap Base endpoints, each from another host.
+  if (catalogUrls.length && !direct) {
+    const rows = [];
+    for (const u of catalogUrls) { const part = await json(u); if (Array.isArray(part)) rows.push(...part); }
+    const steady = rows.filter((r) => r && r.payable && r.verdict === 'go' && /^g{30}$/.test(String(r.history || '')) && Number(r.price_usd) > 0 && Number(r.price_usd) <= catalogMaxUsd
+      && /^https:\/\//.test(r.url || '') && !excludeHost.test(new URL(r.url).hostname));
+    const hosts = new Map();
+    for (const r of steady) if (!hosts.has(r.host)) hosts.set(r.host, r);
+    const pool = [...hosts.values()].sort((a, b) => a.url.localeCompare(b.url));
+    let x = (Number(catalogSeed) >>> 0) || 1;
+    const rand = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 2 ** 32; };
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    seen.catalog = { endpoints: rows.length, steady: steady.length, hosts: pool.length, asked: Math.min(catalogPick, pool.length) };
+    for (const r of pool.slice(0, catalogPick)) perService.push([{ agent: null, source: 'trust-index', method: 'GET', url: r.url, body: null, description: String(r.description || '').slice(0, 200) }]);
+  }
   const operations = roundRobin(perService.map((ops) => ops.slice(0, maxPerService)));
   seen.operations = perService.reduce((n, ops) => n + ops.length, 0);
 
@@ -162,7 +187,7 @@ export async function discoverOffers({
     const pr = await offerOf(res);
     const a = direct
       ? pr?.accepts?.find((x) => x.scheme === 'exact' && x.network === direct && String(x.asset).toUpperCase() === 'CCD' && x.extra?.feePayer && !x.extra?.sponsorScope && !x.extra?.prepare)
-      : pr?.accepts?.find((x) => x.scheme === 'exact' && x.network === BASE && String(x.asset).toLowerCase() === BASE_USDC);
+      : pr?.accepts?.find((x) => x.scheme === 'exact' && (x.network === BASE || x.network === 'base') && String(x.asset).toLowerCase() === BASE_USDC);
     if (!a || own.has(String(a.payTo).toLowerCase())) return;
     seen.x402++;
     if (direct) {
@@ -173,7 +198,15 @@ export async function discoverOffers({
     }
     const input = pr.extensions?.bazaar?.info?.input;
     const body = op.method === 'POST' && input?.body && typeof input.body === 'object' && !unusable(input.body) ? JSON.stringify(input.body) : op.body;
-    paid.push({ ...op, body, usd: Number(a.amount) / 1e6, sellerPayTo: a.payTo, resource: pr.resource?.url || op.url });
+    // A GET whose 402 publishes example query parameters (bazaar input.queryParams) is bought with them.
+    let url = op.url;
+    const qp = op.method === 'GET' && input?.queryParams && typeof input.queryParams === 'object' && !Array.isArray(input.queryParams) ? input.queryParams : null;
+    if (qp && !unusable(qp)) {
+      const u = new URL(op.url);
+      for (const [k, v] of Object.entries(qp)) if (!u.searchParams.has(k) && ['string', 'number', 'boolean'].includes(typeof v)) u.searchParams.set(k, String(v));
+      url = u.href;
+    }
+    paid.push({ ...op, url, body, usd: Number(a.amount ?? a.maxAmountRequired) / 1e6, sellerPayTo: a.payTo, resource: pr.resource?.url || op.url });
   }));
 
   // direct: priced in CCD already; one offer per URL (the POST with a body when the GET only quotes).

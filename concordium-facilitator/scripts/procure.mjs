@@ -9,7 +9,8 @@
 //                 agents in Concordium's Agent Registry publish, Fizzl's own left out, each priced in CCD by Fizzl Pay
 //                 (which runs x402 Doctor's preflight first); it buys one of those within MAX_CCD (default 30, the
 //                 per-payment limit in the agent's card), a different one by the hour (PICK overrides). OWN_PAY_TO:
-//                 Fizzl's own payees, comma-separated, never bought from. On testnet (no mandate, SIGNER=kit): sellers
+//                 Fizzl's own payees, comma-separated, never bought from. CATALOG=trust-index (mainnet): also look in
+//                 x402 Doctor's Trust Index of Base endpoints (src/discover.js catalog). On testnet (no mandate, SIGNER=kit): sellers
 //                 paid in testnet CCD itself, in the x402 exact scheme with their own facilitator sponsoring the fee
 //                 (the agent signs with the kit, the seller's facilitator submits); no Fizzl Pay, no facilitator here.
 //   BUDGET_CCD    the most this run spends (default 50)
@@ -108,13 +109,18 @@ if (DISCOVER) {
   const ownPayTo = [...ours, ...(process.env.OWN_PAY_TO || '').split(',')].map((x) => x.trim()).filter(Boolean);
   const direct = NETWORK === TESTNET ? TESTNET : null;
   if (direct && (mandate || !KIT)) { console.error('FAIL testnet discovery pays in the x402 exact scheme: SIGNER=kit, no mandate'); process.exit(1); }
-  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', direct, maxCcd, ownPayTo, ...(direct ? { maxOperations: 150 } : {}), log: (m) => console.log(`     ${m}`) });
+  // CATALOG=trust-index (mainnet): also x402 Doctor's Trust Index of Base endpoints, a different handful each run.
+  const hour = Math.floor(Date.now() / 3_600_000);
+  const TI = 'https://raw.githubusercontent.com/Fizzl13/x402-doctor/trust-data/views/networks/eip155_3a8453';
+  const catalog = !direct && process.env.CATALOG?.trim() === 'trust-index' ? { catalogUrls: [`${TI}.part0.json`, `${TI}.part1.json`], catalogSeed: hour } : {};
+  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', direct, maxCcd, ownPayTo, ...(direct ? { maxOperations: 150 } : {}), ...catalog, log: (m) => console.log(`     ${m}`) });
   const pick = found.offers.length ? Number(process.env.PICK?.trim() || Math.floor(Date.now() / 3_600_000)) % found.offers.length : -1;
   const chosen = found.offers[pick] || null;
-  const brief = (o) => o && { agent: o.agent, method: o.method, url: o.url, ...(o.usd != null ? { usd: o.usd } : {}), ccd: o.ccd, ...(o.sponsor ? { sponsor: o.sponsor } : {}) };
+  const brief = (o) => o && { agent: o.agent, ...(o.source ? { source: o.source } : {}), method: o.method, url: o.url, ...(o.usd != null ? { usd: o.usd } : {}), ccd: o.ccd, ...(o.sponsor ? { sponsor: o.sponsor } : {}) };
   discovery = { network: direct ? 'testnet (paid in CCD directly)' : 'mainnet (paid in CCD through Fizzl Pay)', seen: found.seen, offers: found.offers.map(brief), refused: found.refused, chosen: brief(chosen), ...(chosen?.body ? { body: JSON.parse(chosen.body) } : {}) };
   const price = chosen ? `${chosen.usd != null ? `$${chosen.usd}, ` : ''}${chosen.ccd} CCD` : '';
-  console.log(`registry: ${found.seen.agents} agents, ${found.seen.cards} cards, ${found.seen.x402} x402 services of others, ${found.seen.offers} payable in CCD within ${maxCcd} CCD${chosen ? `; buying agent #${chosen.agent}'s ${chosen.method} ${chosen.url} (${price})` : '; nothing to buy'}`);
+  if (found.seen.catalog) console.log(`trust index: ${found.seen.catalog.endpoints} Base endpoints, ${found.seen.catalog.steady} payable with a go on each of 30 days within $0.10, ${found.seen.catalog.hosts} hosts, ${found.seen.catalog.asked} asked this run`);
+  console.log(`registry: ${found.seen.agents} agents, ${found.seen.cards} cards, ${found.seen.x402} x402 services of others, ${found.seen.offers} payable in CCD within ${maxCcd} CCD${chosen ? `; buying ${chosen.agent != null ? `agent #${chosen.agent}'s` : 'from the Trust Index:'} ${chosen.method} ${chosen.url} (${price})` : '; nothing to buy'}`);
   if (chosen) targets = [direct ? `${chosen.method} ${chosen.url} ${chosen.body ?? ''}`.trim() : `POST ${chosen.via} ${chosen.body ?? ''}`.trim()];
 }
 if (!targets.length && !discovery) targets = ['POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT'];

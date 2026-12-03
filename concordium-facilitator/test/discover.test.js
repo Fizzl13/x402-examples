@@ -137,3 +137,38 @@ test('fillSchema: required strings, enums and numbers; the payment argument left
   assert.deepEqual([b.n, b.flag, b.mode, b.payment], [3, false, 'cloud', undefined]);
   assert.equal(fillSchema({ properties: {} }), null);
 });
+
+test('discoverOffers catalog (Trust Index): steady, cheap Base endpoints of other hosts, a seeded handful; example query parameters bought with', async () => {
+  const G = 'g'.repeat(30);
+  const rows = [
+    { url: 'https://a.example/price', host: 'a.example', payable: true, verdict: 'go', history: G, price_usd: 0.01 },
+    { url: 'https://a.example/other', host: 'a.example', payable: true, verdict: 'go', history: G, price_usd: 0.01 },
+    { url: 'https://b.example/search', host: 'b.example', payable: true, verdict: 'go', history: G, price_usd: 0.02 },
+    { url: 'https://c.example/flaky', host: 'c.example', payable: true, verdict: 'go', history: 'g'.repeat(29) + 'n', price_usd: 0.01 },
+    { url: 'https://d.example/dear', host: 'd.example', payable: true, verdict: 'go', history: G, price_usd: 0.5 },
+    { url: 'https://x.fizzl.eu/ours', host: 'x.fizzl.eu', payable: true, verdict: 'go', history: G, price_usd: 0.01 },
+  ];
+  const asked = [];
+  const priced = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.origin === IDX) return reply(200, { total: 0, agents: [] });
+    if (u.pathname.startsWith('/ti/')) return reply(200, u.pathname.endsWith('part0.json') ? rows.slice(0, 3) : rows.slice(3));
+    if (url.startsWith(PAY)) { priced.push(u.searchParams.get('url')); return reply(402, { x402Version: 2, accepts: [{ scheme: 'exact', network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', asset: 'CCD', amount: '21000000', payTo: '3h5F' }] }); }
+    asked.push(`${u.host}${u.pathname}`);
+    if (u.host === 'b.example') return reply(402, offer('20000', '0xB', { bazaar: { info: { input: { type: 'http', method: 'GET', queryParams: { q: 'concordium', limit: 3 } } } } }));
+    return reply(402, offer('10000', '0xA'));
+  };
+  const out = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, maxCcd: 30, catalogUrls: ['https://ti.example/ti/part0.json', 'https://ti.example/ti/part1.json'], catalogSeed: 7 });
+  assert.ok(asked.includes('b.example/search'));
+  assert.equal(asked.filter((a) => a.startsWith('a.example')).length, 1, 'one endpoint per host');
+  assert.ok(!asked.some((a) => /c\.example|d\.example|fizzl/.test(a)), 'not steady, too dear, or ours: never asked');
+  assert.deepEqual(out.seen.catalog, { endpoints: 6, steady: 3, hosts: 2, asked: 2 });
+  const b = out.offers.find((o) => o.url.startsWith('https://b.example'));
+  assert.equal(b.url, 'https://b.example/search?q=concordium&limit=3', 'the 402\'s example query parameters');
+  assert.ok(priced.includes('https://b.example/search?q=concordium&limit=3'));
+  assert.equal(b.source, 'trust-index');
+  const again = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, maxCcd: 30, catalogUrls: ['https://ti.example/ti/part0.json', 'https://ti.example/ti/part1.json'], catalogSeed: 7, catalogPick: 1 });
+  const other = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, maxCcd: 30, catalogUrls: ['https://ti.example/ti/part0.json', 'https://ti.example/ti/part1.json'], catalogSeed: 7, catalogPick: 1 });
+  assert.deepEqual(again.offers.map((o) => o.url), other.offers.map((o) => o.url), 'the same seed picks the same handful');
+});
