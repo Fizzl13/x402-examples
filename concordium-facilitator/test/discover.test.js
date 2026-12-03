@@ -3,7 +3,7 @@
 // Against a fake registry, fake sellers and a fake Fizzl Pay; nothing pays.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discoverOffers } from '../src/discover.js';
+import { discoverOffers, fillSchema } from '../src/discover.js';
 
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const OURS = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
@@ -89,4 +89,51 @@ test('discoverOffers: Fizzl Pay out of quotes stops the pricing, nothing is boug
   const fetchImpl = async (url, init) => (url.startsWith(PAY) ? reply(429, { error: 'too many' }) : w.fetchImpl(url, init));
   const { offers, refused } = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, ownPayTo: [OURS], maxCcd: 30 });
   assert.deepEqual([offers.length, refused.length], [0, 0]);
+});
+
+test('discoverOffers direct (testnet): CCD offers on that network with the seller\'s sponsor; a card URL with an MCP tool\'s schema as the body', async () => {
+  const TN = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
+  const ccdOffer = (amount, extra) => ({ x402Version: 2, resource: { url: 'https://mm.example/x402/review' }, accepts: [{ scheme: 'exact', network: TN, asset: 'CCD', amount, payTo: '4J2SFgeVrLHVqPkb3dczpYKP99wFMm7FDFp3fEPwXMff3ieLi2', maxTimeoutSeconds: 300, extra }] });
+  const agents = [
+    { token_id: 990, status: 'Active', agent_uri: 'https://mm.example/.well-known/agent-card.json' },
+    { token_id: 1268, status: 'Active', agent_uri: 'https://vet.example/card.json' },
+    { token_id: 7, status: 'Active', agent_uri: 'https://dear.example/card.json' },
+  ];
+  const sentBodies = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.origin === IDX) return reply(200, { total: agents.length, agents });
+    if (u.pathname.endsWith('card.json')) {
+      if (u.hostname === 'mm.example') return reply(200, { capabilities: { extensions: [{ params: { services: { x402: 'https://mm.example/x402/review', mcp: 'https://mm.example/mcp' } } }] } });
+      if (u.hostname === 'vet.example') return reply(200, { services: [{ endpoint: 'https://vet.example/judge?badge=x' }] });
+      return reply(200, { services: [{ endpoint: 'https://dear.example/buy' }] });
+    }
+    if (u.pathname === '/mcp') return reply(200, { jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'free' }, { name: 'review_answer', inputSchema: { type: 'object', properties: { question: { type: 'string' }, answer: { type: 'string' }, marks: { type: 'number', enum: [10, 15, 20] }, payment: { type: 'string' } }, required: ['question', 'answer'] } }] } });
+    if (u.pathname === '/x402/review') {
+      if (init.method === 'POST') { sentBodies.push(init.body); const b = JSON.parse(init.body); if (!(b.answer?.length >= 30)) return reply(400, { error: 'answer too short' }); }
+      return reply(402, ccdOffer('500000', { feePayer: '3p6DTnSwRwczJL5JxmB89jveUFJq6x6npc1azREG7bzXvQiP6c' }));
+    }
+    if (u.pathname === '/judge') return reply(402, ccdOffer('10000', { feePayer: '3ZXi', sponsorScope: 'allowlist_only' }));
+    if (u.pathname === '/buy') return reply(402, ccdOffer('5000000', { feePayer: '3p6D' }));
+    if (u.pathname === '/openapi.json') return reply(404, {});
+    return reply(404, {});
+  };
+  const { offers, seen } = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, direct: TN, maxCcd: 1, network: 'testnet' });
+  assert.deepEqual(offers.map((o) => [o.agent, o.method, o.url, o.ccd]), [[990, 'POST', 'https://mm.example/x402/review', 0.5]], 'the POST with a body, not the GET quote; allow-list sponsors and prices over the limit left out');
+  const body = JSON.parse(offers[0].body);
+  assert.deepEqual(Object.keys(body).sort(), ['answer', 'marks', 'question']);
+  assert.equal(body.marks, 10);
+  assert.ok(body.answer.length >= 30);
+  assert.equal(offers[0].sponsor, '3p6DTnSwRwczJL5JxmB89jveUFJq6x6npc1azREG7bzXvQiP6c');
+  assert.equal(offers[0].via, undefined, 'no Fizzl Pay on testnet');
+  assert.ok(sentBodies.length >= 1);
+  assert.equal(seen.x402, 3);
+});
+
+test('fillSchema: required strings, enums and numbers; the payment argument left out', () => {
+  const b = JSON.parse(fillSchema({ properties: { topic: { type: 'string' }, text: { type: 'string' }, n: { type: 'integer', minimum: 3 }, flag: { type: 'boolean' }, mode: { enum: ['cloud', 'private'] }, payment: { type: 'string' } }, required: ['topic', 'text', 'n', 'flag', 'payment'] }));
+  assert.match(b.topic, /registry/);
+  assert.ok(b.text.length > 100);
+  assert.deepEqual([b.n, b.flag, b.mode, b.payment], [3, false, 'cloud', undefined]);
+  assert.equal(fillSchema({ properties: {} }), null);
 });

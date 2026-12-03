@@ -14,6 +14,13 @@
 //    runs x402 Doctor's preflight on the seller and quotes only a "go"; its refusals are kept with the reason. An offer
 //    is kept when the CCD price is within maxCcd (the owner's per-payment limit).
 // Fizzl's own services are never bought: hosts that excludeHost matches, and offers paid to ownPayTo.
+//
+// direct (a Concordium network, e.g. testnet "ccd:4221…"; 3 Dec 2026, Frits: "Kijk anders op testnet voor
+// betalingen"): offers paid in CCD on that network itself instead, in the x402 exact scheme with the fee sponsored by
+// the seller's facilitator (extra.feePayer, not limited to its allow list); no Fizzl Pay. The URLs a card names are
+// asked too (a seller without OpenAPI), and when the card names an MCP endpoint whose tool takes an x402 `payment`,
+// that tool's input schema gives the body (filled in: a question and an answer about agent registries; a seller that
+// refuses it before the 402 is left out).
 // Nothing here pays: every request is a free one (a card, an OpenAPI file, a 402).
 
 const BASE = 'eip155:8453';
@@ -48,6 +55,7 @@ export async function discoverOffers({
   maxOperations = 40,
   maxPerService = 8,
   maxQuotes = 10,
+  direct = null,
   timeoutMs = 8000,
   log = () => {},
 } = {}) {
@@ -55,6 +63,22 @@ export async function discoverOffers({
   const get = (url, init = {}) => fetchImpl(url, { ...init, headers: { accept: 'application/json', 'user-agent': 'fizzl-procure/1 (buys x402 services in CCD)', ...(init.headers || {}) }, signal: AbortSignal.timeout(timeoutMs) });
   const json = async (url) => { try { const r = await get(url); return r.ok ? await r.json() : null; } catch { return null; } };
   const seen = { agents: 0, cards: 0, services: 0, operations: 0, x402: 0, offers: 0 };
+  // The body a seller's MCP tool describes for its paid call (a tool with an x402 `payment` argument), filled in.
+  const mcpCache = new Map();
+  async function mcpBody(card, origin) {
+    const mcp = [...httpsUrls(card)].find((u) => { try { const x = new URL(u); return x.origin === origin && /\/mcp$/.test(x.pathname); } catch { return false; } });
+    if (!mcp) return null;
+    if (!mcpCache.has(mcp)) mcpCache.set(mcp, (async () => {
+      try {
+        const r = await get(mcp, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+        const text = await r.text();
+        const msg = JSON.parse(text.trim().startsWith('{') ? text : (text.match(/^data: (.*)$/m)?.[1] || '{}'));
+        const tool = (msg.result?.tools || []).find((t) => t.inputSchema?.properties?.payment);
+        return tool ? fillSchema(tool.inputSchema) : null;
+      } catch { return null; }
+    })());
+    return mcpCache.get(mcp);
+  }
   const refused = [];
 
   // 1. The registry: active agents with an https card.
@@ -79,6 +103,7 @@ export async function discoverOffers({
 
   // 2. The cards, the services they name, and those services' OpenAPI operations.
   const services = new Map(); // origin -> { agent, openapi: Set }
+  const cardOps = []; // direct: the URLs cards name, asked as they are
   await Promise.all([...cardUris].map(async ([uri, { agent }]) => {
     const card = await json(uri);
     if (!card) return;
@@ -90,6 +115,10 @@ export async function discoverOffers({
       const s = services.get(url.origin) || { agent, openapi: new Set([`${url.origin}/openapi.json`]) };
       if (/openapi[^/]*\.json$/i.test(url.pathname)) s.openapi.add(url.href);
       services.set(url.origin, s);
+      if (direct && !/\.(json|md|txt|png|jpe?g|svg|html?|css|js)$/i.test(url.pathname) && url.pathname !== '/') {
+        const body = /\/mcp$/.test(url.pathname) ? null : await mcpBody(card, url.origin);
+        if (!/\/mcp$/.test(url.pathname)) cardOps.push({ agent, method: 'GET', url: url.href, body: null }, ...(body ? [{ agent, method: 'POST', url: url.href, body }] : []));
+      }
     }
   }));
   const perService = [];
@@ -112,6 +141,15 @@ export async function discoverOffers({
       break;
     }
   }));
+  // The URLs cards name, per origin like the OpenAPI operations (POSTs with a body first: they are the paid call).
+  const byOrigin = new Map();
+  for (const op of cardOps) {
+    const k = new URL(op.url).origin;
+    const list = byOrigin.get(k) || [];
+    if (!list.some((o) => o.url === op.url && o.method === op.method)) list.push(op);
+    byOrigin.set(k, list);
+  }
+  for (const list of byOrigin.values()) perService.push(list.sort((a, b) => (b.body ? 1 : 0) - (a.body ? 1 : 0)));
   const operations = roundRobin(perService.map((ops) => ops.slice(0, maxPerService)));
   seen.operations = perService.reduce((n, ops) => n + ops.length, 0);
 
@@ -122,13 +160,29 @@ export async function discoverOffers({
     try { res = await get(op.url, { method: op.method, ...(op.body ? { body: op.body, headers: { 'content-type': 'application/json' } } : {}) }); } catch { return; }
     if (res.status !== 402) return;
     const pr = await offerOf(res);
-    const a = pr?.accepts?.find((x) => x.scheme === 'exact' && x.network === BASE && String(x.asset).toLowerCase() === BASE_USDC);
+    const a = direct
+      ? pr?.accepts?.find((x) => x.scheme === 'exact' && x.network === direct && String(x.asset).toUpperCase() === 'CCD' && x.extra?.feePayer && !x.extra?.sponsorScope && !x.extra?.prepare)
+      : pr?.accepts?.find((x) => x.scheme === 'exact' && x.network === BASE && String(x.asset).toLowerCase() === BASE_USDC);
     if (!a || own.has(String(a.payTo).toLowerCase())) return;
     seen.x402++;
+    if (direct) {
+      const priceCcd = Number(a.amount) / 1e6;
+      if (priceCcd > maxCcd) { log(`${op.url}: ${priceCcd} CCD, above the ${maxCcd} CCD a payment`); return; }
+      paid.push({ ...op, ccd: priceCcd, sellerPayTo: a.payTo, sponsor: a.extra.feePayer, resource: pr.resource?.url || op.url });
+      return;
+    }
     const input = pr.extensions?.bazaar?.info?.input;
     const body = op.method === 'POST' && input?.body && typeof input.body === 'object' && !unusable(input.body) ? JSON.stringify(input.body) : op.body;
     paid.push({ ...op, body, usd: Number(a.amount) / 1e6, sellerPayTo: a.payTo, resource: pr.resource?.url || op.url });
   }));
+
+  // direct: priced in CCD already; one offer per URL (the POST with a body when the GET only quotes).
+  if (direct) {
+    const offers = paid.filter((op, _, all) => op.method === 'POST' || !all.some((o) => o.url === op.url && o.method === 'POST'))
+      .sort((a, b) => a.url.localeCompare(b.url) || a.method.localeCompare(b.method));
+    seen.offers = offers.length;
+    return { offers, refused, seen };
+  }
 
   // 4. Their price in CCD through Fizzl Pay, within the owner's per-payment limit.
   const offers = [];
@@ -156,6 +210,26 @@ export async function discoverOffers({
   offers.sort((a, b) => a.url.localeCompare(b.url) || a.method.localeCompare(b.method));
   seen.offers = offers.length;
   return { offers, refused, seen };
+}
+
+// A body from a JSON schema, for a seller that describes its input but publishes no example: required strings get a
+// question or an answer about agent registries (long enough for an answer field), enums their first value, numbers
+// their minimum or 1, booleans false. The x402 `payment` argument is left out (it goes in the header).
+const QUESTION = 'What does a public on-chain agent registry add when AI agents pay each other for services?';
+const ANSWER = 'A public agent registry gives every agent an identity on chain that a buyer can check before it pays: who owns the agent, whether it is still active, and which spending rules its owner pinned. Payments then go to accountable parties instead of anonymous endpoints, and each one can be traced afterwards.';
+export function fillSchema(schema) {
+  const out = {};
+  const props = schema?.properties || {};
+  for (const name of schema?.required || Object.keys(props)) {
+    const p = props[name];
+    if (!p || name === 'payment') continue;
+    if (Array.isArray(p.enum) && p.enum.length) out[name] = p.enum[0];
+    else if (p.type === 'string') out[name] = /question|prompt|query|title|topic/i.test(name) ? QUESTION : ANSWER;
+    else if (p.type === 'number' || p.type === 'integer') out[name] = p.minimum ?? 1;
+    else if (p.type === 'boolean') out[name] = false;
+  }
+  for (const [name, p] of Object.entries(props)) if (!(name in out) && name !== 'payment' && Array.isArray(p.enum) && p.enum.length) out[name] = p.enum[0];
+  return Object.keys(out).length ? JSON.stringify(out) : null;
 }
 
 // [[a1, a2], [b1]] -> [a1, b1, a2]: one from each list in turn, so no single seller fills the run.

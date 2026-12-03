@@ -9,7 +9,9 @@
 //                 agents in Concordium's Agent Registry publish, Fizzl's own left out, each priced in CCD by Fizzl Pay
 //                 (which runs x402 Doctor's preflight first); it buys one of those within MAX_CCD (default 30, the
 //                 per-payment limit in the agent's card), a different one by the hour (PICK overrides). OWN_PAY_TO:
-//                 Fizzl's own Base payees, comma-separated, never bought from.
+//                 Fizzl's own payees, comma-separated, never bought from. On testnet (no mandate, SIGNER=kit): sellers
+//                 paid in testnet CCD itself, in the x402 exact scheme with their own facilitator sponsoring the fee
+//                 (the agent signs with the kit, the seller's facilitator submits); no Fizzl Pay, no facilitator here.
 //   BUDGET_CCD    the most this run spends (default 50)
 //   FACILITATORS  the facilitators the agent pays through, comma-separated (default: Fizzl's mainnet facilitator)
 //   PROCURE_OUT   where the JSON result goes (default procure-result.json)
@@ -60,7 +62,7 @@ if (KIT) {
   const guard = createGuard({ script: env('PAY_GUARD') });
   const kit = createKitSender({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', sender: PAYER, signer, chain, guard, waitFinal: (h) => node.waitFinal(h) });
   send = kit.send;
-  kitParts = { signer, chain, guard };
+  kitParts = { signer, chain, guard, signOnly: kit.signOnly };
 } else {
   const agentSigner = buildBasicAccountSigner(env('AGENT_KEY'));
   send = async (json) => {
@@ -75,7 +77,8 @@ if (KIT) {
 let targets = (process.env.TARGETS || '').split('\n').map((l) => l.trim()).filter(Boolean);
 let facilitators = (process.env.FACILITATORS || 'https://checkout.fizzl.eu,https://concordium-preview-mainnet-production.up.railway.app').split(',').map((s) => s.trim()).filter(Boolean);
 const closers = kitParts ? [kitParts.signer.close, kitParts.chain.close] : [];
-if (NETWORK === TESTNET) {
+const DISCOVER = process.env.DISCOVER?.trim() === 'registry' && !targets.length;
+if (NETWORK === TESTNET && !DISCOVER) {
   // The rehearsal: our testnet facilitator and an x402 seller, in this process, on the real testnet.
   const sponsor = env('SPONSOR_ADDRESS');
   const payTo = process.env.PAY_TO?.trim() || '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3';
@@ -98,20 +101,27 @@ if (NETWORK === TESTNET) {
   closers.push(() => fac.close(), () => shop.close());
 }
 let discovery = null;
-if (!targets.length && process.env.DISCOVER?.trim() === 'registry') {
+if (DISCOVER) {
   const { discoverOffers } = await import('../src/discover.js');
-  const maxCcd = Number(process.env.MAX_CCD?.trim() || '30');
-  const ownPayTo = (process.env.OWN_PAY_TO || '0x6B0F4651eD42893ab58139938175E4a69f175F25').split(',').map((s) => s.trim()).filter(Boolean);
-  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', maxCcd, ownPayTo, log: (m) => console.log(`     ${m}`) });
+  const maxCcd = Number(process.env.MAX_CCD?.trim() || (NETWORK === MAINNET ? '30' : '1'));
+  const ours = ['0x6B0F4651eD42893ab58139938175E4a69f175F25', '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3', '45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J', '3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG', PAYER];
+  const ownPayTo = [...ours, ...(process.env.OWN_PAY_TO || '').split(',')].map((x) => x.trim()).filter(Boolean);
+  const direct = NETWORK === TESTNET ? TESTNET : null;
+  if (direct && (mandate || !KIT)) { console.error('FAIL testnet discovery pays in the x402 exact scheme: SIGNER=kit, no mandate'); process.exit(1); }
+  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', direct, maxCcd, ownPayTo, ...(direct ? { maxOperations: 150 } : {}), log: (m) => console.log(`     ${m}`) });
   const pick = found.offers.length ? Number(process.env.PICK?.trim() || Math.floor(Date.now() / 3_600_000)) % found.offers.length : -1;
   const chosen = found.offers[pick] || null;
-  discovery = { seen: found.seen, offers: found.offers.map(({ agent, method, url, usd, ccd }) => ({ agent, method, url, usd, ccd })), refused: found.refused, chosen: chosen && { agent: chosen.agent, method: chosen.method, url: chosen.url, usd: chosen.usd, ccd: chosen.ccd } };
-  console.log(`registry: ${found.seen.agents} agents, ${found.seen.cards} cards, ${found.seen.x402} x402 services of others, ${found.seen.offers} payable in CCD within ${maxCcd} CCD${chosen ? `; buying agent #${chosen.agent}'s ${chosen.method} ${chosen.url} ($${chosen.usd}, ${chosen.ccd} CCD)` : '; nothing to buy'}`);
-  if (chosen) targets = [`POST ${chosen.via} ${chosen.body ?? ''}`.trim()];
+  const brief = (o) => o && { agent: o.agent, method: o.method, url: o.url, ...(o.usd != null ? { usd: o.usd } : {}), ccd: o.ccd, ...(o.sponsor ? { sponsor: o.sponsor } : {}) };
+  discovery = { network: direct ? 'testnet (paid in CCD directly)' : 'mainnet (paid in CCD through Fizzl Pay)', seen: found.seen, offers: found.offers.map(brief), refused: found.refused, chosen: brief(chosen), ...(chosen?.body ? { body: JSON.parse(chosen.body) } : {}) };
+  const price = chosen ? `${chosen.usd != null ? `$${chosen.usd}, ` : ''}${chosen.ccd} CCD` : '';
+  console.log(`registry: ${found.seen.agents} agents, ${found.seen.cards} cards, ${found.seen.x402} x402 services of others, ${found.seen.offers} payable in CCD within ${maxCcd} CCD${chosen ? `; buying agent #${chosen.agent}'s ${chosen.method} ${chosen.url} (${price})` : '; nothing to buy'}`);
+  if (chosen) targets = [direct ? `${chosen.method} ${chosen.url} ${chosen.body ?? ''}`.trim() : `POST ${chosen.via} ${chosen.body ?? ''}`.trim()];
 }
 if (!targets.length && !discovery) targets = ['POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT'];
 
-const agent = createProcurer({ mandate, payer: PAYER, network: NETWORK, global, dayTotal, send, facilitators, budget });
+// Other sellers' x402 exact scheme (no mandate): the kit signs as the sender, the seller's facilitator submits.
+const exactParts = !mandate && kitParts ? { signOnly: kitParts.signOnly, nonceOf: (a) => node.nextNonce(a) } : {};
+const agent = createProcurer({ mandate, payer: PAYER, network: NETWORK, global, dayTotal, send, facilitators, budget, ...exactParts });
 console.log(`agent ${PAYER.slice(0, 8)}… buys ${targets.length} target(s) in CCD on ${NETWORK === MAINNET ? 'mainnet' : 'testnet'}, budget ${Number(budget) / 1e6} CCD, ${mandate ? `mandate ${Number(mandate.values.maxPerPayment) / 1e6} CCD a payment and ${Number(mandate.values.maxPerDay) / 1e6} CCD a day` : 'limits: the rules pinned in its card (pay guard)'}${KIT ? ', signing with ccd-agent-kit' : ''}`);
 const results = [];
 for (const line of targets) {
