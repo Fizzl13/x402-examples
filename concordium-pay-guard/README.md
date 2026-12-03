@@ -62,6 +62,12 @@ The tool names are matched by server name: anything with `ccd` in it, as `claude
 When something can't be read (the registry, the card, the seller), the hook asks the owner. It never lets a payment
 through on a failed check, and it never signs, pays or holds a key.
 
+## Live run
+
+On 3 Dec 2026 (testnet) an agent paid with ccd-agent-kit's own MCP servers and this guard as its hook, the signer
+unlocked for the whole run: 0.001 CCD within the rules its owner pinned for agent #1692 ([its card](live/agent-card.json))
+was signed and finalized, 0.02 CCD was stopped before any signature. The run's report: [live/run-2026-12-03.json](live/run-2026-12-03.json).
+
 ## Install
 
 1. Copy `concordium_pay_guard.py` to `.claude/hooks/` in your project.
