@@ -106,3 +106,16 @@ test('createGuard: runs the real pay guard as a hook; without a badge it asks (a
   assert.match(v.reason, /no badge is set/);
   assert.equal(await guard({ hook_event_name: 'PreToolUse', tool_name: 'mcp__ccd-signer__sign_transaction', tool_input: { transactionHex, role: 'sponsor' } }), null, 'a sponsor signature moves nothing');
 });
+
+test('createKitSender: waits while the signer is still locked, then signs (other errors are not retried)', async () => {
+  const p = await prepared();
+  const kit = fakeKit();
+  let locked = 3;
+  const signer = { call: async (tool, args) => { if (tool === 'sign_transaction' && locked-- > 0) throw new Error('sign_transaction: Signing failed: ENCRYPTED_STORAGE_LOCKED'); return kit.signer.call(tool, args); } };
+  const s = createKitSender({ network: 'mainnet', sender: AGENT, signer, chain: kit.chain, guard: async () => null, waitFinal: async () => ({ success: true }), pauseMs: 1, sleep: async () => {} });
+  assert.equal(await s.send(p.transaction), 'ab'.repeat(32));
+  assert.equal(locked, -1, 'three locked answers, then signed');
+  const broken = { call: async () => { throw new Error('sign_transaction: Signing failed: account_not_managed'); } };
+  const s2 = createKitSender({ network: 'mainnet', sender: AGENT, signer: broken, chain: kit.chain, guard: async () => null, waitFinal: async () => ({ success: true }), sleep: async () => { throw new Error('should not wait'); } });
+  await assert.rejects(s2.send((await prepared()).transaction), /account_not_managed/);
+});
