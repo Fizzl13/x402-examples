@@ -3,8 +3,13 @@
 //
 //   MANDATE_FILE  the agent's mandate file (JSON; it holds the agent's Web3 ID key): its `payer` is the paying account
 //   AGENT_KEY     that account's signing key (hex)
-//   TARGETS       what to buy, one per line: "[METHOD ]URL" (default on mainnet: Fizzl Pay buying Ichimoku's BTC
-//                 signal, an endpoint that takes only USDC on Base)
+//   TARGETS       what to buy, one per line: "[METHOD ]URL[ JSON-BODY]" (default on mainnet: Fizzl Pay buying
+//                 Ichimoku's BTC signal, an endpoint that takes only USDC on Base)
+//   DISCOVER=registry  without TARGETS: the agent finds its seller itself (src/discover.js): the x402 services other
+//                 agents in Concordium's Agent Registry publish, Fizzl's own left out, each priced in CCD by Fizzl Pay
+//                 (which runs x402 Doctor's preflight first); it buys one of those within MAX_CCD (default 30, the
+//                 per-payment limit in the agent's card), a different one by the hour (PICK overrides). OWN_PAY_TO:
+//                 Fizzl's own Base payees, comma-separated, never bought from.
 //   BUDGET_CCD    the most this run spends (default 50)
 //   FACILITATORS  the facilitators the agent pays through, comma-separated (default: Fizzl's mainnet facilitator)
 //   PROCURE_OUT   where the JSON result goes (default procure-result.json)
@@ -92,17 +97,32 @@ if (NETWORK === TESTNET) {
   facilitators = [facBase];
   closers.push(() => fac.close(), () => shop.close());
 }
-if (!targets.length) targets = ['POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT'];
+let discovery = null;
+if (!targets.length && process.env.DISCOVER?.trim() === 'registry') {
+  const { discoverOffers } = await import('../src/discover.js');
+  const maxCcd = Number(process.env.MAX_CCD?.trim() || '30');
+  const ownPayTo = (process.env.OWN_PAY_TO || '0x6B0F4651eD42893ab58139938175E4a69f175F25').split(',').map((s) => s.trim()).filter(Boolean);
+  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', maxCcd, ownPayTo, log: (m) => console.log(`     ${m}`) });
+  const pick = found.offers.length ? Number(process.env.PICK?.trim() || Math.floor(Date.now() / 3_600_000)) % found.offers.length : -1;
+  const chosen = found.offers[pick] || null;
+  discovery = { seen: found.seen, offers: found.offers.map(({ agent, method, url, usd, ccd }) => ({ agent, method, url, usd, ccd })), refused: found.refused, chosen: chosen && { agent: chosen.agent, method: chosen.method, url: chosen.url, usd: chosen.usd, ccd: chosen.ccd } };
+  console.log(`registry: ${found.seen.agents} agents, ${found.seen.cards} cards, ${found.seen.x402} x402 services of others, ${found.seen.offers} payable in CCD within ${maxCcd} CCD${chosen ? `; buying agent #${chosen.agent}'s ${chosen.method} ${chosen.url} ($${chosen.usd}, ${chosen.ccd} CCD)` : '; nothing to buy'}`);
+  if (chosen) targets = [`POST ${chosen.via} ${chosen.body ?? ''}`.trim()];
+}
+if (!targets.length && !discovery) targets = ['POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT'];
 
 const agent = createProcurer({ mandate, payer: PAYER, network: NETWORK, global, dayTotal, send, facilitators, budget });
 console.log(`agent ${PAYER.slice(0, 8)}… buys ${targets.length} target(s) in CCD on ${NETWORK === MAINNET ? 'mainnet' : 'testnet'}, budget ${Number(budget) / 1e6} CCD, ${mandate ? `mandate ${Number(mandate.values.maxPerPayment) / 1e6} CCD a payment and ${Number(mandate.values.maxPerDay) / 1e6} CCD a day` : 'limits: the rules pinned in its card (pay guard)'}${KIT ? ', signing with ccd-agent-kit' : ''}`);
 const results = [];
 for (const line of targets) {
-  const m = /^(GET|POST|PUT)\s+(\S+)$/i.exec(line);
-  const [method, url] = m ? [m[1].toUpperCase(), m[2]] : ['GET', line];
+  const m = /^(?:(GET|POST|PUT)\s+)?(\S+)(?:\s+(.+))?$/i.exec(line);
+  const [method, url, given] = [(m[1] || 'GET').toUpperCase(), m[2], m[3]];
   let r;
   const post = method !== 'GET';
-  try { r = await agent.buy({ url, method, headers: { accept: 'application/json', ...(post ? { 'content-type': 'application/json' } : {}) }, body: post ? '{}' : null }); } catch (err) {
+  try {
+    if (given !== undefined) JSON.parse(given);
+    r = await agent.buy({ url, method, headers: { accept: 'application/json', ...(post ? { 'content-type': 'application/json' } : {}) }, body: post ? (given ?? '{}') : null });
+  } catch (err) {
     r = err?.name === 'GuardRefusal' ? { url, status: 'refused-by-guard', decision: err.decision, reason: err.message } : { url, status: 'error', reason: String(err?.message || err) };
   }
   results.push(r);
@@ -132,7 +152,7 @@ if (kitParts) {
   else { console.log(`FAIL ${Number(over) / 1e6} CCD over the pinned limit was not refused by the pay guard`); process.exitCode = 1; }
 }
 console.log(`spent this run: ${Number(agent.spent) / 1e6} CCD`);
-writeFileSync(process.env.PROCURE_OUT || 'procure-result.json', JSON.stringify({ network: NETWORK, agent: PAYER, mandate: Boolean(mandate), signer: KIT ? 'ccd-agent-kit' : 'key', at: new Date().toISOString(), spent_ccd: Number(agent.spent) / 1e6, results }, null, 2));
+writeFileSync(process.env.PROCURE_OUT || 'procure-result.json', JSON.stringify({ network: NETWORK, agent: PAYER, mandate: Boolean(mandate), signer: KIT ? 'ccd-agent-kit' : 'key', at: new Date().toISOString(), spent_ccd: Number(agent.spent) / 1e6, ...(discovery ? { discovery } : {}), results }, null, 2));
 for (const c of closers) c();
 // Red on anything that did not buy what it was sent for: an error, no delivery, or a refusal (the deliberate over-the-mandate one aside).
 if (results.some((r) => ['error', 'not-delivered', 'refused-by-facilitator'].includes(r.status) || (['refused-by-agent', 'refused-by-guard'].includes(r.status) && !r.on_purpose))) process.exitCode = 1;
