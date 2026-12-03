@@ -11,6 +11,9 @@
 //     waitFinal      (hash) -> { success }: the kit's complete_transaction only broadcasts, so the agent waits for
 //                    finalization itself (the facilitator reads the payment from the chain)
 //     guard          (hookInput) -> { decision, reason } | null: the pay guard as a hook (createGuard below)
+//   createKitSender(...).signOnly(transactionJson) -> transactionJson with the sender's signature
+//     The x402 exact scheme on Concordium (@x402/concordium): the buyer signs first, the seller's facilitator adds its
+//     sponsor signature and submits. The guard is asked the same way; nothing is submitted here.
 // A guard decision other than allow ("deny" or "ask": there is no person in a scheduled run) refuses the payment:
 // send throws a GuardRefusal and nothing is signed.
 import { spawn } from 'node:child_process';
@@ -37,7 +40,10 @@ export function kitHexOf(json) {
   const sponsorSignatures = signable.signatures?.sponsor ?? {};
   // The SDK serializes only finalized block items: finalize with a placeholder sender signature, then empty both
   // signature maps. The header (energy for the declared signature counts) and the payload stay byte for byte.
-  const placeholder = { ...signable, signatures: { sender: { 0: { 0: '00'.repeat(64) } }, sponsor: sponsorSignatures } };
+  // (Not yet sponsor-signed, as in the x402 exact scheme where the seller's facilitator co-signs last: a placeholder
+  // sponsor signature too, stripped the same way.)
+  const fill = { 0: { 0: '00'.repeat(64) } };
+  const placeholder = { ...signable, signatures: { sender: fill, sponsor: Object.keys(sponsorSignatures).length ? sponsorSignatures : fill } };
   const full = Buffer.from(Transaction.serializeBlockItem(Transaction.finalize(placeholder)));
   if (full[0] !== 3) throw new Error('not a version 1 block item');
   const rest = skipSignatureMap(full, skipSignatureMap(full, 1));
@@ -124,20 +130,31 @@ export function createKitSender({ network, sender, signer, chain, guard, waitFin
     if (v && v.decision !== 'allow') throw new GuardRefusal(v.decision, v.reason);
   }
   const after = (tool, input, response) => guard({ hook_event_name: 'PostToolUse', tool_name: tool, tool_input: input, tool_response: { structuredContent: response } }).catch(() => null);
-  return {
-    async send(json) {
-      if (!synced) { await chain.call('sync_account_credentials', { address: sender, network }); synced = true; }
-      const { transactionHex, sponsorSignatures, requirements } = kitHexOf(json);
-      const signIn = { transactionHex, role: 'sender', network, signatures: { sponsor: sponsorSignatures }, signatureRequirements: requirements };
-      await ask(SIGN_TOOL, signIn);
-      let signed;
-      for (const started = Date.now(); ;) {
-        try { signed = await signer.call('sign_transaction', signIn); break; } catch (err) {
-          if (!LOCKED.test(String(err?.message)) || Date.now() - started > unlockWaitMs) throw err;
-          await sleep(pauseMs);
-        }
+  // The guard, then the kit's signature as the sender (waiting while the signer is still locked).
+  async function signAsSender(json) {
+    if (!synced) { await chain.call('sync_account_credentials', { address: sender, network }); synced = true; }
+    const { transactionHex, sponsorSignatures, requirements } = kitHexOf(json);
+    const signIn = { transactionHex, role: 'sender', network, ...(Object.keys(sponsorSignatures).length ? { signatures: { sponsor: sponsorSignatures } } : {}), signatureRequirements: requirements };
+    await ask(SIGN_TOOL, signIn);
+    let signed;
+    for (const started = Date.now(); ;) {
+      try { signed = await signer.call('sign_transaction', signIn); break; } catch (err) {
+        if (!LOCKED.test(String(err?.message)) || Date.now() - started > unlockWaitMs) throw err;
+        await sleep(pauseMs);
       }
-      await after(SIGN_TOOL, signIn, signed);
+    }
+    await after(SIGN_TOOL, signIn, signed);
+    return signed;
+  }
+  return {
+    async signOnly(json) {
+      const signed = await signAsSender(json);
+      const sig = signed.newSignature ?? signed.signatures?.sender;
+      if (!sig || !Object.keys(sig).length) throw new Error(`the kit returned no sender signature: ${JSON.stringify(signed).slice(0, 300)}`);
+      return { ...json, signatures: { ...(json.signatures || {}), sender: sig } };
+    },
+    async send(json) {
+      const signed = await signAsSender(json);
       if (!signed.blockItemHex) throw new Error(`the kit did not finalize the transaction: ${JSON.stringify(signed).slice(0, 300)}`);
       const submitIn = { transactionHex: signed.blockItemHex, submit: true, finalize: true, network };
       await ask(SUBMIT_TOOL, submitIn);

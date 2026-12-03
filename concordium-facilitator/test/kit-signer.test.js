@@ -119,3 +119,24 @@ test('createKitSender: waits while the signer is still locked, then signs (other
   const s2 = createKitSender({ network: 'mainnet', sender: AGENT, signer: broken, chain: kit.chain, guard: async () => null, waitFinal: async () => ({ success: true }), sleep: async () => { throw new Error('should not wait'); } });
   await assert.rejects(s2.send((await prepared()).transaction), /account_not_managed/);
 });
+
+test('signOnly: an unsponsored-yet transaction (the x402 exact scheme), guard first, the kit\'s sender signature added, nothing submitted', async () => {
+  const { AccountAddress, CcdAmount, SequenceNumber, TransactionExpiry } = await import('@concordium/web-sdk');
+  const tx = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(500000n), toAddress: AccountAddress.fromBase58(SELLER) })
+    .addMetadata({ sender: AccountAddress.fromBase58(AGENT), nonce: SequenceNumber.create(3n), expiry: TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(Date.now() / 1000) + 200)) })
+    .addSponsor(AccountAddress.fromBase58(SPONSOR)).build();
+  const json = JSON.parse(JSON.stringify(Transaction.toJSON(tx), (k, v) => (typeof v === 'bigint' ? Number(v) : v)));
+  const { transactionHex, sponsorSignatures } = kitHexOf(json);
+  assert.equal(transactionHex.slice(0, 6), '030000');
+  assert.deepEqual(sponsorSignatures, {});
+  const calls = [];
+  const signer = { call: async (tool, args) => { calls.push([tool, args]); return { newSignature: { 0: { 0: 'cd'.repeat(64) } }, isFullySigned: false }; } };
+  const chain = { call: async (tool) => { calls.push([tool]); return {}; } };
+  const asked = [];
+  const s = createKitSender({ network: 'testnet', sender: AGENT, signer, chain, guard: async (i) => { asked.push(i.hook_event_name); return null; }, waitFinal: async () => ({ success: true }) });
+  const out = await s.signOnly(json);
+  assert.deepEqual(out.signatures.sender, { 0: { 0: 'cd'.repeat(64) } });
+  assert.equal(calls[1][1].signatures, undefined, 'no empty sponsor map sent to the kit');
+  assert.deepEqual(calls.map((c) => c[0]), ['sync_account_credentials', 'sign_transaction']);
+  assert.deepEqual(asked, ['PreToolUse', 'PostToolUse']);
+});

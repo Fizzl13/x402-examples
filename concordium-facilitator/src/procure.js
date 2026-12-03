@@ -15,13 +15,20 @@
 //     send          (transactionJson) -> hash, once finalized and successful (the agent's key signs it)
 //     facilitators  origins the agent pays through (others are refused before anything is signed)
 //     budget        the most this run may spend, atomic (microCCD)
+//     signOnly, nonceOf  (no mandate only) also pay offers in the x402 exact scheme as other sellers run it
+//                   (@x402/concordium, 3 Dec 2026, Frits: "Kijk anders op testnet voor betalingen"): a sponsored offer
+//                   without extra.prepare. The agent builds the transfer itself (nonceOf(payer) -> next nonce), signs it
+//                   as the sender (signOnly(json) -> json with its signature: the pay guard is asked first), and sends
+//                   it as payload.signedTransaction; the seller's facilitator adds its sponsor signature and submits it.
+//                   Nothing moves unless the seller settles, so a seller that refuses or doesn't deliver costs nothing.
 import crypto from 'node:crypto';
-import { AccountAddress, Transaction } from '@concordium/web-sdk';
+import { AccountAddress, CcdAmount, SequenceNumber, Transaction, TransactionExpiry } from '@concordium/web-sdk';
 import { MANDATE_EXTENSION, presentMandate } from './mandate.js';
 import { transferOf } from './scheme.js';
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const unb64 = (s) => { try { return JSON.parse(Buffer.from(String(s), 'base64').toString('utf8')); } catch { return null; } };
+const jsonSafe = (v) => (typeof v === 'bigint' ? (v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v.toString()) : Array.isArray(v) ? v.map(jsonSafe) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, jsonSafe(x)])) : v);
 const ccd = (micro) => { const v = BigInt(micro); return `${v / 1_000_000n}.${String(v % 1_000_000n).padStart(6, '0')}`.replace(/\.?0+$/, '') || '0'; };
 
 // The x402 v2 payment requirements of a 402: the PAYMENT-REQUIRED header, or the body.
@@ -32,7 +39,7 @@ async function requirementsOf(res) {
   return null;
 }
 
-export function createProcurer({ mandate = null, payer: payerArg = null, network: networkArg = null, global, dayTotal, send, fetchImpl = globalThis.fetch, facilitators = [], budget = null, retries = 8, pauseMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function createProcurer({ mandate = null, payer: payerArg = null, network: networkArg = null, global, dayTotal, send, fetchImpl = globalThis.fetch, facilitators = [], budget = null, signOnly = null, nonceOf = null, retries = 8, pauseMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const payer = mandate ? mandate.payer : payerArg;
   const network = mandate ? mandate.network : networkArg;
   if (!payer || !network) throw new Error('a procurer needs a mandate, or a payer and a network');
@@ -46,6 +53,33 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
     return checked.get(origin);
   }
 
+  // The x402 exact scheme as other sellers run it (@x402/concordium): sign first, the seller's facilitator sponsors
+  // and submits. Spent counts only what the seller settled.
+  async function payExact(offer, reqs, ask, url) {
+    const amount = BigInt(offer.amount);
+    const base = { url, payTo: offer.payTo, amount: String(amount), amount_ccd: ccd(amount), scheme: 'x402 exact (seller\'s facilitator)', sponsor: offer.extra.feePayer };
+    if (budget != null && spent + amount > BigInt(budget)) return { ...base, status: 'refused-by-agent', reason: `over this run's budget (${ccd(budget)} CCD; ${ccd(spent)} spent)` };
+    if (offer.extra.feePayer === payer || offer.extra.feePayer === offer.payTo) return { ...base, status: 'refused-by-agent', reason: 'the sponsor is the payer or the seller' };
+    const timeout = Math.min(Math.max(Number(offer.maxTimeoutSeconds) || 120, 10), 600);
+    const tx = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(amount), toAddress: AccountAddress.fromBase58(offer.payTo) })
+      .addMetadata({ sender: AccountAddress.fromBase58(payer), nonce: SequenceNumber.create(BigInt(await nonceOf(payer))), expiry: TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(Date.now() / 1000) + timeout - 5)) })
+      .addSponsor(AccountAddress.fromBase58(offer.extra.feePayer)).build();
+    const signed = await signOnly(jsonSafe(Transaction.toJSON(tx)));
+    const payment = b64({ x402Version: 2, ...(reqs?.resource ? { resource: reqs.resource } : {}), accepted: offer, payload: { signedTransaction: signed } });
+    const res = await ask({ 'payment-signature': payment });
+    const text = await res.text();
+    let answer = null; try { answer = JSON.parse(text); } catch { /* not JSON */ }
+    const settled = unb64(res.headers.get('payment-response') || res.headers.get('x-payment-response') || '');
+    const tx402 = settled?.transaction || answer?.payment?.transaction || null;
+    if (res.ok && settled?.success !== false) spent += amount;
+    return {
+      ...base, status: res.ok ? 'delivered' : 'not-delivered', http: res.status, tx: res.ok ? tx402 : null,
+      settled: settled ? { success: settled.success, transaction: settled.transaction, payer: settled.payer } : null,
+      ...(res.ok ? {} : { reason: String(answer?.error || text).slice(0, 300) }),
+      answer: answer ?? text.slice(0, 500),
+    };
+  }
+
   return {
     get spent() { return spent; },
     async buy({ url, method = 'GET', body = null, headers = {} }) {
@@ -54,6 +88,8 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
       if (first.status !== 402) return { status: 'no-payment-asked', http: first.status };
       const reqs = await requirementsOf(first);
       const offer = reqs?.accepts?.find((a) => a?.network === network && a?.asset === asset && a?.extra?.feePayer && a?.extra?.prepare);
+      const exact = !offer && !mandate && signOnly && nonceOf && reqs?.accepts?.find((a) => a?.scheme === 'exact' && a?.network === network && a?.asset === asset && a?.extra?.feePayer && !a?.extra?.sponsorScope);
+      if (exact) return payExact(exact, reqs, ask, url);
       if (!offer) return { status: 'no-offer', reason: `no ${asset} offer on ${network} with a sponsored fee`, networks: (reqs?.accepts || []).map((a) => a?.network) };
       const amount = BigInt(offer.amount);
       const base = { url, payTo: offer.payTo, amount: String(amount), amount_ccd: ccd(amount) };
