@@ -107,6 +107,7 @@ All transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidenc
 |---|---|
 | Agent Registry and the Verified by Concordium badge (CIS-8004, the agent standard) | Decides whether a seller is paid. The agent must be Active, its card must be the one anchored on chain and list the server, and `payTo` must be the agent's wallet or a key bound with CIS-8 |
 | The Agent Registry's MCP server | Read live: `agent_by_token_address`, `check_badge`, and building an agent's own badge from the wallet |
+| A2A (Agent2Agent) | x402 Doctor (agent #5120) answers A2A at `https://x402-doctor.fizzl.eu/a2a` (`message/send`, `tasks/get`). Paid checks are paid with x402 inside the A2A task (a2a-x402). The A2A interface is in its Agent Card, pinned on chain on 3 Dec |
 | x402 on Concordium (`scheme_exact_concordium`) | The facilitator's `/verify` and `/settle`. x402's own `@x402/concordium` client pays through it unchanged |
 | Sponsored transactions | The buyer pays no fee. The owner's mandate and its revocation are sponsored too |
 | Protocol-Level Tokens (PLTs, tokens built into the chain) | Paid in a PLT with an allow-list on testnet (EUDemo), and in CCD on mainnet. Pause and allow lists are checked before signing |

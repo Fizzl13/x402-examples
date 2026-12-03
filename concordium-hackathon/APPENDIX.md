@@ -133,8 +133,15 @@ payment, the server delivers. Three things go wrong today:
   a key.
 - x402 Doctor is itself agent #5120 on mainnet (badge `Mf22oVsbu3vf4Jb1cga49`, `badge_valid: true`), its card pinned
   and its Base payout key bound with CIS-8. That card is both an ERC-8004 registration and an A2A 1.0 card
-  (`supportedInterfaces`: MCP and the x402 API), as Concordium's Agent Card spec asks; re-pinned 18 Nov 2026, and all
-  14 checks of Concordium's own `check-badge` pass.
+  (`supportedInterfaces`: MCP, the x402 API and A2A), as Concordium's Agent Card spec asks; re-pinned 3 Dec 2026, and
+  all checks of Concordium's own `check-badge` pass.
+- A2A: another agent can ask Doctor in A2A (JSON-RPC, `message/send` and `tasks/get`) at
+  `https://x402-doctor.fizzl.eu/a2a`. A data part names the skill (`quick_check`, `payee_check`,
+  `concordium_badge_check`, `trust_record`, `facilitator_status`, free; `preflight`, `preflight_deep`, `diagnose`, `fix`,
+  paid), or a URL in plain text runs the free quick check. Paid skills use the a2a-x402 extension: the task answers
+  `input-required` with `x402.payment.required`, the agent sends the signed x402 payment back with the same `taskId`,
+  and Doctor settles it as it does over MCP and HTTP (same prices, same signed answer) and completes the task with the
+  receipt. Nothing is charged when the check fails.
 
 ### 2. Pay: a facilitator that sponsors the fee, on x402's own Concordium scheme
 
