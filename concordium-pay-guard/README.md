@@ -68,6 +68,10 @@ On 3 Dec 2026 (testnet) an agent paid with ccd-agent-kit's own MCP servers and t
 unlocked for the whole run: 0.001 CCD within the rules its owner pinned for agent #1692 ([its card](live/agent-card.json))
 was signed and finalized, 0.02 CCD was stopped before any signature. The run's report: [live/run-2026-12-03.json](live/run-2026-12-03.json).
 
+The same day on mainnet, with real CCD: agent #5695 ([its card](live/agent-card-mainnet.json)), the same rules, 0.001 CCD
+signed and finalized ([e406bc46…](https://ccdexplorer.io/mainnet/transaction/e406bc469a619fccb4974e3cc1697def8e9503b5066b056c7b812337f182fa6c)),
+0.02 CCD stopped before any signature: [live/run-2026-12-03-mainnet.json](live/run-2026-12-03-mainnet.json).
+
 ## Install
 
 1. Copy `concordium_pay_guard.py` to `.claude/hooks/` in your project.

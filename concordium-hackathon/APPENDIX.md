@@ -14,7 +14,7 @@ No account and no key needed (the first two take a minute):
    replays of a real one): 8 of 8 refused on every run from 25 Nov to 2 Dec (GitHub skipped the 1 Dec schedule), each run's report in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
 2. **https://fizzl.eu/concordium/proof/**: every on-chain claim below, re-read from Concordium in your browser when the
    page opens (CCDScan's API, the wallet proxy, the Agent Registry's own badge check; no server of ours is asked):
-   on 3 Dec all 11 claims hold (179 checks on 38 transactions), including the sponsor that paid each fee, the refund paired with its payment by
+   on 3 Dec all 12 claims hold (201 checks on 42 transactions), including the sponsor that paid each fee, the refund paired with its payment by
    the memo, the agent's payment before its owner revoked the mandate, and a Stellar key bound with CIS-8.
 3. https://fizzl.eu/concordium/ → *Check a record*: your browser checks an x402 seller's daily record against the root
    anchored on Concordium mainnet that day.
@@ -279,8 +279,8 @@ payment, the server delivers. Three things go wrong today:
 - **The same rules, enforced where the agent pays.** A Claude Code hook (the Concordium pay guard) reads the owner's
   pinned rules from the registry before the agent's payment tool runs, and also sits before Concordium's own
   ccd-signer: it decodes the transaction itself and holds every amount and payee to the rules; above them the owner
-  is asked, even with the signer unlocked. Run live on testnet on 3 Dec: 0.001 CCD signed by the kit and finalized
-  ([f96cd348…](https://ccdexplorer.io/testnet/transaction/f96cd3481e9ef2c6de7da3090a6593e502f77d130f95bef74892a972811e010a)), 0.02 CCD stopped before any signature. [Appendix A](#a-the-pay-guard-and-ccd-agent-kit).
+  is asked, even with the signer unlocked. Run live on 3 Dec, on testnet and on mainnet: 0.001 CCD signed by the kit and finalized
+  (mainnet [e406bc46…](https://ccdexplorer.io/mainnet/transaction/e406bc469a619fccb4974e3cc1697def8e9503b5066b056c7b812337f182fa6c), testnet [f96cd348…](https://ccdexplorer.io/testnet/transaction/f96cd3481e9ef2c6de7da3090a6593e502f77d130f95bef74892a972811e010a)), 0.02 CCD stopped before any signature. [Appendix A](#a-the-pay-guard-and-ccd-agent-kit).
 - **The agent's mandate as a Concordium credential, with the owner's kill switch.** The owner issues the agent a
   Web3 ID credential (CIS-4) with its limits; the agent proves per payment, in zero knowledge, that the amount and
   today's total fit; the facilitator checks it before it sponsors and again at settlement; the owner revokes it with
@@ -598,6 +598,13 @@ most 0.01 CCD a payment and 0.05 a day, one payee (Concordium's own badge check:
 and finalized ([f96cd348…](https://ccdexplorer.io/testnet/transaction/f96cd3481e9ef2c6de7da3090a6593e502f77d130f95bef74892a972811e010a)); for the second, the guard stopped `sign_transaction`:
 "0.02 CCD is above the 0.01 CCD per payment the owner pinned", and nothing was signed or sent. The report reads the
 transcript and the chain, not the model's own account: [run-2026-12-03.json](https://github.com/Fizzl13/x402-examples/blob/main/concordium-pay-guard/live/run-2026-12-03.json).
+
+**Live, 3 Dec 2026 (mainnet, real CCD).** The same run on mainnet: agent #5695, registered by its owner (`45R4…`) and
+its card pinned with the same rules (CCD only, at most 0.01 CCD a payment and 0.05 a day, the owner's own account as
+the one payee; Concordium's badge check: valid, all checks pass), paying from its own account (`3h7B…`). 0.001 CCD was
+signed by ccd-signer, submitted by ccd-chain-client and finalized ([e406bc46…](https://ccdexplorer.io/mainnet/transaction/e406bc469a619fccb4974e3cc1697def8e9503b5066b056c7b812337f182fa6c));
+0.02 CCD was stopped at `sign_transaction` with the same words, and no transfer of it exists on chain. Report:
+[run-2026-12-03-mainnet.json](https://github.com/Fizzl13/x402-examples/blob/main/concordium-pay-guard/live/run-2026-12-03-mainnet.json).
 
 ### B. The mandate credential
 

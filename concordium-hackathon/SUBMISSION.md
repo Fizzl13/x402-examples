@@ -35,7 +35,7 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
    - The button runs it again: seller 1 is refused with nothing signed, seller 2 is paid (0.001 test CCD, fee
      sponsored), and you get the transaction.
 2. **https://fizzl.eu/concordium/proof/** (mainnet and testnet)
-   - Your browser re-reads every on-chain claim from Concordium itself: 11 claims, 179 checks on 38 transactions.
+   - Your browser re-reads every on-chain claim from Concordium itself: 12 claims, 201 checks on 42 transactions.
    - It also works without JavaScript (a dated snapshot).
 3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: `npm test`, 139 tests.
    - The same facilitator is attacked every day by our own test: six forged or wrong payments and two replays of a
@@ -68,11 +68,12 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
   signs, the agent checks that the facilitator's transaction pays exactly the offer, from its own account, with our
   sponsor paying the fee; at settle the facilitator checks the mandate again. In the same run it tried 25.000001 CCD
   on purpose and refused itself. Its payments and balance are on the stats page as "procurement agent".
-- **Concordium's own ccd-agent-kit, with the owner's limit in front of its signer.** On 3 Dec (testnet) an agent paid
-  with the kit's ccd-chain-client and ccd-signer, its signer unlocked for the whole run. Its owner had pinned the rules
-  on chain with agent #1692's card: CCD only, at most 0.01 CCD a payment. 0.001 CCD was signed by the kit and finalized,
-  [f96cd348…](https://ccdexplorer.io/testnet/transaction/f96cd3481e9ef2c6de7da3090a6593e502f77d130f95bef74892a972811e010a); 0.02 CCD never got a signature: the pay guard stopped `sign_transaction` with "above the 0.01
-  CCD per payment the owner pinned". [The run's report](https://github.com/Fizzl13/x402-examples/blob/main/concordium-pay-guard/live/run-2026-12-03.json).
+- **Concordium's own ccd-agent-kit, with the owner's limit in front of its signer.** On 3 Dec an agent paid with the
+  kit's ccd-chain-client and ccd-signer, its signer unlocked for the whole run: on testnet, then on mainnet with real
+  CCD. Its owner had pinned the rules on chain with the agent's card (#1692 on testnet, #5695 on mainnet): CCD only, at
+  most 0.01 CCD a payment. Both times 0.001 CCD was signed by the kit and finalized (mainnet [e406bc46…](https://ccdexplorer.io/mainnet/transaction/e406bc469a619fccb4974e3cc1697def8e9503b5066b056c7b812337f182fa6c),
+  testnet [f96cd348…](https://ccdexplorer.io/testnet/transaction/f96cd3481e9ef2c6de7da3090a6593e502f77d130f95bef74892a972811e010a)); 0.02 CCD never got a signature: the pay guard stopped `sign_transaction` with "above the
+  0.01 CCD per payment the owner pinned". The runs' reports: [mainnet](https://github.com/Fizzl13/x402-examples/blob/main/concordium-pay-guard/live/run-2026-12-03-mainnet.json), [testnet](https://github.com/Fizzl13/x402-examples/blob/main/concordium-pay-guard/live/run-2026-12-03.json).
 - **Fizzl Checkout** ([checkout.fizzl.eu](https://checkout.fizzl.eu/checkout); screenshots on
   [fizzl.eu/checkout](https://fizzl.eu/checkout)).
   - A seller makes a pay link in a minute and can require facts the buyer must prove.
