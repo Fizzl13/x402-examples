@@ -1,0 +1,82 @@
+{
+  "name": "Fizzl test buyer (ccd-agent-kit + pay guard)",
+  "description": "A mainnet buying agent (paying from its own account 3h7B…) that pays with Concordium's own ccd-agent-kit (ccd-signer, ccd-chain-client). Its owner's spending rules are in this card, pinned on Concordium with it; Fizzl's Concordium pay guard holds every payment the kit signs to them.",
+  "url": "https://raw.githubusercontent.com/Fizzl13/x402-examples/main/concordium-pay-guard/live/agent-card-mainnet.json",
+  "version": "1.0.0",
+  "defaultInputModes": [
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "application/json"
+  ],
+  "authentication": {
+    "schemes": []
+  },
+  "skills": [],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
+        "required": false,
+        "params": {
+          "tokenAddress": "ccd:9dd9ca4d19e9393877d2c44b70f89acb/cis-2:Mf22pgqSM47Jik9LCEXJi",
+          "owner": {
+            "account": "ccd:9dd9ca4d19e9393877d2c44b70f89acb:45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J"
+          },
+          "agentWallet": "ccd:9dd9ca4d19e9393877d2c44b70f89acb:45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J",
+          "contracts": {
+            "cis8004": "ccd:9dd9ca4d19e9393877d2c44b70f89acb:10082.0",
+            "cis8": "ccd:9dd9ca4d19e9393877d2c44b70f89acb:10081.0"
+          },
+          "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
+          "verification": {
+            "service": "Concordium Agent Registry",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/Mf22pgqSM47Jik9LCEXJi",
+            "mcp": "https://agent-registry-mcp.concordium.com/mcp",
+            "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
+          }
+        }
+      },
+      {
+        "uri": "https://fizzl.eu/a2a/spending-rules/v1",
+        "description": "The owner's spending rules for this agent, pinned on Concordium with this card: the limits per token and the payees it may pay.",
+        "required": false,
+        "params": {
+          "v": "1",
+          "issuer": null,
+          "limits": {
+            "tokens": {
+              "CCD": {
+                "perTx": "0.01",
+                "perDay": "0.05"
+              }
+            },
+            "window": "24h",
+            "otherTokens": "deny",
+            "sellers": "an allow list of 1",
+            "aboveLimits": "the owner approves or denies; no answer means not paid",
+            "sharedBy": "this agent only"
+          },
+          "payees": [
+            "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J"
+          ],
+          "mandate": null
+        }
+      }
+    ]
+  },
+  "provider": {
+    "organization": "Fizzl",
+    "url": "https://fizzl.eu"
+  },
+  "documentationUrl": "https://github.com/Fizzl13/x402-examples/tree/main/concordium-pay-guard",
+  "registrations": [
+    {
+      "agentId": 5695,
+      "agentRegistry": "ccd:9dd9ca4d19e9393877d2c44b70f89acb:10082.0"
+    }
+  ]
+}
