@@ -182,3 +182,20 @@ test("a facilitator that hands back another transaction (more CCD, or another pa
     assert.equal(w.spent.value, 0n, 'nothing signed or sent');
   } finally { await s.close(); }
 });
+
+test('without a mandate (ccd-agent-kit with the pay guard holds the limits): pays and delivers, carries no mandate', async () => {
+  const w = world();
+  const s = await stand(w);
+  try {
+    const p = createProcurer({ mandate: null, payer: agent.address, network: MAINNET, global, dayTotal: w.dayTotal, send: w.send, facilitators: [s.facBase], budget: 100_000_000, pauseMs: 10 });
+    const out = await p.buy({ url: `${s.shopBase}/signal` });
+    assert.equal(out.status, 'delivered', JSON.stringify(out).slice(0, 1500));
+    assert.equal(out.settled.success, true);
+    assert.equal(out.answer.signal, 'BTC-USDT bullish');
+    assert.equal(s.seen[0].extensions, undefined, 'no mandate in the payment');
+    assert.equal(w.spent.value, 20_000_000n);
+    const second = await createProcurer({ mandate: null, payer: agent.address, network: MAINNET, global, dayTotal: w.dayTotal, send: w.send, facilitators: [s.facBase], budget: 10_000_000, pauseMs: 10 }).buy({ url: `${s.shopBase}/b` });
+    assert.deepEqual([second.status, /budget/.test(second.reason)], ['refused-by-agent', true], 'the run budget still holds');
+  } finally { await s.close(); }
+  assert.throws(() => createProcurer({ mandate: null, global, send: w.send }), /a payer and a network/);
+});

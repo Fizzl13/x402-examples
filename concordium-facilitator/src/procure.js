@@ -6,8 +6,10 @@
 // Before it signs anything it refuses itself: an offer over the mandate's limits, over this run's budget, or from a
 // facilitator it doesn't know. It never holds CCD for fees: the facilitator's sponsor pays them.
 //
-//   createProcurer({ mandate, global, dayTotal, send, fetchImpl, facilitators, budget }) -> { buy({ url, method, body, headers }) }
-//     mandate       the agent's mandate file (mandate/mandate_issuer.js): its `payer` is the account it pays from
+//   createProcurer({ mandate, payer, network, global, dayTotal, send, fetchImpl, facilitators, budget }) -> { buy({ url, method, body, headers }) }
+//     mandate       the agent's mandate file (mandate/mandate_issuer.js): its `payer` is the account it pays from.
+//                   Or no mandate (null) with `payer` and `network`: then the limits are someone else's to hold, e.g.
+//                   the pay guard in front of ccd-agent-kit's signer, reading the rules the owner pinned on chain
 //     global        the chain's cryptographic parameters (node.grpc.getCryptographicParameters())
 //     dayTotal      (payer, asset) -> what the account paid today, atomic (src/mandate.js createDayTotal)
 //     send          (transactionJson) -> hash, once finalized and successful (the agent's key signs it)
@@ -30,9 +32,11 @@ async function requirementsOf(res) {
   return null;
 }
 
-export function createProcurer({ mandate, global, dayTotal, send, fetchImpl = globalThis.fetch, facilitators = [], budget = null, retries = 8, pauseMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  const payer = mandate.payer;
-  const asset = mandate.values?.asset || 'CCD';
+export function createProcurer({ mandate = null, payer: payerArg = null, network: networkArg = null, global, dayTotal, send, fetchImpl = globalThis.fetch, facilitators = [], budget = null, retries = 8, pauseMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const payer = mandate ? mandate.payer : payerArg;
+  const network = mandate ? mandate.network : networkArg;
+  if (!payer || !network) throw new Error('a procurer needs a mandate, or a payer and a network');
+  const asset = mandate?.values?.asset || 'CCD';
   const known = new Set(facilitators.map((f) => new URL(f).origin));
   let spent = 0n;
   const checked = new Map(); // facilitator origin -> its /supported answer, read once
@@ -49,8 +53,8 @@ export function createProcurer({ mandate, global, dayTotal, send, fetchImpl = gl
       const first = await ask();
       if (first.status !== 402) return { status: 'no-payment-asked', http: first.status };
       const reqs = await requirementsOf(first);
-      const offer = reqs?.accepts?.find((a) => a?.network === mandate.network && a?.asset === asset && a?.extra?.feePayer && a?.extra?.prepare);
-      if (!offer) return { status: 'no-offer', reason: `no ${asset} offer on ${mandate.network} with a sponsored fee`, networks: (reqs?.accepts || []).map((a) => a?.network) };
+      const offer = reqs?.accepts?.find((a) => a?.network === network && a?.asset === asset && a?.extra?.feePayer && a?.extra?.prepare);
+      if (!offer) return { status: 'no-offer', reason: `no ${asset} offer on ${network} with a sponsored fee`, networks: (reqs?.accepts || []).map((a) => a?.network) };
       const amount = BigInt(offer.amount);
       const base = { url, payTo: offer.payTo, amount: String(amount), amount_ccd: ccd(amount) };
       // Refused by the agent itself, before anything is signed or sent.
@@ -58,18 +62,21 @@ export function createProcurer({ mandate, global, dayTotal, send, fetchImpl = gl
       try { prepareUrl = new URL(offer.extra.prepare); } catch { return { ...base, status: 'refused-by-agent', reason: 'the offer names no valid facilitator' }; }
       if (known.size && !known.has(prepareUrl.origin)) return { ...base, status: 'refused-by-agent', reason: `facilitator ${prepareUrl.origin} is not one the agent pays through` };
       const sup = await supportedOf(prepareUrl.origin);
-      const kind = (sup?.kinds || []).find((k) => k.network === mandate.network);
+      const kind = (sup?.kinds || []).find((k) => k.network === network);
       if (!kind || kind.extra?.feePayer !== offer.extra.feePayer) return { ...base, status: 'refused-by-agent', reason: 'the facilitator does not sponsor this offer (its /supported names another fee payer)' };
-      if (!(sup.extensions || []).includes(MANDATE_EXTENSION)) return { ...base, status: 'refused-by-agent', reason: 'the facilitator does not check mandates' };
+      if (mandate && !(sup.extensions || []).includes(MANDATE_EXTENSION)) return { ...base, status: 'refused-by-agent', reason: 'the facilitator does not check mandates' };
       if (budget != null && spent + amount > BigInt(budget)) return { ...base, status: 'refused-by-agent', reason: `over this run's budget (${ccd(budget)} CCD; ${ccd(spent)} spent)` };
       const ticket = crypto.randomBytes(24).toString('base64url');
-      const today = await dayTotal(payer, asset);
-      let file;
-      try { file = await presentMandate({ mandate, payTo: offer.payTo, amount: String(amount), ref: ticket, dayTotal: String(today + amount), global }); } catch (err) {
-        return { ...base, status: 'refused-by-agent', reason: err.message };
+      let file = null;
+      if (mandate) {
+        const today = await dayTotal(payer, asset);
+        try { file = await presentMandate({ mandate, payTo: offer.payTo, amount: String(amount), ref: ticket, dayTotal: String(today + amount), global }); } catch (err) {
+          return { ...base, status: 'refused-by-agent', reason: err.message };
+        }
       }
+      const ext = file ? { [MANDATE_EXTENSION]: file } : {};
       // The facilitator checks the mandate and builds the transaction; the agent signs and sends it.
-      const pr = await fetchImpl(prepareUrl.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: offer, sender: payer, ticket, extensions: { [MANDATE_EXTENSION]: file } }) });
+      const pr = await fetchImpl(prepareUrl.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: offer, sender: payer, ticket, ...(file ? { extensions: ext } : {}) }) });
       const p = await pr.json().catch(() => ({}));
       if (pr.status !== 200) return { ...base, status: 'refused-by-facilitator', http: pr.status, reason: `${p.error || ''} ${p.message || ''}`.trim(), mandate: p.extensions?.[MANDATE_EXTENSION] };
       // The agent signs only what it agreed to: this amount of CCD to this payTo, from its own account, the fee on the
@@ -89,8 +96,9 @@ export function createProcurer({ mandate, global, dayTotal, send, fetchImpl = gl
       if (wrong) return { ...base, status: 'refused-by-agent', reason: `the facilitator's transaction does not match the offer: ${wrong}` };
       const hash = await send(p.transaction);
       spent += amount;
-      const submitted = { ...(p.payload?.submittedTransaction || {}), hash, ticket };
-      const payment = b64({ x402Version: 2, accepted: offer, payload: { submittedTransaction: submitted }, extensions: { [MANDATE_EXTENSION]: file } });
+      // The ticket the memo answers: the agent's own with a mandate, else the one /prepare chose.
+      const submitted = { ...(p.payload?.submittedTransaction || {}), hash, ticket: p.ticket || ticket };
+      const payment = b64({ x402Version: 2, accepted: offer, payload: { submittedTransaction: submitted }, ...(file ? { extensions: ext } : {}) });
       let res;
       for (let i = 0; i < retries; i++) {
         res = await ask({ 'payment-signature': payment });

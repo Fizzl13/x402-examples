@@ -27,11 +27,16 @@ import { createProcurer } from '../src/procure.js';
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
 const env = (k) => { const v = process.env[k]?.trim(); if (!v) { console.error(`FAIL set ${k}`); process.exit(1); } return v; };
-const raw = env('MANDATE_FILE');
-const mandate = JSON.parse(existsSync(raw) ? readFileSync(raw, 'utf8') : raw);
-const NETWORK = mandate.network;
+// SIGNER=kit may run without a mandate (MANDATE_FILE empty, PAYER and NETWORK set): the owner's limits are then the
+// rules pinned in the agent's card, which the pay guard holds every signature to (OVER_CCD: the amount put to the
+// guard on purpose, default 100 CCD).
+const raw = process.env.MANDATE_FILE?.trim();
+const mandate = raw ? JSON.parse(existsSync(raw) ? readFileSync(raw, 'utf8') : raw) : null;
+if (!mandate && process.env.SIGNER?.trim() !== 'kit') { console.error('FAIL set MANDATE_FILE'); process.exit(1); }
+const PAYER = mandate ? mandate.payer : env('PAYER');
+const NETWORK = mandate ? mandate.network : ({ mainnet: MAINNET, testnet: TESTNET }[env('NETWORK')] || env('NETWORK'));
 if (NETWORK !== TESTNET && NETWORK !== MAINNET) { console.error(`FAIL unknown network ${NETWORK}`); process.exit(1); }
-if ((mandate.values?.asset || 'CCD') !== 'CCD') { console.error(`FAIL this agent pays in CCD; the mandate is for ${mandate.values?.asset}`); process.exit(1); }
+if (mandate && (mandate.values?.asset || 'CCD') !== 'CCD') { console.error(`FAIL this agent pays in CCD; the mandate is for ${mandate.values?.asset}`); process.exit(1); }
 const KIT = process.env.SIGNER?.trim() === 'kit';
 const scan = NETWORK === MAINNET ? 'https://ccdexplorer.io/mainnet/transaction/' : 'https://ccdexplorer.io/testnet/transaction/';
 const node = createNode({ host: process.env.CONCORDIUM_NODE || (NETWORK === MAINNET ? 'grpc.mainnet.concordium.software' : undefined) });
@@ -48,7 +53,7 @@ if (KIT) {
   const signer = startMcp(process.env.KIT_SIGNER_MCP || 'ccd-signer-mcp');
   const chain = startMcp(process.env.KIT_CHAIN_MCP || 'ccd-chain-client-mcp');
   const guard = createGuard({ script: env('PAY_GUARD') });
-  const kit = createKitSender({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', sender: mandate.payer, signer, chain, guard, waitFinal: (h) => node.waitFinal(h) });
+  const kit = createKitSender({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', sender: PAYER, signer, chain, guard, waitFinal: (h) => node.waitFinal(h) });
   send = kit.send;
   kitParts = { signer, chain, guard };
 } else {
@@ -89,8 +94,8 @@ if (NETWORK === TESTNET) {
 }
 if (!targets.length) targets = ['POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT'];
 
-const agent = createProcurer({ mandate, global, dayTotal, send, facilitators, budget });
-console.log(`agent ${mandate.payer.slice(0, 8)}… buys ${targets.length} target(s) in CCD on ${NETWORK === MAINNET ? 'mainnet' : 'testnet'}, budget ${Number(budget) / 1e6} CCD, mandate ${Number(mandate.values.maxPerPayment) / 1e6} CCD a payment and ${Number(mandate.values.maxPerDay) / 1e6} CCD a day`);
+const agent = createProcurer({ mandate, payer: PAYER, network: NETWORK, global, dayTotal, send, facilitators, budget });
+console.log(`agent ${PAYER.slice(0, 8)}… buys ${targets.length} target(s) in CCD on ${NETWORK === MAINNET ? 'mainnet' : 'testnet'}, budget ${Number(budget) / 1e6} CCD, ${mandate ? `mandate ${Number(mandate.values.maxPerPayment) / 1e6} CCD a payment and ${Number(mandate.values.maxPerDay) / 1e6} CCD a day` : 'limits: the rules pinned in its card (pay guard)'}${KIT ? ', signing with ccd-agent-kit' : ''}`);
 const results = [];
 for (const line of targets) {
   const m = /^(GET|POST|PUT)\s+(\S+)$/i.exec(line);
@@ -105,8 +110,8 @@ for (const line of targets) {
   console.log(`${r.status === 'delivered' ? 'ok  ' : '--  '} ${r.status}${what} :: ${url}${r.reason ? ` (${r.reason})` : ''}${r.mandate ? ` [mandate ${r.mandate.status}]` : ''}`);
 }
 // One over the mandate, on purpose: the agent refuses itself before anything is signed.
-const over = String(BigInt(mandate.values.maxPerPayment) + 1n);
-try {
+const over = mandate ? String(BigInt(mandate.values.maxPerPayment) + 1n) : String(BigInt(Math.round(Number(process.env.OVER_CCD?.trim() || '100') * 1e6)));
+if (mandate) try {
   await presentMandate({ mandate, payTo: mandate.payer, amount: over, ref: 'over-the-mandate-on-purpose', dayTotal: over, global });
   console.log(`FAIL ${Number(over) / 1e6} CCD was not refused`); process.exitCode = 1;
 } catch (err) { results.push({ status: 'refused-by-agent', amount: over, reason: err.message, on_purpose: true }); console.log(`ok   ${Number(over) / 1e6} CCD (over the mandate, on purpose): refused by the agent itself: ${err.message}`); }
@@ -116,9 +121,9 @@ if (kitParts) {
   const { kitHexOf } = await import('../src/kit-signer.js');
   const { AccountAddress, CcdAmount, SequenceNumber, TransactionExpiry } = await import('@concordium/web-sdk');
   const { randomBytes } = await import('node:crypto');
-  const payTo = results.find((r) => r.payTo)?.payTo || mandate.payer;
+  const payTo = results.find((r) => r.payTo)?.payTo || PAYER;
   const tx = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(BigInt(over)), toAddress: AccountAddress.fromBase58(payTo) })
-    .addMetadata({ sender: AccountAddress.fromBase58(mandate.payer), nonce: SequenceNumber.create(1n), expiry: TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(Date.now() / 1000) + 60)) })
+    .addMetadata({ sender: AccountAddress.fromBase58(PAYER), nonce: SequenceNumber.create(1n), expiry: TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(Date.now() / 1000) + 60)) })
     .addSponsor(AccountAddress.fromBase58('4HxSuKYFJw4wZaDFt3buyTTX7kogz3SxWTnXwvBDAHbq9poqQJ')).build();
   const sponsored = await Transaction.sponsor(tx, buildBasicAccountSigner(randomBytes(32).toString('hex')));
   const { transactionHex } = kitHexOf(Transaction.toJSON(sponsored));
@@ -127,7 +132,7 @@ if (kitParts) {
   else { console.log(`FAIL ${Number(over) / 1e6} CCD over the pinned limit was not refused by the pay guard`); process.exitCode = 1; }
 }
 console.log(`spent this run: ${Number(agent.spent) / 1e6} CCD`);
-writeFileSync(process.env.PROCURE_OUT || 'procure-result.json', JSON.stringify({ network: NETWORK, agent: mandate.payer, signer: KIT ? 'ccd-agent-kit' : 'key', at: new Date().toISOString(), spent_ccd: Number(agent.spent) / 1e6, results }, null, 2));
+writeFileSync(process.env.PROCURE_OUT || 'procure-result.json', JSON.stringify({ network: NETWORK, agent: PAYER, mandate: Boolean(mandate), signer: KIT ? 'ccd-agent-kit' : 'key', at: new Date().toISOString(), spent_ccd: Number(agent.spent) / 1e6, results }, null, 2));
 for (const c of closers) c();
 // Red on anything that did not buy what it was sent for: an error, no delivery, or a refusal (the deliberate over-the-mandate one aside).
 if (results.some((r) => ['error', 'not-delivered', 'refused-by-facilitator'].includes(r.status) || (['refused-by-agent', 'refused-by-guard'].includes(r.status) && !r.on_purpose))) process.exitCode = 1;
