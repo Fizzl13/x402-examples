@@ -78,8 +78,9 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
   [fizzl.eu/checkout](https://fizzl.eu/checkout)).
   - A seller makes a pay link in a minute and can require facts the buyer must prove.
   - A till shows a QR code for each sale.
-- **Other teams.** On testnet, 13 payments from 3 other teams' accounts went through our facilitator (11-27 Nov).
-  Since 2 Dec two more outside accounts pay two sellers that aren't ours through it (5 payments by 3 Dec).
+- **Other teams.** On testnet, 29 payments from 5 accounts that aren't ours went through our facilitator (11 Nov-3
+  Dec), most of them to their own sellers, every fee paid by our sponsor. The proof page lists them live, read from
+  Concordium: [Other teams paying through our facilitator](https://fizzl.eu/concordium/proof/#facilitator-users).
   Another team verified one of those payments with its own checker, and all 10 of its checks passed.
 - **What a payment costs.** The fee is about 6 CCD per transfer (≈ $0.015), whatever the amount, and the buyer
   doesn't pay it. Our sponsor pays it; sellers get 3 sponsored payments a day free, then pay their fees in advance from
