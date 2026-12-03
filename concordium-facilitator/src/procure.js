@@ -75,8 +75,12 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
         }
       }
       const ext = file ? { [MANDATE_EXTENSION]: file } : {};
+      // The resource the receipt names: the 402's own (x402 v2 resource.url), else the URL asked. It goes to /prepare
+      // (into the receipt the memo fingerprints) and with the payment, so the seller's facilitator rebuilds the same
+      // receipt whatever resource the seller passes when it settles.
+      const resource = typeof reqs?.resource?.url === 'string' && reqs.resource.url ? reqs.resource.url : url;
       // The facilitator checks the mandate and builds the transaction; the agent signs and sends it.
-      const pr = await fetchImpl(prepareUrl.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: offer, sender: payer, ticket, ...(file ? { extensions: ext } : {}) }) });
+      const pr = await fetchImpl(prepareUrl.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: offer, sender: payer, ticket, resource, ...(file ? { extensions: ext } : {}) }) });
       const p = await pr.json().catch(() => ({}));
       if (pr.status !== 200) return { ...base, status: 'refused-by-facilitator', http: pr.status, reason: `${p.error || ''} ${p.message || ''}`.trim(), mandate: p.extensions?.[MANDATE_EXTENSION] };
       // The agent signs only what it agreed to: this amount of CCD to this payTo, from its own account, the fee on the
@@ -98,7 +102,8 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
       spent += amount;
       // The ticket the memo answers: the agent's own with a mandate, else the one /prepare chose.
       const submitted = { ...(p.payload?.submittedTransaction || {}), hash, ticket: p.ticket || ticket };
-      const payment = b64({ x402Version: 2, accepted: offer, payload: { submittedTransaction: submitted }, ...(file ? { extensions: ext } : {}) });
+      if (!submitted.resource && p.receipt?.resource) submitted.resource = p.receipt.resource;
+      const payment = b64({ x402Version: 2, ...(reqs?.resource ? { resource: reqs.resource } : {}), accepted: offer, payload: { submittedTransaction: submitted }, ...(file ? { extensions: ext } : {}) });
       let res;
       for (let i = 0; i < retries; i++) {
         res = await ask({ 'payment-signature': payment });

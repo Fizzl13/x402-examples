@@ -70,7 +70,7 @@ function world() {
 }
 
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
-async function stand(w, { price = '20000000' } = {}) {
+async function stand(w, { price = '20000000', settleResource = null } = {}) {
   const fac = createApp({ network: MAINNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, log: quiet, node: w.node, mandate: w.check, dayTotal: w.dayTotal, sellers: [seller.address], publicUrl: 'https://ccd.example' });
   const facBase = await listen(fac);
   const offer = { scheme: 'exact', network: MAINNET, amount: price, asset: 'CCD', payTo: seller.address, maxTimeoutSeconds: 120, extra: { decimals: 6, feePayer: sponsor.address, prepare: `${facBase}/prepare` } };
@@ -85,7 +85,7 @@ async function stand(w, { price = '20000000' } = {}) {
     }
     const paymentPayload = JSON.parse(Buffer.from(sig, 'base64').toString('utf8'));
     seen.push(paymentPayload);
-    const r = await fetch(`${facBase}/settle`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements: offer }) });
+    const r = await fetch(`${facBase}/settle`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements: settleResource ? { ...offer, resource: settleResource } : offer }) });
     const st = await r.json();
     if (!st.success) { res.writeHead(402, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: st.errorReason })); }
     res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(st)).toString('base64') });
@@ -198,4 +198,17 @@ test('without a mandate (ccd-agent-kit with the pay guard holds the limits): pay
     assert.deepEqual([second.status, /budget/.test(second.reason)], ['refused-by-agent', true], 'the run budget still holds');
   } finally { await s.close(); }
   assert.throws(() => createProcurer({ mandate: null, global, send: w.send }), /a payer and a network/);
+});
+
+test('the receipt names the resource the 402 gave, so a seller that settles with its own resource string still matches (Fizzl Pay, 3 Dec)', async () => {
+  const w = world();
+  // Like buy.fizzl.eu: the 402 names the full URL; when it settles it passes a resource of its own in the requirements.
+  const s = await stand(w, { settleResource: 'https://buy.example/v1/pay?url=https%3A%2F%2Fseller.example%2Fsignal' });
+  try {
+    const p = createProcurer({ mandate: null, payer: agent.address, network: MAINNET, global, dayTotal: w.dayTotal, send: w.send, facilitators: [s.facBase], budget: 100_000_000, pauseMs: 10 });
+    const out = await p.buy({ url: `${s.shopBase}/signal` });
+    assert.equal(out.status, 'delivered', JSON.stringify(out).slice(0, 800));
+    assert.equal(s.seen[0].resource.url, '/signal', 'the payment carries the 402\'s resource');
+    assert.equal(s.seen[0].payload.submittedTransaction.resource, '/signal', 'and the receipt\'s resource');
+  } finally { await s.close(); }
 });
