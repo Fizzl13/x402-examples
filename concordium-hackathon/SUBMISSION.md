@@ -35,7 +35,7 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
    - The button runs it again: seller 1 is refused with nothing signed, seller 2 is paid (0.001 test CCD, fee
      sponsored), and you get the transaction.
 2. **https://fizzl.eu/concordium/proof/** (mainnet and testnet)
-   - Your browser re-reads every on-chain claim from Concordium itself: 11 claims, 179 checks on 38 transactions.
+   - Your browser re-reads every on-chain claim from Concordium itself: 12 claims, 201 checks on 42 transactions.
    - It also works without JavaScript (a dated snapshot).
 3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: `npm test`, 139 tests.
    - The same facilitator is attacked every day by our own test: six forged or wrong payments and two replays of a
