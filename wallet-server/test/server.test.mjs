@@ -1144,6 +1144,11 @@ test("privacy statement, served with the operator from the environment; fonts fr
     assert.match(res.headers.get("content-security-policy"), /font-src 'self'/);
     const terms = await (await fetch(`${on.base}/terms`)).text();
     assert.ok(terms.includes("Frits &lt;Test&gt;"));
+    for (const alias of ["/privacy/", "/Privacy", "/terms/"]) { // Express matches these too; they used to throw (500)
+      const r = await fetch(`${on.base}${alias}`);
+      assert.equal(r.status, 200, alias);
+      assert.ok((await r.text()).includes("Frits &lt;Test&gt;"), alias);
+    }
     assert.match(terms, /right of withdrawal/);
     assert.match(terms, /Model withdrawal form/);
     assert.match(terms, /id="withdraw"/); // the withdrawal button lives on the terms page

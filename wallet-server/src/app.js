@@ -959,10 +959,14 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
   app.get("/concordium-id", (_req, res) => res.set({ "content-security-policy": ID_CSP, "cache-control": "no-store", "referrer-policy": "no-referrer" }).type("html").sendFile(CONCORDIUM_ID_PAGE));
   app.get("/grok", (_req, res) => res.set({ "cache-control": "public, max-age=3600", "content-security-policy": CSP }).type("html").sendFile(GROK_GUIDE));
   app.get(Object.keys(LEGAL), (req, res) => {
-    if (!legal.has(req.path)) legal.set(req.path, readFileSync(LEGAL[req.path], "utf8"));
+    // Express matches these routes case-insensitively and with a trailing slash ("/privacy/", "/Terms"), so look the
+    // file up under the route's own spelling; req.path as-is threw "path argument undefined" (Sentry, 3 Dec 2026).
+    const page = req.path.toLowerCase().replace(/\/+$/, "");
+    if (!LEGAL[page]) return res.status(404).type("text").send("Not found");
+    if (!legal.has(page)) legal.set(page, readFileSync(LEGAL[page], "utf8"));
     const missing = (what) => `<mark>[${what}: set in Render]</mark>`;
     res.set("content-security-policy", CSP);
-    res.type("html").send(legal.get(req.path)
+    res.type("html").send(legal.get(page)
       .replaceAll("{{OPERATOR}}", operator.name ? escapeHtml(operator.name) : missing("OPERATOR_NAME"))
       .replaceAll("{{ADDRESS_LINE}}", operator.address ? ` Address: ${escapeHtml(operator.address)}.` : "")
       .replaceAll("{{ADDRESS_COMMA}}", operator.address ? `, ${escapeHtml(operator.address)}` : "")
