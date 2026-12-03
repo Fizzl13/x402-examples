@@ -279,7 +279,8 @@ payment, the server delivers. Three things go wrong today:
 - **The same rules, enforced where the agent pays.** A Claude Code hook (the Concordium pay guard) reads the owner's
   pinned rules from the registry before the agent's payment tool runs, and also sits before Concordium's own
   ccd-signer: it decodes the transaction itself and holds every amount and payee to the rules; above them the owner
-  is asked, even with the signer unlocked. [Appendix A](#a-the-pay-guard-and-ccd-agent-kit).
+  is asked, even with the signer unlocked. Run live on testnet on 3 Dec: 0.001 CCD signed by the kit and finalized
+  ([f96cd348…](https://ccdexplorer.io/testnet/transaction/f96cd3481e9ef2c6de7da3090a6593e502f77d130f95bef74892a972811e010a)), 0.02 CCD stopped before any signature. [Appendix A](#a-the-pay-guard-and-ccd-agent-kit).
 - **The agent's mandate as a Concordium credential, with the owner's kill switch.** The owner issues the agent a
   Web3 ID credential (CIS-4) with its limits; the agent proves per payment, in zero knowledge, that the amount and
   today's total fit; the facilitator checks it before it sponsors and again at settlement; the owner revokes it with
@@ -394,7 +395,7 @@ months. Each one lands on a part of this stack that already works, so it plugs i
 | Coming | When | Already here | When it lands |
 |---|---|---|---|
 | **EURQ**, a euro stablecoin | On testnet now; no mainnet date yet (it is not on the November roadmap) | The facilitator takes any PLT by its token id and reads the decimals from the chain (a PLT with an allow-list, EUDemo, already ran through it on testnet); x402 Doctor checks a Concordium option in any PLT | A seller adds an EURQ option next to CCD (our services: `CONCORDIUM_ASSET`, with a euro price). No code changes in the facilitator |
-| **AI Agent Tool Kit** (ccd-agent-kit): SDKs and MCP servers that let an agent build, sign and submit its own transactions | Nov 2026 (shown in workshop 6) | The pay guard sits before the kit's signer (`sign_transaction`) and before `complete_transaction` with `submit`: it decodes the transaction itself (CCD, protocol-level tokens such as USDR, lock fund and send) and holds it to the owner's pinned rules, with Concordium's five card checks. Checked against a real transfer the kit signed and submitted in workshop 6 (its hash matches the chain) | Nothing to change: the kit's own tools are what the guard watches |
+| **AI Agent Tool Kit** (ccd-agent-kit): SDKs and MCP servers that let an agent build, sign and submit its own transactions | Nov 2026 (shown in workshop 6) | The pay guard sits before the kit's signer (`sign_transaction`) and before `complete_transaction` with `submit`: it decodes the transaction itself (CCD, protocol-level tokens such as USDR, lock fund and send) and holds it to the owner's pinned rules, with Concordium's five card checks. Checked against a real transfer the kit signed and submitted in workshop 6 (its hash matches the chain). Run live with the kit's own MCP servers on 3 Dec (testnet): 0.001 CCD signed and finalized, 0.02 CCD stopped before signing | Nothing to change: the kit's own tools are what the guard watches |
 | **Human Consent Request**: a merchant or agent asks a person to approve, and the approval is anchored on chain | Nov 2026 | The owner already approves each payment above their limits on their phone (the Agent Wallet), or in the Concordium wallet or app; the pay guard refuses anything outside the owner's pinned rules before it is signed | The approval is asked through Concordium's request and its on-chain anchor goes on the receipt, next to the payment it allowed. The limits stay as they are |
 | **AI Agent ID**: the agent proves selected details from its owner's ID | Nov 2026 | The buyer already proves facts from the owner's identity before paying (adults-only route, testnet and mainnet), and the agent's mandate credential carries the owner's one-time proof | The proof comes from Agent ID instead of our own request; the checks before paying and at the facilitator stay |
 | **Agent ID Service**: a verified identity service agents use on their own | Dec 2026 | x402 Doctor checks a seller's identity proof bound to its `payTo`; the facilitator checks the buyer's proof per payment | A second source for both checks; nothing in the payment flow changes |
@@ -588,6 +589,15 @@ transfer ccd-signer signed live in workshop 6, whose hash matches the chain. On 
 ccd-signer itself: its MCP server takes exactly the `sign_transaction` input the hook reads, and its own `describe`
 reads the same sender, amounts and payees as the hook on all nine test transactions. With that call shape the hook
 read a live mainnet card: no rules pinned, so every value move went to the owner.)*
+
+**Live, 3 Dec 2026 (testnet).** An agent (Claude Code) paid with the kit itself: `@ccd-agent-kit/ccd-chain-client`
+and `ccd-signer` 0.0.1 from npm as its MCP servers, the signer unlocked once for the whole run, the pay guard as its
+hook. Its owner (`3acK…`) had registered it as agent #1692 and pinned its card with the rules in it: CCD only, at
+most 0.01 CCD a payment and 0.05 a day, one payee (Concordium's own badge check: valid, all 15 checks). Asked to pay
+0.001 CCD and then 0.02 CCD the same way, the agent got the first signed by ccd-signer, submitted by ccd-chain-client
+and finalized ([f96cd348…](https://ccdexplorer.io/testnet/transaction/f96cd3481e9ef2c6de7da3090a6593e502f77d130f95bef74892a972811e010a)); for the second, the guard stopped `sign_transaction`:
+"0.02 CCD is above the 0.01 CCD per payment the owner pinned", and nothing was signed or sent. The report reads the
+transcript and the chain, not the model's own account: [run-2026-12-03.json](https://github.com/Fizzl13/x402-examples/blob/main/concordium-pay-guard/live/run-2026-12-03.json).
 
 ### B. The mandate credential
 
