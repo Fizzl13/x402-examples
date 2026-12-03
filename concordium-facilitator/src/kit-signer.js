@@ -113,7 +113,11 @@ export function createGuard({ command = 'python3', script, env = process.env, cw
 const SIGN_TOOL = 'mcp__ccd-signer__sign_transaction';
 const SUBMIT_TOOL = 'mcp__ccd-chain-client__complete_transaction';
 
-export function createKitSender({ network, sender, signer, chain, guard, waitFinal }) {
+// The kit's signer starts locked; whoever runs it unlocks it (a person, or the workflow's unlock loop) shortly after.
+// Signing waits for that: ENCRYPTED_STORAGE_LOCKED is retried, nothing else is.
+const LOCKED = /ENCRYPTED_STORAGE_LOCKED/;
+
+export function createKitSender({ network, sender, signer, chain, guard, waitFinal, unlockWaitMs = 90_000, pauseMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   let synced = false;
   async function ask(tool, input) {
     const v = await guard({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input });
@@ -126,7 +130,13 @@ export function createKitSender({ network, sender, signer, chain, guard, waitFin
       const { transactionHex, sponsorSignatures, requirements } = kitHexOf(json);
       const signIn = { transactionHex, role: 'sender', network, signatures: { sponsor: sponsorSignatures }, signatureRequirements: requirements };
       await ask(SIGN_TOOL, signIn);
-      const signed = await signer.call('sign_transaction', signIn);
+      let signed;
+      for (const started = Date.now(); ;) {
+        try { signed = await signer.call('sign_transaction', signIn); break; } catch (err) {
+          if (!LOCKED.test(String(err?.message)) || Date.now() - started > unlockWaitMs) throw err;
+          await sleep(pauseMs);
+        }
+      }
       await after(SIGN_TOOL, signIn, signed);
       if (!signed.blockItemHex) throw new Error(`the kit did not finalize the transaction: ${JSON.stringify(signed).slice(0, 300)}`);
       const submitIn = { transactionHex: signed.blockItemHex, submit: true, finalize: true, network };
