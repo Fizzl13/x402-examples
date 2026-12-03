@@ -150,9 +150,13 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // payment left today, or CCD it deposited with the sponsor that covers one more fee.
   const FEE_CREDIT_HELP = () => `${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller pays the fees in advance: send CCD from the payTo account to the sponsor ${sponsor}, and each fee is taken from it. GET /fees?payTo= shows the balance.`;
   const feeCharged = (payTo) => feeCredit && !(allowed && allowed.has(payTo));
-  async function refusedSeller(requirements) {
+  // `prepared`: a sponsor-first payment (/prepare checked the seller's fee credit and the sponsor already paid its fee).
+  // Its fee is decided: checking the credit again would count the payment against itself (its own fee is on chain by
+  // now) and refuse a transaction that already moved the buyer's money (3 Dec 2026: Fizzl Pay's third payment of the day).
+  async function refusedSeller(requirements, { prepared = false } = {}) {
     if (requirements?.network !== network) return 'invalid_network';
     if (!feeCharged(requirements?.payTo)) return allowed && !allowed.has(requirements?.payTo) ? 'seller_not_sponsored' : null;
+    if (prepared) return null;
     const s = await feeCredit.standing(String(requirements?.payTo ?? '')).catch(() => null);
     if (!s) return 'fee_credit_not_read';
     return s.ok ? null : 'seller_fee_credit_needed';
@@ -396,7 +400,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       }
       if (req.method === 'POST' && (path === '/verify' || path === '/settle')) {
         const { requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile } = parts(await readBody(req));
-        const refused = await refusedSeller(requirements);
+        const refused = await refusedSeller(requirements, { prepared: sponsorFirst && Boolean(submittedOf(payload)) });
         if (path === '/verify') {
           if (refused) return json(res, 200, { isValid: false, invalidReason: refused, ...(refusalMessage(refused) ? { invalidMessage: refusalMessage(refused) } : {}) });
           const v = sponsorFirst && submittedOf(payload)

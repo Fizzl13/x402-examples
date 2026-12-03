@@ -289,3 +289,26 @@ test('receipts: one canonical form; transactions prepared before receipts still 
   const node = { outcome: async () => ({ finalized: true, success: true, sender: buyer.address, sponsor: sponsor.address, time: NOW, transfers: [{ asset: 'USDR', to: seller.address, amount: 50000n, memo: memoFor(ticket) }] }) };
   assert.equal((await verifySubmitted({ requirements: r, payload: { submittedTransaction: { hash: 'cd'.repeat(32), ticket } }, sponsor: sponsor.address, node, now: NOW })).isValid, true);
 });
+
+test('fee credit: a prepared payment is settled even when it used the seller\'s last free payment of the day', async () => {
+  // The seller is not on the list; /prepare sees one free payment left. Once the transaction lands, the chain shows it,
+  // so the credit now reads "none left": the payment must still settle (its fee was decided at /prepare).
+  let freeLeft = 1;
+  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok: freeLeft > 0 }), count: () => {} };
+  const node = chain();
+  const s = await serve({ node, sellers: [other.address], feeCredit });
+  try {
+    const r = req();
+    const p = await s.call('/prepare', { paymentRequirements: r, sender: buyer.address });
+    assert.equal(p.status, 200, JSON.stringify(p));
+    const { hash } = await node.walletSends(p.transaction);
+    freeLeft = 0; // the chain now counts this payment
+    const payload = { submittedTransaction: { hash, ticket: p.ticket } };
+    assert.equal((await s.call('/verify', x402(r, payload))).isValid, true);
+    const st = await s.call('/settle', x402(r, payload));
+    assert.deepEqual([st.success, st.transaction], [true, hash], JSON.stringify(st));
+    // A new payment to the same seller is refused at /prepare, before anything is signed.
+    const next = await s.call('/prepare', { paymentRequirements: r, sender: buyer.address });
+    assert.equal(next.error, 'seller_fee_credit_needed');
+  } finally { await s.close(); }
+});
