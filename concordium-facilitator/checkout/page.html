@@ -163,6 +163,7 @@
       </div>
       <p class="dim" id="bWhy" hidden>The seller learns only that this is true. Your Concordium identity (checked once by a regulated identity provider) proves it, without showing your name, birthday or country.</p>
       <label class="check" id="bRememberRow" hidden><input type="checkbox" id="bRemember" checked> <span id="bRememberText"></span></label>
+      <p class="dim" id="bTestnet" hidden style="border:1px solid var(--warn);border-radius:10px;padding:10px 12px"><b style="color:var(--warn)">Test link (Concordium testnet).</b> Pay with a testnet account: Concordium Wallet for Web set to Testnet, or a Concordium app on testnet. The regular Concordium app pays on mainnet only and will refuse this link.</p>
       <div id="iosOther" class="dim" hidden style="display:grid;gap:8px"><span>On iPhone, open this page in <b>Safari</b> to pay with the Concordium app.</span><button type="button" class="ghost" id="copyPayLink">Copy this link for Safari</button></div>
       <button id="payBtn">Pay with Concordium</button>
       <div id="wc" style="display:grid;gap:10px;justify-items:center"></div>
@@ -217,6 +218,13 @@
   const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
   $("net").textContent = NET === "mainnet" ? "Mainnet" : "Testnet";
   if (NET !== "mainnet") $("net").classList.add("test");
+  // A testnet link opened with the mainnet app: the app refuses the session ("did not contain a valid namespace",
+  // Frits 4 Dec 2026) and the page heard nothing back. Say it up front on the buyer page.
+  if (NET !== "mainnet") $("bTestnet").hidden = false;
+  // The app's refusal of another network's session, in words a buyer can act on.
+  const otherNetwork = (e) => /namespace|chain|unsupported/i.test(String(e?.message || e || ""))
+    ? new Stop(`Your Concordium app is on another network than this link (Concordium ${NET}). ${NET === "mainnet" ? "Switch the app to mainnet." : "This is a test link: pay with a testnet account, e.g. Concordium Wallet for Web set to Testnet."}`)
+    : null;
 
   // ---- Seller ------------------------------------------------------------------------------------------------------
   async function qrOf(text) { await loadScript("/checkout/concordium-wc.js", "WalletConnectSignClient"); return window.WalletConnectQr(text); }
@@ -311,8 +319,8 @@
     showWc(MOBILE
       ? `<a class="btn" href="${appConnect(uri)}">Open the Concordium app</a><p class="dim">Or scan this from another phone:</p><img class="qr" alt="QR code" src="${window.WalletConnectQr(uri)}">`
       : `<p class="dim">Scan with the Concordium app (${NET}): Scan QR on its accounts screen.</p><img class="qr" alt="QR code" src="${window.WalletConnectQr(uri)}">`);
-    log("Connect your account in the Concordium app…");
-    const session = await within(180000, approval(), "No account was connected in the app (3 min)").finally(() => showWc(""));
+    log(NET === "mainnet" ? "Connect your account in the Concordium app…" : "Connect a testnet account in the Concordium app… (an app on mainnet refuses a test link)");
+    const session = await within(180000, approval().catch((e) => { throw otherNetwork(e) || e; }), `No account was connected in the app (3 min)${NET !== "mainnet" ? ". This is a testnet link: the regular Concordium app pays on mainnet only" : ""}`).finally(() => showWc(""));
     const account = String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
     // On a phone the app does not come forward by itself for a request (seen on iPhone, 29 Nov 2026: the proof was
     // approved, the payment never showed), so each request gets a big button that opens the app, scrolled into view.
