@@ -11,13 +11,13 @@
 //      can't be reused);
 //   4. which facts the verified statements establish (adult, eu-residence, eu-nationality, id-document-valid,
 //      outside-embargo).
-// Result: { status: 'verified', facts, issuer, credential, created } or { status: 'invalid', reason } (or null when
+// Result: { status: 'verified', facts, issuer, credential, created } or { status: 'invalid' | 'unavailable', reason } (or null when
 // the seller serves no proof).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { keccak_256 } from '@noble/hashes/sha3';
 import bs58 from 'bs58';
-import { retryTransient } from './node.js';
+import { isTransient, retryTransient } from './node.js';
 
 export const PROOF_PATH = '/.well-known/concordium-proof.json';
 const NETWORK_NAME = { 'ccd:9dd9ca4d19e9393877d2c44b70f89acb': 'mainnet', 'ccd:4221332d34e1694168c2a0c0b3fd0f27': 'testnet' };
@@ -68,18 +68,29 @@ const credIdsOf = (info) => Object.values(info?.accountCredentials || {})
 
 // The checks both proofs share, once the challenge is known: the presentation was made for it, holds one account
 // credential, verifies (zero-knowledge proofs against the chain), that credential is one of `account`'s own, and the
-// facts come from the verified statements only. Returns the verified result or { status: 'invalid', reason }.
+// facts come from the verified statements only. Returns the verified result, { status: 'invalid', reason }, or
+// { status: 'unavailable', reason } when the node did not answer.
+// The node didn't answer (a gRPC deadline, a timeout, a dropped connection): the proof was not checked, so it is
+// neither valid nor invalid. Reported as 'unavailable' (and never cached), so nobody reads it as a bad proof; it still
+// counts as not verified wherever a verified proof is required.
+const notAnswered = (err) => isTransient(err) || err?.code === 4 || err?.code === 'DEADLINE_EXCEEDED' || /deadline exceeded|timed? ?out|ETIMEDOUT/i.test(String(err?.message ?? err ?? ''));
+const unavailable = (what, err) => ({ status: 'unavailable', reason: `${what} could not be checked right now: the Concordium node did not answer (${String(err?.message || err).slice(0, 120)}); it is checked again on the next request` });
+
 async function checkPresentation({ vp, challenge, account, node, verify, now, whose }) {
   if (String(vp?.presentationContext || '').toLowerCase() !== challenge) return { status: 'invalid', reason: `the presentation was not made for this ${whose}` };
   const creds = vp.verifiableCredential || [];
   if (creds.length !== 1 || !String(creds[0]?.credentialSubject?.id || '').includes(':cred:')) return { status: 'invalid', reason: 'expected one account credential' };
   let verified;
-  try { verified = await verify(vp); } catch (err) { return { status: 'invalid', reason: `the zero-knowledge proof does not verify (${String(err?.message || err).slice(0, 120)})` }; }
+  try { verified = await verify(vp); } catch (err) {
+    if (notAnswered(err)) return unavailable('the zero-knowledge proof', err);
+    return { status: 'invalid', reason: `the zero-knowledge proof does not verify (${String(err?.message || err).slice(0, 120)})` };
+  }
   if (String(verified?.challenge || '').toLowerCase() !== challenge) return { status: 'invalid', reason: 'verified for another challenge' };
   const credential = String(creds[0].credentialSubject.id).split(':cred:')[1].toLowerCase();
   // account null: the payer is not on Concordium (a cross-network buyer proof), so there is no account to own the credential.
   if (account !== null) {
-    const info = await node.accountInfo(account).catch(() => null);
+    let info = null;
+    try { info = await node.accountInfo(account); } catch (err) { if (notAnswered(err)) return unavailable(`the ${whose === 'paying account' ? 'paying' : 'payTo'} account`, err); }
     if (!info) return { status: 'invalid', reason: `the ${whose === 'paying account' ? 'paying' : 'payTo'} account could not be read` };
     if (!credIdsOf(info).includes(credential)) {
       // Name the account the proof did come from, so a person with several accounts in one wallet knows what to pick.
@@ -204,7 +215,7 @@ export function createProofMemory({ path = null, days = 30, max = 5000, now = ()
 }
 
 // buyerProofOf(file, payer, required) -> { status: 'verified', account, facts, issuer, credential, created } or
-// { status: 'missing' | 'invalid', reason }, with `required`. Verified answers are kept for ttlMs (the same file from the
+// { status: 'missing' | 'invalid' | 'unavailable', reason }, with `required`. Verified answers are kept for ttlMs (the same file from the
 // same account is checked against the chain once, not on every payment). memory (createProofMemory): with no file, the
 // account's remembered proof is used (via: 'remembered'); a remembered proof that no longer holds is forgotten.
 export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWithNode(node, NETWORK_NAME[network], vp), now = () => Date.now(), ttlMs = 10 * 60 * 1000, max = 500, memory = null }) {
@@ -230,6 +241,7 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
         cache.set(key, { at: now(), result: r });
       }
     }
+    if (r.status === 'unavailable') return out(r); // not checked: a remembered proof is kept, nothing is concluded
     if (r.status !== 'verified') {
       if (kept) { memory.forget(payer); return missing(); } // no longer holds (credential expired or revoked): ask anew
       return out(r);

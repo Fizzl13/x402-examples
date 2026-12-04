@@ -15,7 +15,7 @@
 //   expired          payTo's identity credential has expired
 //   not-read         nothing could be read (node or registry unreachable): never counted as a pass or a fail
 // with `agent` ({ outcome, tokenAddress, tokenId, status, agentWallet, reason }) when the seller shows a badge, and
-// `proof` ({ status: verified | invalid, facts, issuer, credential, created, reason }) when the seller serves a
+// `proof` ({ status: verified | invalid | unavailable, facts, issuer, credential, created, reason }) when the seller serves a
 // zero-knowledge proof about the person behind its payTo at /.well-known/concordium-proof.json (src/proof.js).
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
@@ -256,7 +256,7 @@ export function createIdentity({ network, node, fetch = globalThis.fetch, get = 
           : credential ? 'identity-backed' : 'not-read';
       const value = { outcome, ...(credential ? { credential } : {}), ...(agent ? { agent } : {}), ...(zk ? { proof: zk } : {}) };
       if (cache.size > 500) cache.delete(cache.keys().next().value);
-      cache.set(key, { at: now(), value });
+      if (zk?.status !== 'unavailable') cache.set(key, { at: now(), value }); // a proof the node didn't answer for is asked again
       return value;
     },
   };

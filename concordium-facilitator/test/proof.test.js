@@ -104,3 +104,21 @@ test('outside-embargo: nationality and residence both proven outside Cuba, Iran 
   assert.deepEqual(factsOf([notIn('nationality', ['CU']), notIn('countryOfResidence', S)], NOW), [], 'a set that leaves some out');
   assert.deepEqual(requiredBuyerFacts({ extra: { buyerProof: ['outside-embargo', 'adult'] } }), ['adult', 'outside-embargo']);
 });
+
+test('a node that does not answer: unavailable (not invalid), never cached, asked again', async () => {
+  const late = Object.assign(new Error('Deadline exceeded after 15.000s,remote_addr=34.36.245.204:20000'), { code: 4 });
+  const r = await check({ verify: async () => { throw late; } })(ORIGIN, PAY_TO);
+  assert.equal(r.status, 'unavailable');
+  assert.match(r.reason, /could not be checked right now.*Deadline exceeded/);
+  // An account read that times out is unavailable too; an account the node doesn't know stays invalid.
+  const slow = createProofCheck({ network: TESTNET, node: { accountInfo: async () => { throw new Error('UNAVAILABLE: No connection established'); } }, get: async () => RAW, verify: async () => VERIFIED, now: () => NOW });
+  assert.equal((await slow(ORIGIN, PAY_TO)).status, 'unavailable');
+  assert.equal((await check()(ORIGIN, OTHER)).status, 'invalid');
+  // The identity answer with an unchecked proof is not kept: the next request checks again.
+  let calls = 0;
+  const proof = async () => (++calls === 1 ? { status: 'unavailable', reason: 'node' } : { status: 'verified', facts: ['adult'] });
+  const id = createIdentity({ network: TESTNET, node: { accountInfo: async () => null, identityProviders: async function* () {} }, fetch: async () => ({ ok: false, status: 500, text: async () => '' }), get: async () => '{}', proof, now: () => NOW });
+  assert.equal((await id.check({ resourceUrl: `${ORIGIN}/demo/paid`, payTo: PAY_TO })).proof.status, 'unavailable');
+  assert.equal((await id.check({ resourceUrl: `${ORIGIN}/demo/paid`, payTo: PAY_TO })).proof.status, 'verified');
+  assert.equal(calls, 2);
+});
