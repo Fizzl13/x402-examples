@@ -97,7 +97,8 @@ Concordium wallet (x402 Doctor's page https://x402-doctor.fizzl.eu/concordium-pr
 4. reads the facts from the verified statements only (what the file claims doesn't count).
 
 The result is `proof: { status: "verified", facts, issuer, credential, created }` (or `status: "invalid"` with a
-`reason`) in `extensions["concordium-identity"]`. With `IDENTITY=proof` the facilitator sponsors only sellers with a
+`reason`, or `status: "unavailable"` when the Concordium node did not answer in time: not checked, asked again on the
+next request) in `extensions["concordium-identity"]`. With `IDENTITY=proof` the facilitator sponsors only sellers with a
 verified proof. The demo seller serves one (adult, EU resident), made in its owner's wallet on 6 Nov 2026.
 
 The extension's exact shape is a JSON Schema: [schema/concordium-identity.schema.json](schema/concordium-identity.schema.json),
@@ -196,7 +197,7 @@ facilitator, which settles nothing for it:
 POST /buyer-proof/check  { "origin": "https://shop.example", "payer": { "network": "eip155:8453", "address": "0x…" },
                            "facts": ["adult"], "proof": { …the v2 file… } }
 -> { "status": "verified", "payer": {…}, "facts": ["adult", …], "issuer": 0, "credential": "…", "required": ["adult"] }
-   or { "status": "missing" | "invalid", "reason": "…" }
+   or { "status": "missing" | "invalid" | "unavailable", "reason": "…" }
 ```
 
 The check is the v1 one without the account: the presentation is made for this challenge, holds one account
