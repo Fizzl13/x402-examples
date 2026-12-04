@@ -28,18 +28,19 @@ const script = JSON.parse(fs.readFileSync(path.join(HERE, process.env.SCRIPT || 
 const durations = JSON.parse(fs.readFileSync(path.join(OUT, "durations.json"), "utf8"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The page's own fonts (Unbounded for headings, Lexend for text), inlined so the drawn scenes need no network.
+// The page's own fonts (IBM Plex Sans Condensed for headings, IBM Plex Sans for text), inlined so the drawn scenes need no network.
 const font = (file) => `data:font/woff2;base64,${fs.readFileSync(path.join(HERE, "../public/fonts", file)).toString("base64")}`;
-const FONTS = `@font-face { font-family: 'Unbounded'; font-weight: 700; src: url(${font("unbounded-latin-700-normal.woff2")}) format('woff2'); }
-  @font-face { font-family: 'Lexend'; font-weight: 100 900; src: url(${font("lexend-latin-wght-normal.woff2")}) format('woff2'); }`;
+const FONTS = `@font-face { font-family: 'IBM Plex Sans Condensed'; font-weight: 700; src: url(${font("ibm-plex-sans-condensed-latin-700-normal.woff2")}) format('woff2'); }
+  @font-face { font-family: 'IBM Plex Sans'; font-weight: 400; src: url(${font("ibm-plex-sans-latin-400-normal.woff2")}) format('woff2'); }
+  @font-face { font-family: 'IBM Plex Sans'; font-weight: 600; src: url(${font("ibm-plex-sans-latin-600-normal.woff2")}) format('woff2'); }`;
 
 const THEME = `
   ${FONTS}
   :root { --bg:#020708; --panel:#061816; --line:rgba(97,245,195,.22); --text:#f4f8f7; --soft:#a8b5b2; --mint:#61f5c3; --rose:#ff7a90; --amber:#f5c361; }
   * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background: radial-gradient(1200px 700px at 50% 30%, #062520 0%, var(--bg) 70%); color:var(--text); font-family:'Lexend',system-ui,sans-serif; font-weight:300; }
+  html, body { margin:0; height:100%; background: radial-gradient(1200px 700px at 50% 30%, #062520 0%, var(--bg) 70%); color:var(--text); font-family:'IBM Plex Sans',system-ui,sans-serif; font-weight:300; }
   body { display:flex; align-items:center; justify-content:center; overflow:hidden; }
-  h1, h2 { font-family:'Unbounded','Lexend',sans-serif; font-weight:700; letter-spacing:-0.02em; margin:0; }
+  h1, h2 { font-family:'IBM Plex Sans Condensed','IBM Plex Sans',sans-serif; font-weight:700; letter-spacing:-0.02em; margin:0; }
   b { font-weight:600; }
   code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; }
   .fade { opacity:0; transform: translateY(18px); transition: opacity .55s ease, transform .55s ease; }
@@ -62,7 +63,7 @@ async function reveal(page, ms) {
 
 const cardHtml = ({ title, sub, note }) => `<!doctype html><html><head><style>${THEME}
   .c { text-align:center; padding: 0 140px; animation: in .7s ease-out both; }
-  .logo { font: 700 40px 'Unbounded'; color: var(--mint); letter-spacing: .08em; margin-bottom: 40px; }
+  .logo { font: 700 40px 'IBM Plex Sans Condensed'; color: var(--mint); letter-spacing: .08em; margin-bottom: 40px; }
   h1 { font-size: 92px; margin-bottom: 34px; }
   p { font-size: 46px; color: var(--soft); margin: 0; line-height: 1.35; }
   .note { font-size: 34px; margin-top: 44px; color: var(--mint); }
