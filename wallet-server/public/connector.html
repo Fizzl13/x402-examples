@@ -8,24 +8,24 @@
 <link rel="canonical" href="https://wallet.fizzl.eu/connector">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I use the Fizzl Agent Wallet in ChatGPT or Claude?", "acceptedAnswer": {"@type": "Answer", "text": "Add a custom connector with the URL https://wallet.fizzl.eu/mcp, sign in to your Fizzl wallet when the app asks, and allow the app. It can then search paid APIs and ask for payments, which you sign yourself in your own wallet."}}, {"@type": "Question", "name": "Can the app pay without me?", "acceptedAnswer": {"@type": "Answer", "text": "No. Through the connector every payment waits for your signature in your own wallet: USDC on Base (MetaMask, Coinbase Wallet or another Ethereum wallet), USDC on Solana (Phantom, Solflare, Backpack) or RLUSD on the XRP Ledger (Xaman). Your signature allows exactly that amount to exactly that seller, for a few minutes. Fizzl never holds a key."}}, {"@type": "Question", "name": "What if the API doesn't answer after I sign?", "acceptedAnswer": {"@type": "Answer", "text": "Fizzl sends the request once more with the same signed payment. That payment can settle only once, so you are never charged twice. If the API still gives no answer, Fizzl checks on the chain whether your payment went through: if it did, you get a receipt in Purchases and the request shows as paid without an answer; if not, nothing was paid; if the chain can't tell, it shows as maybe paid. Asking for the same request again within the hour then comes with a warning, so you never sign twice without knowing."}}, {"@type": "Question", "name": "Do I need SOL or ETH for fees?", "acceptedAnswer": {"@type": "Answer", "text": "No ETH on Base and no SOL on Solana: in x402 the seller's facilitator pays the network fee. On the XRP Ledger your Xaman account pays the usual tiny XRP fee."}}, {"@type": "Question", "name": "How do I disconnect an app?", "acceptedAnswer": {"@type": "Answer", "text": "On the dashboard, remove the agent named after the app (for example \"ChatGPT connector\"). Its access ends at once."}}]}</script>
 <style>
-@font-face { font-family: "Lexend"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/lexend-latin-wght-normal.woff2") format("woff2"); }
-@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/unbounded-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/unbounded-latin-500-normal.woff2") format("woff2"); }
-@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/unbounded-latin-600-normal.woff2") format("woff2"); }
-@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/unbounded-latin-700-normal.woff2") format("woff2"); }
-@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 800; font-display: swap; src: url("/fonts/unbounded-latin-800-normal.woff2") format("woff2"); }
-@font-face { font-family: "Unbounded"; font-style: normal; font-weight: 900; font-display: swap; src: url("/fonts/unbounded-latin-900-normal.woff2") format("woff2"); }
+@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:400;src:url("/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:500;src:url("/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:700;src:url("/fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-sans-condensed-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-display:swap;font-weight:700;src:url("/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-display:swap;font-weight:400;src:url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+
+
+
+
+
 :root { --bg: #020708; --mint: #61f5c3; --text: #f4f8f7; --soft: #d1dbd9; --muted: #a8b5b2; --dim: #82918f; --line: rgba(97,245,195,.28); color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--soft); font: 400 16px/1.65 "Lexend", Arial, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--soft); font: 400 16px/1.65 "IBM Plex Sans", Arial, sans-serif; }
 .wrap { width: min(780px, calc(100% - 32px)); margin-inline: auto; }
 header { border-bottom: 1px solid var(--line); }
 header .wrap { height: 64px; display: flex; align-items: center; justify-content: space-between; }
-.brand { font: 700 22px/1 "Unbounded", Arial, sans-serif; letter-spacing: -1.2px; color: var(--text); text-decoration: none; }
+.brand { font: 700 22px/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -1.2px; color: var(--text); text-decoration: none; }
 .brand span { color: var(--mint); }
 main { padding: 40px 0 64px; }
-h1 { font: 700 clamp(34px, 6vw, 52px)/1 "Unbounded", Arial, sans-serif; letter-spacing: -2px; text-transform: uppercase; color: var(--text); margin: 0 0 10px; }
-h2 { font: 700 20px/1.25 "Unbounded", Arial, sans-serif; color: var(--text); margin: 36px 0 10px; }
+h1 { font: 700 clamp(34px, 6vw, 52px)/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -2px; text-transform: uppercase; color: var(--text); margin: 0 0 10px; }
+h2 { font: 700 20px/1.25 "IBM Plex Sans Condensed", Arial, sans-serif; color: var(--text); margin: 36px 0 10px; }
 p, li { color: var(--soft); }
 .note { color: var(--dim); font-size: 13px; }
 a { color: var(--mint); }
@@ -41,7 +41,7 @@ footer { border-top: 1px solid var(--line); padding: 22px 0 36px; color: var(--d
 td:first-child { color: var(--text); font-weight: 500; white-space: nowrap; }
 .url { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 18px 0; }
 .url code { font: 600 17px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
-.url button { border: 1px solid var(--line); background: transparent; color: var(--mint); font: 600 13px/1 "Lexend", Arial, sans-serif; padding: 9px 14px; border-radius: 999px; cursor: pointer; }
+.url button { border: 1px solid var(--line); background: transparent; color: var(--mint); font: 600 13px/1 "IBM Plex Sans", Arial, sans-serif; padding: 9px 14px; border-radius: 999px; cursor: pointer; }
 ol li { margin-bottom: 6px; }
 .steps { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-top: 14px; }
 .steps div { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
