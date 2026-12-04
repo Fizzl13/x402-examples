@@ -12,6 +12,9 @@
 // still read.
 // A euro price is turned into CCD at the rate Concordium itself prices fees with (the chain parameter
 // microGTUPerEuro), rounded up to a whole CCD (or 0.01 CCD under 10 CCD), read every hour.
+// Since 4 Dec 2026 a link can also ask for a protocol-level token (PLT, e.g. VNX's VCHF), priced in that token: flag 2,
+// the amount in the token's smallest unit, and after it one byte with the token id's length and the id itself. The
+// facilitator already settles PLTs; the token's decimals come from the node when the link is made.
 import crypto from 'node:crypto';
 import { AccountAddress } from '@concordium/web-sdk';
 import { FACTS } from '../src/proof.js';
@@ -22,15 +25,20 @@ const MIN_MICRO = 10_000n;
 const MAX_MICRO = 1_000_000_000_000n;
 const MAX_CENTS = 1_000_000;
 const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
+// A protocol-level token's id as a link may name it (Concordium token ids are short symbols such as VCHF or EURQ).
+export const TOKEN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+// A token price: at most 10^12 whole tokens, at least one smallest unit.
+const MAX_TOKEN_WHOLE = 1_000_000_000_000n;
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 
 export class CheckoutError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-// The checkout a seller asks for, checked and normalised: { title, to, ccd?: microCCD string, eur?: cents, facts }.
-// price: "12.50" (with currency "EUR" or "CCD"). Throws CheckoutError.
-export function normalise({ title, payTo, price, currency = 'EUR', facts = [] } = {}) {
+// The checkout a seller asks for, checked and normalised: { title, to, ccd?: microCCD string, eur?: cents,
+// token?: id, units?: smallest-unit string, facts }. price: "12.50" with currency "EUR", "CCD" or a token id; for a
+// token, `decimals` (from the node) is required. Throws CheckoutError.
+export function normalise({ title, payTo, price, currency = 'EUR', facts = [] } = {}, { decimals = null } = {}) {
   const t = String(title ?? '').replace(/\s+/g, ' ').trim();
   if (!t) throw new CheckoutError('title: what you sell, in a few words');
   if ([...t].length > MAX_TITLE) throw new CheckoutError(`title: at most ${MAX_TITLE} characters`);
@@ -51,7 +59,17 @@ export function normalise({ title, payTo, price, currency = 'EUR', facts = [] } 
     const micro = BigInt(i) * 1_000_000n + BigInt((f + '000000').slice(0, 6));
     if (micro < MIN_MICRO || micro > MAX_MICRO) throw new CheckoutError('price: from 0.01 to 1,000,000 CCD');
     out.ccd = micro.toString();
-  } else throw new CheckoutError('currency: EUR or CCD');
+  } else if (TOKEN_ID_RE.test(String(currency))) {
+    if (!(Number.isInteger(decimals) && decimals >= 0 && decimals <= 18)) throw new CheckoutError(`currency: no token ${currency} on this network`);
+    const re = decimals ? new RegExp(`^\\d{1,13}(\\.\\d{1,${decimals}})?$`) : /^\d{1,13}$/;
+    if (!re.test(p)) throw new CheckoutError(`price: an amount in ${currency}, like 5${decimals ? ' or 2.50' : ''}`);
+    const [i, f = ''] = p.split('.');
+    if (BigInt(i) > MAX_TOKEN_WHOLE) throw new CheckoutError(`price: at most ${MAX_TOKEN_WHOLE} ${currency}`);
+    const units = BigInt(i) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals) || '0');
+    if (units < 1n) throw new CheckoutError(`price: more than 0 ${currency}`);
+    out.token = String(currency);
+    out.units = units.toString();
+  } else throw new CheckoutError('currency: EUR, CCD or a token id such as VCHF');
   const list = Array.isArray(facts) ? facts : String(facts).split(',');
   for (const f of list.map((x) => String(x).trim()).filter(Boolean)) {
     if (!FACTS.includes(f)) throw new CheckoutError(`facts: any of ${FACTS.join(', ')}`);
@@ -73,10 +91,12 @@ function varint(n) {
 }
 export function signCheckout(secret, network, c) {
   const facts = c.facts.reduce((m, f) => m | (1 << FACTS.indexOf(f)), 0);
+  const token = c.token ? Buffer.from(c.token, 'ascii') : null;
   const bytes = Buffer.concat([
-    Buffer.from([2, c.ccd ? 0 : 1, facts]),
+    Buffer.from([2, c.token ? 2 : c.ccd ? 0 : 1, facts]),
     Buffer.from(AccountAddress.fromBase58(c.to).decodedAddress),
-    Buffer.from(varint(c.ccd ?? c.eur)),
+    Buffer.from(varint(c.token ? c.units : c.ccd ?? c.eur)),
+    ...(token ? [Buffer.from([token.length]), token] : []),
     Buffer.from(c.title, 'utf8'),
   ]);
   const data = b64u(bytes);
@@ -87,11 +107,20 @@ function readCompact(secret, network, data, mac) {
   const b = Buffer.from(data, 'base64url');
   if (b.length < 37 || b[0] !== 2) throw new CheckoutError('no such checkout', 404);
   const eur = (b[1] & 1) === 1;
+  const isToken = (b[1] & 2) === 2;
   const facts = FACTS.filter((_, i) => b[2] & (1 << i));
   const to = AccountAddress.fromBuffer(b.subarray(3, 35)).address;
   let v = 0n, shift = 0n, i = 35;
   for (; i < b.length; i++) { v |= BigInt(b[i] & 0x7f) << shift; shift += 7n; if (!(b[i] & 0x80)) { i++; break; } }
+  let token = null;
+  if (isToken) {
+    const len = b[i];
+    token = b.subarray(i + 1, i + 1 + len).toString('ascii');
+    if (!len || !TOKEN_ID_RE.test(token)) throw new CheckoutError('no such checkout', 404);
+    i += 1 + len;
+  }
   const title = b.subarray(i).toString('utf8');
+  if (token) return { v: 2, net: network, title, to, token, units: v.toString(), facts };
   return { v: 2, net: network, title, to, ...(eur ? { eur: Number(v) } : { ccd: v.toString() }), facts };
 }
 
@@ -152,14 +181,15 @@ export function createRate({ proxy, fetchImpl = globalThis.fetch, now = () => Da
 // The amounts (microCCD) this checkout accepts now: its CCD price, or its euro price at the current rate (first) and
 // at the rate before. [] when a euro price has no rate.
 export async function amountsFor(c, rate) {
+  if (c.token) return [String(c.units)];
   if (c.ccd) return [String(c.ccd)];
   const rates = rate ? await rate.rates() : [];
   return [...new Set(rates.map((r) => ccdForEuro(c.eur, r)).filter(Boolean))];
 }
 
-// The x402 payment requirements for a checkout at `amount` microCCD.
+// The x402 payment requirements for a checkout at `amount` (microCCD, or the token's smallest unit).
 export const requirementsFor = (c, { network, sponsor, prepareUrl, amount }) => ({
-  scheme: 'exact', network, amount: String(amount), asset: 'CCD', payTo: c.to, maxTimeoutSeconds: 300,
+  scheme: 'exact', network, amount: String(amount), asset: c.token ?? 'CCD', payTo: c.to, maxTimeoutSeconds: 300,
   extra: { feePayer: sponsor, ...(prepareUrl ? { prepare: prepareUrl } : {}), ...(c.facts.length ? { buyerProof: c.facts } : {}) },
 });
 
@@ -188,3 +218,12 @@ export const FACT_WORDS = {
   'id-document-valid': 'ID document still valid',
   'outside-embargo': 'not from an embargoed country (Cuba, Iran, North Korea)',
 };
+
+// A token amount in its smallest unit as text ("2.5 VCHF"), with the token's decimals.
+export function tokenText(units, decimals, token) {
+  const u = BigInt(units);
+  const d = 10n ** BigInt(decimals || 0);
+  const whole = u / d;
+  const frac = decimals ? (u % d).toString().padStart(decimals, '0').replace(/0+$/, '') : '';
+  return `${whole.toLocaleString('en')}${frac ? `.${frac}` : ''} ${token}`;
+}

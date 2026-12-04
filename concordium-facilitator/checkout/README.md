@@ -4,7 +4,7 @@ A seller makes a pay link in a minute at `/checkout` (an app you can install on 
 pays it from the Concordium app or Concordium Wallet for Web, proving first what the seller asks with zero knowledge;
 an agent pays the very same link as a plain x402 endpoint. This facilitator sponsors the network fee.
 
-**What the seller asks for:** a title, a price in euro or CCD, the Concordium account to be paid, and optionally what
+**What the seller asks for:** a title, a price in euro, CCD or a protocol-level token on Concordium (for example VNX's VCHF on testnet; since 4 Dec 2026), the Concordium account to be paid, and optionally what
 the buyer must prove: 18 or older, living in the EU, an EU citizen, an ID document that is still valid, not from an
 embargoed country (Cuba, Iran, North Korea). The seller learns only that it is true, never a name, birthday or country.
 
@@ -40,6 +40,8 @@ paid for, to the seller's account (`GET /checkout/payments`).
 
 **Fees:** sellers this facilitator does not list in `SELLERS` get `FEE_CREDIT_FREE_PER_DAY` sponsored payments a day
 (3 by default) and after that pay the fee from CCD they deposit with the sponsor (`GET /fees`).
+
+A token price is asked in that token: the link carries the token id and the amount in its smallest unit, the token's decimals come from the node when the link is made, and the payment settles as a token transfer through the same facilitator (fee sponsored; the token's allow and deny lists are checked before signing). The seller's list on the page (`/checkout/payments`) shows CCD payments read from the chain; token payments show in the link's status (`/checkout/status`).
 
 Files: `checkout.js` (links, prices, requirements, the wallet's statements), `routes.js` (the routes), `page.html`
 (the seller's app and the pay page), `sw.js` and `manifest.webmanifest` (installable), the icons. Tests:
