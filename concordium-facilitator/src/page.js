@@ -41,16 +41,19 @@ export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sel
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Concordium x402 facilitator</title>
 <meta name="description" content="An x402 facilitator for Concordium: the buyer signs a CCD or PLT transfer, the facilitator sponsors it and pays the fee.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
 :root { --bg:#f6f7fb; --card:#ffffff; --text:#141a26; --muted:#5b6578; --line:#e1e5ee; --accent:#2f5bea; --ok:#13865a; --code:#eef1f7; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0b0f1a; --card:#121827; --text:#e8ecf5; --muted:#9aa4b8; --line:#232b3d; --accent:#7aa2ff; --ok:#5ee0a0; --code:#0f1422; } }
 :root[data-theme="dark"] { --bg:#0b0f1a; --card:#121827; --text:#e8ecf5; --muted:#9aa4b8; --line:#232b3d; --accent:#7aa2ff; --ok:#5ee0a0; --code:#0f1422; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 system-ui,-apple-system,"Segoe UI",IBM Plex Sans,sans-serif; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; }
 main { max-width:860px; margin:0 auto; padding:40px 16px 64px; }
 .tag { display:inline-block; font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); border:1px solid var(--line); border-radius:999px; padding:4px 12px; }
-h1 { font-size:clamp(30px,6vw,44px); line-height:1.1; margin:16px 0 10px; letter-spacing:-.02em; }
-h2 { font-size:20px; margin:40px 0 12px; }
+h1 { font-family:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif; font-size:clamp(30px,6vw,44px); line-height:1.1; margin:16px 0 10px; letter-spacing:-.02em; }
+h2 { font-family:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif; font-size:20px; margin:40px 0 12px; }
 p { margin:0 0 12px; color:var(--muted); }
 p strong, li strong { color:var(--text); }
 a { color:var(--accent); }
