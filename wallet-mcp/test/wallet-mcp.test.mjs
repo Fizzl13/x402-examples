@@ -51,7 +51,7 @@ function network({ price = "50000", ...opts } = {}) {
       paid.push(JSON.parse(Buffer.from(sig, "base64").toString()));
       if (opts.afterPaid) return opts.afterPaid(requirements); // a seller that doesn't answer what was paid for
       const receipt = Buffer.from(JSON.stringify({ success: true, transaction: "0xsettled", network: "eip155:8453", payer: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" })).toString("base64");
-      return new Response(JSON.stringify({ answer: 42 }), { status: 200, headers: { "content-type": "application/json", "payment-response": receipt } });
+      return new Response(JSON.stringify({ answer: 42 }), { status: 200, headers: { "content-type": "application/json", "payment-response": receipt, "x-forge-receipt": "rcpt.token" } });
     }
     // An MPP-only API (like an mppx server with evm.charge): a challenge, then a credential with the EIP-3009 authorization.
     if (url === MPP_API) {
@@ -361,6 +361,7 @@ test("pay_x402: pays the API through the guard and returns its answer", async ()
   assert.equal(out.paid, true);
   assert.equal(out.payment.transaction, "0xsettled");
   assert.deepEqual(JSON.parse(out.body), { answer: 42 });
+  assert.deepEqual(out.sellerReceipt, { "x-forge-receipt": "rcpt.token" }, "the seller's own proof of purchase, as sent");
   assert.equal(net.paid.length, 1);
   assert.deepEqual(fake.sent, [["signTypedData", "TransferWithAuthorization"]]);
   assert.equal(net.checks.length, 1);

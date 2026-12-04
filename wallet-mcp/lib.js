@@ -77,6 +77,19 @@ export function parseMppChallenges(header) {
 const EIP3009_TYPES = { TransferWithAuthorization: [{ name: "from", type: "address" }, { name: "to", type: "address" }, { name: "value", type: "uint256" }, { name: "validAfter", type: "uint256" }, { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }] };
 
 const BODY_LIMIT = 20_000;
+// A seller's own proof of purchase, returned as is: x402 Forge's X-Forge-Receipt (it gets a bought tool again, free)
+// and X-Forge-Receipt-URL, for example. Only headers named x-…-receipt or x-…-receipt-url, at most four, each a token or URL of up to 4 KB.
+export function sellerReceipt(headers) {
+  const out = {};
+  for (const [name, value] of headers ?? []) {
+    const n = String(name).toLowerCase();
+    const v = String(value);
+    // A token or a URL: printable, no spaces (so no sentences for the agent to read as instructions), capped.
+    if (!/^x-[a-z0-9-]*receipt(-url)?$/.test(n) || !/^[\x21-\x7e]{1,4096}$/.test(v) || Object.keys(out).length >= 4) continue;
+    out[n] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
 // USDC (FiatToken v2): whether an EIP-3009 authorization was used. And how long an endpoint that took a payment
 // without answering waits before this wallet pays it again.
 const AUTHORIZATION_STATE_ABI = [{ type: "function", name: "authorizationState", stateMutability: "view", inputs: [{ name: "authorizer", type: "address" }, { name: "nonce", type: "bytes32" }], outputs: [{ type: "bool" }] }];
@@ -775,6 +788,7 @@ export function createWallet(config, overrides = {}) {
       payment,
       ...(charge ? { charge } : {}),
       contentType: res.headers.get("content-type"),
+      ...(sellerReceipt(res.headers) ? { sellerReceipt: sellerReceipt(res.headers) } : {}),
       body: text.length > BODY_LIMIT ? `${text.slice(0, BODY_LIMIT)}\n… (${text.length - BODY_LIMIT} more characters cut)` : text,
     };
   }
@@ -1241,7 +1255,7 @@ export function createServer(wallet) {
 
   server.registerTool("pay_x402", {
     title: "Pay for an x402 API",
-    description: "Call a URL that may answer 402 Payment Required and pay it in USDC from this wallet, then return the response. Works with x402 and with MPP (the Machine Payments Protocol): method evm (USDC on this wallet's chain) and method tempo (USDC.e on Tempo, from this wallet's address there). With a Solana or Algorand account set up, x402 offers in USDC there are paid too, and with an XRPL account x402 offers in RLUSD on the XRP Ledger (all after USDC on this chain). When an API offers several, x402 comes first, then MPP evm, then Tempo. The payment is checked by presign-guard and counts toward the spending limits; over a limit the owner is asked to approve (the call waits), and a refusal comes back as an error with the reason. max_price_usd caps the price of this call. If the API doesn't answer properly after a payment, the result says whether the payment was taken on-chain (charge), and paying that endpoint again is refused while the first payment can still be collected, or for an hour after it was taken without an answer (on Solana, Algorand and the XRP Ledger: for an hour after any answer that isn't a success): don't try to get around that, tell the owner.",
+    description: "Call a URL that may answer 402 Payment Required and pay it in USDC from this wallet, then return the response. Works with x402 and with MPP (the Machine Payments Protocol): method evm (USDC on this wallet's chain) and method tempo (USDC.e on Tempo, from this wallet's address there). With a Solana or Algorand account set up, x402 offers in USDC there are paid too, and with an XRPL account x402 offers in RLUSD on the XRP Ledger (all after USDC on this chain). When an API offers several, x402 comes first, then MPP evm, then Tempo. The payment is checked by presign-guard and counts toward the spending limits; over a limit the owner is asked to approve (the call waits), and a refusal comes back as an error with the reason. max_price_usd caps the price of this call. If the API doesn't answer properly after a payment, the result says whether the payment was taken on-chain (charge), and paying that endpoint again is refused while the first payment can still be collected, or for an hour after it was taken without an answer (on Solana, Algorand and the XRP Ledger: for an hour after any answer that isn't a success): don't try to get around that, tell the owner. A seller's own proof of purchase (x402 Forge's X-Forge-Receipt, for example) comes back in sellerReceipt: keep it, it gets a bought file again.",
     inputSchema: {
       url: z.string().url().describe("The API URL"),
       method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional().describe("HTTP method (default GET)"),
