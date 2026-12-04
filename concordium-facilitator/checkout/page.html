@@ -431,7 +431,11 @@
       $("payBtn").hidden = true;
       scrollTo({ top: $("bDone").offsetTop - 10, behavior: "smooth" });
     } catch (err) {
-      log(err instanceof Stop ? err.message : `Something went wrong: ${err?.message || err}`, "bad");
+      // The facilitator's reason codes, in words a buyer can act on (Frits, 4 Dec 2026: a bare "insufficient_funds"
+      // when the wallet had another account selected than the one holding the VCHF).
+      const said = err instanceof Stop ? err.message : `Something went wrong: ${err?.message || err}`;
+      const what = C.token || "CCD";
+      log(/^insufficient_funds$/.test(said) ? `This account doesn't hold enough ${what} for this payment (${C.price}). Nothing was paid. In your wallet, select the account that holds the ${what} and tap Pay again.` : said, "bad");
       $("payBtn").disabled = false;
       if (err?.switchTo) $("payBtn").textContent = `Connect ${short(err.switchTo)} and pay`;
     } finally { w?.close?.(); }
