@@ -121,7 +121,7 @@ export function lastRunHtml(l) {
   if (!b && !p) return real;
   return real + `<section class="last"><h2>Without pressing the button</h2><ol>`
     + (b ? `<li><b>Seller 1</b>, borrowed badge${b.tokenId ? ` of agent #${escHtml(b.tokenId)}` : ''}: Concordium says <b>${escHtml(b.outcome)}</b>${b.reason ? ` (${escHtml(b.reason)})` : ''}, asked just now (${escHtml(l.at.slice(0, 16).replace('T', ' '))} UTC). <span class="ok">An agent refuses it; nothing is signed.</span></li>` : '')
-    + (p ? `<li><b>Seller 2</b>, the agent's own wallet: the latest payment to it from this service's test buyer (made by an earlier press of the button), on chain: ${escHtml(p.amount)} on ${escHtml(String(p.at).slice(0, 16).replace('T', ' '))} UTC, the fee (${escHtml(p.fee_ccd)} CCD) paid by this facilitator.<br>Transaction: <a href="${escHtml(p.explorer)}">${escHtml(p.transaction)}</a></li>` : '')
+    + (p ? `<li><b>Seller 2</b>, the agent's own wallet: the latest sponsored payment to it from this service's test buyer account (the account the button pays from; our own agent's testnet runs pay from it too), on chain: ${escHtml(p.amount)} on ${escHtml(String(p.at).slice(0, 16).replace('T', ' '))} UTC, the fee (${escHtml(p.fee_ccd)} CCD) paid by this facilitator.<br>Transaction: <a href="${escHtml(p.explorer)}">${escHtml(p.transaction)}</a></li>` : '')
     + '</ol></section>';
 }
 
