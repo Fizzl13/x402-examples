@@ -84,6 +84,22 @@ export function queryUrl(url, body) {
   return u.href.length > 2000 ? { error: "The URL with the input is over 2,000 characters." } : { url: u.href };
 }
 
+// A seller's own proof of purchase, passed to the agent as is: x402 Forge's X-Forge-Receipt (with it the buyer
+// downloads a bought tool again, free, and reports a problem with it) and X-Forge-Receipt-URL, for example. Only
+// headers named x-…-receipt or x-…-receipt-url (never the x402 payment headers), at most four, each a token or URL of up to 4 KB.
+export function sellerReceipt(headers) {
+  const out = {};
+  for (const [name, value] of headers ?? []) {
+    const n = String(name).toLowerCase();
+    const v = String(value);
+    // A token or a URL: printable, no spaces (so no sentences for the agent to read as instructions), capped.
+    if (!/^x-[a-z0-9-]*receipt(-url)?$/.test(n) || !/^[\x21-\x7e]{1,4096}$/.test(v) || Object.keys(out).length >= 4) continue;
+    out[n] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+const withReceipt = (headers) => { const r = sellerReceipt(headers); return r ? { seller_receipt: r } : {}; };
+
 // One request (method, URL and body) as a key, for spotting the same request asked again.
 // Fizzl's own paid services, which take the Fizzl Pass proof (X-Fizzl-Pass): higher free limits and the pass vault.
 const FIZZL_SERVICE_HOSTS = new Set(["x402-doctor.fizzl.eu", "presign-guard.fizzl.eu", "ichimoku-signal.fizzl.eu", "buy.fizzl.eu"]);
@@ -341,9 +357,9 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     // Paid from the owner's Fizzl Pass vault: nothing to sign.
     if (first.status !== 402 && first.headers.get("x-fizzl-vault") === "paid") {
       usage.record("connector", { account, input: { tool: "pay_x402", host: new URL(url).host }, result: { status: "paid_from_vault" } });
-      return { status: "paid_from_vault", http_status: first.status, vault_balance_usd: Number(first.headers.get("x-fizzl-vault-balance")) || 0, content_type: first.headers.get("content-type"), body: text.slice(0, SHOWN_LIMIT) };
+      return { status: "paid_from_vault", http_status: first.status, vault_balance_usd: Number(first.headers.get("x-fizzl-vault-balance")) || 0, content_type: first.headers.get("content-type"), body: text.slice(0, SHOWN_LIMIT), ...withReceipt(first.headers) };
     }
-    if (first.status !== 402) return { status: "no_payment_needed", http_status: first.status, content_type: first.headers.get("content-type"), body: text.slice(0, SHOWN_LIMIT) };
+    if (first.status !== 402) return { status: "no_payment_needed", http_status: first.status, content_type: first.headers.get("content-type"), body: text.slice(0, SHOWN_LIMIT), ...withReceipt(first.headers) };
 
     let challenge = first.headers.get("payment-required") ? unb64(first.headers.get("payment-required")) : null;
     if (!challenge) { try { challenge = JSON.parse(text); } catch { /* no challenge in the body either */ } }
@@ -444,6 +460,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
       ...(r.error ? { error: r.error } : {}),
       ...(out.httpStatus ? { http_status: out.httpStatus, content_type: out.contentType ?? null, body: out.body ?? "" } : {}),
       ...(out.settlement ? { settlement: out.settlement } : {}),
+      ...(out.sellerReceipt ? { seller_receipt: out.sellerReceipt } : {}),
       ...(warnings.length ? { warnings } : {}),
       ...(out.purchaseId ? { receipt: `${origin}/#/purchases`, receipt_id: out.purchaseId } : {}),
     };
@@ -570,7 +587,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     return {
       status: ok ? "done" : "failed",
       ...(ok ? {} : { error: `The API answered HTTP ${res.status} after the payment went through. See the receipt.` }),
-      result: { httpStatus: res.status, contentType, body: text.slice(0, SHOWN_LIMIT), settlement, check, purchaseId },
+      result: { httpStatus: res.status, contentType, body: text.slice(0, SHOWN_LIMIT), settlement, check, purchaseId, sellerReceipt: sellerReceipt(res.headers) },
     };
   }
 
