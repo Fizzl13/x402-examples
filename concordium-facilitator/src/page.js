@@ -46,7 +46,7 @@ export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sel
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0b0f1a; --card:#121827; --text:#e8ecf5; --muted:#9aa4b8; --line:#232b3d; --accent:#7aa2ff; --ok:#5ee0a0; --code:#0f1422; } }
 :root[data-theme="dark"] { --bg:#0b0f1a; --card:#121827; --text:#e8ecf5; --muted:#9aa4b8; --line:#232b3d; --accent:#7aa2ff; --ok:#5ee0a0; --code:#0f1422; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 system-ui,-apple-system,"Segoe UI",Inter,sans-serif; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 system-ui,-apple-system,"Segoe UI",IBM Plex Sans,sans-serif; }
 main { max-width:860px; margin:0 auto; padding:40px 16px 64px; }
 .tag { display:inline-block; font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); border:1px solid var(--line); border-radius:999px; padding:4px 12px; }
 h1 { font-size:clamp(30px,6vw,44px); line-height:1.1; margin:16px 0 10px; letter-spacing:-.02em; }
@@ -60,8 +60,8 @@ a { color:var(--accent); }
 .v { font-size:18px; font-weight:700; margin-top:4px; overflow-wrap:anywhere; }
 .ok { color:var(--ok); }
 ol { padding-left:20px; color:var(--muted); } ol li { margin-bottom:8px; }
-pre { background:var(--code); border:1px solid var(--line); border-radius:12px; padding:14px; overflow-x:auto; font:13px/1.5 ui-monospace,"JetBrains Mono",Menlo,monospace; margin:0 0 12px; }
-code { font-family:ui-monospace,"JetBrains Mono",Menlo,monospace; font-size:.92em; }
+pre { background:var(--code); border:1px solid var(--line); border-radius:12px; padding:14px; overflow-x:auto; font:13px/1.5 ui-monospace,"IBM Plex Mono",Menlo,monospace; margin:0 0 12px; }
+code { font-family:ui-monospace,"IBM Plex Mono",Menlo,monospace; font-size:.92em; }
 table { width:100%; border-collapse:collapse; font-size:15px; }
 td { border-top:1px solid var(--line); padding:10px 8px 10px 0; vertical-align:top; color:var(--muted); }
 td:first-child { white-space:nowrap; color:var(--text); }
