@@ -83,8 +83,9 @@
         <label>What you sell<input name="title" maxlength="80" required placeholder="Bottle of Rioja 2019"></label>
         <div class="row">
           <label>Price<input name="price" inputmode="decimal" required placeholder="12.50"></label>
-          <label>Currency<select name="currency"><option>EUR</option><option>CCD</option></select></label>
+          <label>Currency<select name="currency" id="curPick"><option>EUR</option><option>CCD</option><option value="token">A token…</option></select></label>
         </div>
+        <label id="tokenPick" hidden>Token on Concordium (its id, e.g. VCHF)<input name="token" class="mono" maxlength="32" placeholder="VCHF" autocomplete="off" spellcheck="false"></label>
         <label>Your Concordium account (paid to)<input name="payTo" class="mono" required minlength="50" maxlength="50" placeholder="4qqr…" autocomplete="off" spellcheck="false"></label>
         <div class="checks" id="factPick">
           <h2>The buyer proves</h2>
@@ -236,7 +237,7 @@
       try {
         const p = await api("GET", `/checkout/payments?id=${encodeURIComponent(l.id)}`);
         $("paidCard").hidden = false;
-        $("paidRows").innerHTML = p.payments.length ? p.payments.map((x) => `<tr><td>${esc(new Date(x.time).toLocaleString())}</td><td>${esc(x.amount_ccd)}</td><td><a href="${esc(x.explorer)}" target="_blank" rel="noopener" class="mono">${esc(short(x.from))}</a></td></tr>`).join("") : `<tr><td colspan="3" class="dim">Nothing yet. This list updates by itself.</td></tr>`;
+        $("paidRows").innerHTML = p.payments.length ? p.payments.map((x) => `<tr><td>${esc(new Date(x.time).toLocaleString())}</td><td>${esc(x.amount ?? x.amount_ccd)}</td><td><a href="${esc(x.explorer)}" target="_blank" rel="noopener" class="mono">${esc(short(x.from))}</a></td></tr>`).join("") : `<tr><td colspan="3" class="dim">Nothing yet. This list updates by itself.</td></tr>`;
         $("paidNote").textContent = `Payments to ${short(p.payTo)} that this facilitator sponsored, read from the chain.`;
       } catch {}
     };
@@ -254,13 +255,16 @@
     const last = store.get(`fizzl-checkout:${NET}:payTo`, "");
     if (last) $("make").payTo.value = last;
     renderMine();
+    $("curPick").onchange = () => { $("tokenPick").hidden = $("curPick").value !== "token"; };
     $("make").onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target; $("makeErr").textContent = ""; $("makeBtn").disabled = true;
+      if (f.currency.value === "token" && !f.token.value.trim()) { $("makeErr").textContent = "Type the token's id, e.g. VCHF."; $("makeBtn").disabled = false; return; }
       try {
         const facts = [...f.querySelectorAll("input[name=facts]:checked")].map((x) => x.value);
-        const l = await api("POST", "/checkout/new", { title: f.title.value, price: f.price.value, currency: f.currency.value, payTo: f.payTo.value.trim(), facts });
-        const price = l.ccd ? `${Number(l.ccd) / 1e6} CCD` : `€${(l.eur / 100).toFixed(2)}`;
+        const currency = f.currency.value === "token" ? f.token.value.trim() : f.currency.value;
+        const l = await api("POST", "/checkout/new", { title: f.title.value, price: f.price.value, currency, payTo: f.payTo.value.trim(), facts });
+        const price = l.token ? l.price : l.ccd ? `${Number(l.ccd) / 1e6} CCD` : `€${(l.eur / 100).toFixed(2)}`;
         const mine = store.get(`fizzl-checkout:${NET}`, []);
         const item = { id: l.id, url: l.url, title: l.title, price };
         store.set(`fizzl-checkout:${NET}`, [item, ...mine.filter((m) => m.id !== l.id)].slice(0, 20));
@@ -395,7 +399,7 @@
         store.set(`fizzl-checkout:${NET}:proof-account`, w.account);
         store.set(`fizzl-checkout:${NET}:proof:${w.account}`, extensions["concordium-buyer-proof"]);
       }
-      const amount = `${(Number(requirements.amount) / 1e6).toLocaleString("en", { maximumFractionDigits: 6 })} CCD`;
+      const amount = C.token ? C.price : `${(Number(requirements.amount) / 1e6).toLocaleString("en", { maximumFractionDigits: 6 })} CCD`;
       log(w.phone ? `Now the payment: tap "Open the Concordium app to pay ${amount}" and approve it in the app. The fee is paid by Fizzl.` : "Approve the payment in your wallet. The fee is paid by Fizzl.", "warn");
       const tx = window.ConcordiumSdk.Transaction.signableFromJSON(p.transaction);
       const hash = await w.send(tx, `pay ${amount}`);
@@ -412,7 +416,7 @@
       }
       if (!done) throw new Stop(`Not confirmed: ${last}. Keep the receipt below; the seller can check it.`);
       $("bDone").hidden = false;
-      $("bDoneText").textContent = `${done.amount_ccd} CCD for ${done.title}${done.buyer?.proved ? `, with your proof: ${C.facts.map((f) => f.words).join(", ")}` : ""}.`;
+      $("bDoneText").textContent = `${done.amount ?? `${done.amount_ccd} CCD`} for ${done.title}${done.buyer?.proved ? `, with your proof: ${C.facts.map((f) => f.words).join(", ")}` : ""}.`;
       $("bTx").href = done.explorer;
       $("bReceipt").textContent = JSON.stringify({ receipt: p.receipt, tx: done.transaction });
       log("Paid.", "ok");

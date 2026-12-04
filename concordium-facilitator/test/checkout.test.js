@@ -1,6 +1,7 @@
 // Fizzl Checkout (checkout/): signed pay links, euro prices at the chain's rate, the seller's and the buyer's pages,
 // the same link as an x402 endpoint for agents, and a payment settled through the facilitator.
 import http from 'node:http';
+import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
@@ -295,4 +296,55 @@ test('Fizzl Pay tried with CCD: the page on mainnet, with the sponsor and Fizzl 
   assert.match(page.body, /id="receipt"/, 'after paying: a receipt with both payments');
   assert.match(page.body, /basescan\.org\/tx\//);
   assert.equal((await call(routes(TESTNET), '/checkout/fizzl-pay')).status, 404, 'Fizzl Pay takes mainnet CCD only');
+});
+
+test('token links (4 Dec 2026): a price in a protocol-level token such as VCHF, its amount in the smallest unit', async () => {
+  const c = normalise({ title: 'Swiss tea', payTo: SELLER, price: '2.5', currency: 'VCHF' }, { decimals: 6 });
+  assert.deepEqual(c, { title: 'Swiss tea', to: SELLER, facts: [], token: 'VCHF', units: '2500000' });
+  const id = signCheckout(SECRET, TESTNET, c);
+  assert.deepEqual(readCheckout(SECRET, TESTNET, id), { v: 2, net: TESTNET, title: 'Swiss tea', to: SELLER, token: 'VCHF', units: '2500000', facts: [] });
+  assert.deepEqual(await amountsFor(c, fixedRate()), ['2500000'], 'no rate needed');
+  assert.equal(requirementsFor(c, { network: TESTNET, sponsor: 'x', amount: '2500000' }).asset, 'VCHF');
+  assert.throws(() => normalise({ title: 'X', payTo: SELLER, price: '1.1234567', currency: 'VCHF' }, { decimals: 6 }), /an amount in VCHF/);
+  assert.throws(() => normalise({ title: 'X', payTo: SELLER, price: '1', currency: 'VCHF' }), /no token VCHF/);
+  assert.throws(() => normalise({ title: 'X', payTo: SELLER, price: '1', currency: 'V CHF' }, { decimals: 6 }), /EUR, CCD or a token id/);
+  // An old CCD link is unchanged by the new flag.
+  assert.equal(readCheckout(SECRET, TESTNET, signCheckout(SECRET, TESTNET, normalise({ title: 'Tea', payTo: SELLER, price: '3', currency: 'CCD' }))).ccd, '3000000');
+});
+
+test('token links through the routes: made with the node\'s decimals, quoted in the token, settled in it', async () => {
+  const calls = [];
+  const settle = async (...args) => { calls.push(args); return { success: true, network: TESTNET, transaction: 'cd'.repeat(32), payer: BUYER }; };
+  const node = { accountInfo: async () => ({}), accountExists: async () => true, token: async (id) => (id === 'VCHF' ? { decimals: 6, paused: false } : null) };
+  const handle = createCheckoutRoutes({ settle, network: TESTNET, sponsor: SELLER.replace('3HF', '4nk'), node, secret: SECRET, publicUrl: 'https://pay.example', rate: fixedRate() });
+  const call = (method, path, { headers = {}, body = null } = {}) => new Promise((resolve) => {
+    const res = { status: 0, headers: {}, body: '', writeHead(s, h) { this.status = s; Object.assign(this.headers, h); }, end(b) { this.body = String(b ?? ''); resolve(this); } };
+    const req = Object.assign(new EventEmitter(), { method, url: path, headers: { host: 'x', ...headers } });
+    handle(req, res, path);
+    if (method === 'POST') { req.emit('data', Buffer.from(JSON.stringify(body))); req.emit('end'); }
+  });
+  const made = await call('POST', '/checkout/new', { body: { title: 'Swiss tea', payTo: SELLER, price: '2.5', currency: 'VCHF' } });
+  assert.equal(made.status, 200, made.body);
+  const link = JSON.parse(made.body);
+  assert.deepEqual([link.token, link.units, link.decimals, link.price], ['VCHF', '2500000', 6, '2.5 VCHF']);
+  const unknown = await call('POST', '/checkout/new', { body: { title: 'X', payTo: SELLER, price: '1', currency: 'NOPE' } });
+  assert.equal(unknown.status, 400);
+  assert.match(JSON.parse(unknown.body).message, /no token NOPE on Concordium testnet/);
+
+  const path = `/c/${link.id}`;
+  const quote = await call('GET', path, { headers: { accept: 'application/json' } });
+  assert.equal(quote.status, 402);
+  const body = JSON.parse(quote.body);
+  assert.deepEqual([body.accepts[0].asset, body.accepts[0].amount], ['VCHF', '2500000']);
+  assert.match(body.resource.description, /2\.5 VCHF/);
+  const page = await call('GET', path, { headers: { accept: 'text/html' } });
+  assert.match(page.body, /"price":"2\.5 VCHF"/);
+  assert.match(page.body, /"token":"VCHF"/);
+
+  const header = Buffer.from(JSON.stringify({ x402Version: 2, accepted: { amount: '2500000' }, payload: { submittedTransaction: { hash: 'cd'.repeat(32), ticket: 't' } } })).toString('base64');
+  const paid = await call('GET', path, { headers: { accept: 'application/json', 'payment-signature': header } });
+  assert.equal(paid.status, 200, paid.body);
+  assert.deepEqual([calls[0][0].asset, calls[0][0].amount], ['VCHF', '2500000']);
+  const done = JSON.parse(paid.body);
+  assert.deepEqual([done.amount, done.token, done.amount_ccd], ['2.5 VCHF', 'VCHF', undefined]);
 });

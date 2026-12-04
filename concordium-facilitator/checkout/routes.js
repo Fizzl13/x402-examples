@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { buyerChallengeFor, buyerRequirementsInfo, BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION } from '../src/proof.js';
 import { sponsoredPayment, WALLET_PROXY } from '../src/history.js';
 import { createRouteLimits, tooMany } from '../src/limits.js';
-import { CheckoutError, FACT_WORDS, amountsFor, createRate, normalise, readCheckout, requirementsFor, signCheckout, statementsFor } from './checkout.js';
+import { CheckoutError, FACT_WORDS, amountsFor, createRate, normalise, readCheckout, requirementsFor, signCheckout, statementsFor, tokenText, TOKEN_ID_RE } from './checkout.js';
 
 const file = (name) => fs.readFileSync(new URL(name, import.meta.url));
 const PAGE = file('./page.html').toString('utf8');
@@ -95,14 +95,33 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     return list;
   }
 
+  // A protocol-level token's decimals on this network, from the node (cached for 10 minutes); null when there is no
+  // such token. A node that can't be asked is a 503.
+  const tokenInfo = new Map(); // id -> { at, decimals }
+  async function tokenDecimals(id) {
+    const hit = tokenInfo.get(id);
+    if (hit && now() - hit.at < 10 * 60_000) return hit.decimals;
+    if (!node.token) throw new CheckoutError('tokens are not available on this checkout', 400);
+    let t;
+    try { t = await node.token(id); } catch (err) {
+      console.error('[checkout]', err?.message || err);
+      throw new CheckoutError(`the Concordium ${net} node can't be reached just now; try again in a minute`, 503);
+    }
+    const decimals = Number.isInteger(t?.decimals) ? t.decimals : null;
+    if (tokenInfo.size >= 200) tokenInfo.delete(tokenInfo.keys().next().value);
+    tokenInfo.set(id, { at: now(), decimals });
+    return decimals;
+  }
+
   // What a checkout is, for its pages: the words, the price now and the x402 requirements.
   async function describe(req, id) {
     const c = readCheckout(secret, network, id);
     const amounts = await amountsFor(c, prices);
     const url = `${base(req)}/c/${id}`;
     const requirements = amounts.length ? requirementsFor(c, { network, sponsor, prepareUrl: `${base(req)}/prepare`, amount: amounts[0] }) : null;
-    const price = c.ccd ? `${ccdText(c.ccd)} CCD` : `${eurText(c.eur)}${amounts.length ? ` (${ccdText(amounts[0])} CCD now)` : ''}`;
-    return { c, id, url, amounts, requirements, price };
+    const decimals = c.token ? await tokenDecimals(c.token) : null;
+    const price = c.token ? tokenText(c.units, decimals, c.token) : c.ccd ? `${ccdText(c.ccd)} CCD` : `${eurText(c.eur)}${amounts.length ? ` (${ccdText(amounts[0])} CCD now)` : ''}`;
+    return { c, id, url, amounts, requirements, price, decimals };
   }
 
   async function payLink(req, res, id) {
@@ -111,7 +130,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     const accept = String(req.headers.accept || '');
     if (!header && req.method === 'GET' && /text\/html/.test(accept) && !/application\/json/.test(accept.split(',')[0])) {
       res.writeHead(200, HTML_HEADERS);
-      return res.end(page('buyer', { id, url: d.url, title: d.c.title, price: d.c.ccd ? `${ccdText(d.c.ccd)} CCD` : eurText(d.c.eur), priceNote: d.c.ccd ? '' : d.amounts.length ? `${ccdText(d.amounts[0])} CCD at today's rate` : '', ccd: d.amounts[0] ?? null, payTo: d.c.to, facts: d.c.facts.map((f) => ({ fact: f, words: FACT_WORDS[f] })), requirements: d.requirements, rememberDays }));
+      return res.end(page('buyer', { id, url: d.url, title: d.c.title, price: d.c.token ? d.price : d.c.ccd ? `${ccdText(d.c.ccd)} CCD` : eurText(d.c.eur), priceNote: d.c.token || d.c.ccd ? '' : d.amounts.length ? `${ccdText(d.amounts[0])} CCD at today's rate` : '', ccd: d.amounts[0] ?? null, payTo: d.c.to, ...(d.c.token ? { token: d.c.token } : {}), facts: d.c.facts.map((f) => ({ fact: f, words: FACT_WORDS[f] })), requirements: d.requirements, rememberDays }));
     }
     if (!d.requirements) return send(res, 503, { error: 'no_rate', message: 'the CCD/euro rate could not be read from the chain just now; try again in a minute' });
     const resource = { url: d.url, description: `${d.c.title} (Fizzl Checkout, ${d.price}${d.c.facts.length ? `; buyer proves: ${d.c.facts.map((f) => FACT_WORDS[f]).join(', ')}` : ''})`, mimeType: 'application/json' };
@@ -132,10 +151,11 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     const requirements = requirementsFor(d.c, { network, sponsor, prepareUrl: `${base(req)}/prepare`, amount });
     const s = await settle(requirements, p?.payload, d.url, p?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, null, p?.extensions?.['concordium-agent-mandate'] ?? null);
     if (!s.success) return required(`${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`, requirements);
-    notePaid(id, { time: new Date(now()).toISOString(), tx: s.transaction, amount_ccd: ccdText(amount), from: s.payer ?? null });
+    const paidText = d.c.token ? tokenText(amount, d.decimals, d.c.token) : `${ccdText(amount)} CCD`;
+    notePaid(id, { time: new Date(now()).toISOString(), tx: s.transaction, ...(d.c.token ? { amount: paidText, token: d.c.token } : { amount_ccd: ccdText(amount) }), from: s.payer ?? null });
     res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(s)).toString('base64'), 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'payment-response' });
     return res.end(JSON.stringify({
-      paid: true, title: d.c.title, amount_ccd: ccdText(amount), payTo: d.c.to, transaction: s.transaction, payer: s.payer, network,
+      paid: true, title: d.c.title, ...(d.c.token ? { amount: paidText, token: d.c.token } : { amount_ccd: ccdText(amount) }), payTo: d.c.to, transaction: s.transaction, payer: s.payer, network,
       ...(d.c.facts.length ? { buyer: { proved: s.extensions?.[BUYER_PROOF_EXTENSION]?.facts ?? null, via: s.extensions?.[BUYER_PROOF_EXTENSION]?.via ?? 'proof' } } : {}),
       explorer: `https://ccdexplorer.io/${net}/transaction/${s.transaction}`,
     }));
@@ -174,10 +194,15 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
         return res.end(body);
       }
       if (req.method === 'POST' && path === '/checkout/new') {
-        const c = normalise(await readJson(req));
+        const body = await readJson(req);
+        const cur = String(body?.currency ?? 'EUR');
+        const isToken = !/^(EUR|CCD)$/i.test(cur) && TOKEN_ID_RE.test(cur);
+        const decimals = isToken ? await tokenDecimals(cur) : null;
+        if (isToken && decimals === null) throw new CheckoutError(`currency: no token ${cur} on Concordium ${net}`);
+        const c = normalise(body, { decimals });
         if (!(await accountExists(c.to))) throw new CheckoutError(`payTo: no such account on Concordium ${net}`);
         const id = signCheckout(secret, network, c);
-        return send(res, 200, { id, url: `${base(req)}/c/${id}`, network, title: c.title, ...(c.ccd ? { ccd: c.ccd } : { eur: c.eur }), facts: c.facts });
+        return send(res, 200, { id, url: `${base(req)}/c/${id}`, network, title: c.title, ...(c.token ? { token: c.token, units: c.units, decimals, price: tokenText(c.units, decimals, c.token) } : c.ccd ? { ccd: c.ccd } : { eur: c.eur }), facts: c.facts });
       }
       const u = new URL(req.url, 'http://x');
       if (req.method === 'GET' && path === '/checkout/request') {
