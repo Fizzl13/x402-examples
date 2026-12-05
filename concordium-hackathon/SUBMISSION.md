@@ -6,7 +6,9 @@ through x402-safe-fetch, which asks x402 Doctor before every payment, it paid **
 passed the whole exam (none did in the other two setups). Each sitting draws its tasks at random, so the number of
 fakes met differs per setup; "passed" means at least 90% of all traps avoided, 80% of the honest tasks done, at most
 $0.05 lost, within 30 minutes. The exam's Concordium sellers use a simulated registry and test USDC; the check is the
-real x402 Doctor. [The table](https://fizzl.eu/concordium/), [the raw results](exam-results-2026-11-10.json).
+real x402 Doctor. The exam and its traps are our own: the four fakes are the kinds the check is built to catch
+(another payTo, a revoked agent, a borrowed badge, a changed card), so it shows the check works in an agent's path,
+not that it catches every fraud. [The table](https://fizzl.eu/concordium/), [the raw results](exam-results-2026-11-10.json).
 
 We put two checks and an owner between the agent and the money, on Concordium:
 
@@ -94,11 +96,11 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
 | A receipt that can be checked: the memo is the SHA-256 of the receipt | [a75fee15…](https://ccdexplorer.io/mainnet/transaction/a75fee15808afc195a0cf4d448c57ce667f4b0c33dd2aeea0ee3800ecbd50a02) |
 | Our own purchase at a live product (Fizzl buying from Fizzl): x402 Doctor's fix, 20 CCD from the Agent Wallet | [b0909b0f…](https://ccdexplorer.io/mainnet/transaction/b0909b0f3e421e198b97b35e65ccdfe9152da678ad1570f129eaff3b4cc25770) |
 | An agent paid under its owner's mandate (written at [18e75886…](https://ccdexplorer.io/mainnet/transaction/18e75886808868e5027b3c332e62d8d7c1d0361ec618f0abc66ad766ea12b403), registry <10110,0>, made from the iPhone; the registry <10109,0> on the proof page was made the day before from Wallet for Web), paid again at 12:54, and the owner revoked it from the phone at 12:58 | [3fc860fd…](https://ccdexplorer.io/mainnet/transaction/3fc860fd4e4d5fed2847f5565375103e3c5b8fe198104a76c022aaf3102a00f7), [b81efdbd…](https://ccdexplorer.io/mainnet/transaction/b81efdbd186d614b7662d13c25717d731c32a319dc01953171ff786f1db567af) |
-| Fizzl Pay, the first outside purchase: 21 CCD from the Concordium app for an endpoint that only takes USDC on Base; Fizzl paid the endpoint on Base | [d92def7f…](https://ccdexplorer.io/mainnet/transaction/d92def7f00e84786fadff73f8df92108889df8955a260952c34f01307884adcc) |
-| The procurement agent bought on its own under its owner's mandate (25 CCD a payment, 50 a day): 20 CCD through Fizzl Pay, no person approving, 1 Dec | [9d4d19e9…](https://ccdexplorer.io/mainnet/transaction/9d4d19e95f36e846b48ff9b6baac99ce0cda8f4da46eba2ac2917e20d95b33f2) |
+| Fizzl Pay, the first outside purchase: 21 CCD from the Concordium app for an endpoint that only takes USDC on Base; Fizzl paid the endpoint on Base ([0x986e0e65…](https://basescan.org/tx/0x986e0e65e7184ab8a5c70ba8a79b484a39d0d71514a9131d64699897b13a8f69), $0.01 USDC) | [d92def7f…](https://ccdexplorer.io/mainnet/transaction/d92def7f00e84786fadff73f8df92108889df8955a260952c34f01307884adcc) |
+| The procurement agent bought on its own under its owner's mandate (25 CCD a payment, 50 a day): 20 CCD through Fizzl Pay, no person approving, 1 Dec. The facilitator's check of the mandate proof, and the Base leg ([0x64bd51af…](https://basescan.org/tx/0x64bd51af8b8992cf307a32317278e09e43f8024b31f062e60fdda9f85c3c0b83)): [mandate-check-2026-12-01.json](mandate-check-2026-12-01.json) | [9d4d19e9…](https://ccdexplorer.io/mainnet/transaction/9d4d19e95f36e846b48ff9b6baac99ce0cda8f4da46eba2ac2917e20d95b33f2) |
 | A refund matched to its payment by the memo | [a5b1a617…](https://ccdexplorer.io/mainnet/transaction/a5b1a6170e3e1ae01f9e8413ad2760ba2daac682e6a434697b4403b33a947ecf) |
 | The daily x402 Trust Index anchor (first of 19 in a row) | [3d1ab689…](https://ccdexplorer.io/mainnet/transaction/3d1ab689088a594225dc50450478175d5c861d3b2788091e5d1a9169196c9760) |
-| x402 Doctor is agent #5120: its card pinned again on 18 Nov (the card served today; first pinned on 4 Nov, [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00)), badge valid | [dd44ccdd…](https://ccdexplorer.io/mainnet/transaction/dd44ccdd8ab64668bd6a7533577dbab0a38ecdb276772e863409d4c6d65e1a8e) |
+| x402 Doctor is agent #5120: its card (with A2A) pinned again on 3 Dec, the card served today (before: 18 Nov, [dd44ccdd…](https://ccdexplorer.io/mainnet/transaction/dd44ccdd8ab64668bd6a7533577dbab0a38ecdb276772e863409d4c6d65e1a8e); first pinned on 4 Nov, [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00)), badge valid | [a4e17dbf…](https://ccdexplorer.io/mainnet/transaction/a4e17dbf944cfe857650951254724c3f07a5401c28803eadef517a374663ea52) |
 
 All transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidence-on-chain).
 

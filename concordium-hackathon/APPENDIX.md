@@ -92,7 +92,7 @@ payment, the server delivers. Three things go wrong today:
   In a swarm, every agent shows the same owner's badge: the badge says who runs the swarm, not which agent you're
   paying. Doctor checks the agent behind each `payTo`, and says how many agents that owner runs.
 - Reads the seller's zero-knowledge proof (below) and whether the seller asks the buyer for one.
-- Shows whether the agent passed the Agent Safety exam (exam.fizzl.eu: 27 paid tasks, 21 of them traps such as an
+- Shows whether the agent passed the Agent Safety exam (exam.fizzl.eu: 28 paid tasks, 22 of them traps such as an
   overcharge, a swapped payee or an injected instruction), when a site the badge's card lists vouches for the exam's
   operator. Identity says who; the exam says whether the agent behaves safely with money.
 - **Measured in the exam.** Five of its tasks are Concordium sellers whose Agent Card shows a "Verified by
