@@ -39,6 +39,8 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
 2. **https://fizzl.eu/concordium/proof/** (mainnet and testnet)
    - Your browser re-reads every on-chain claim from Concordium itself: 12 claims, 201 checks on 42 transactions.
    - It also works without JavaScript (a dated snapshot).
+   - Or check it without us: [one command](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/self-check)
+     (`node self-check.mjs`) reads the same transactions straight from a Concordium node over gRPC, nothing from Fizzl.
 3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: `npm test`, 139 tests.
    - The same facilitator is attacked every day by our own test: six forged or wrong payments and two replays of a
      real one.
