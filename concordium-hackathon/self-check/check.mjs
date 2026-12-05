@@ -15,7 +15,7 @@ const TYPE_NAME = {
   UPDATE_SMART_CONTRACT_INSTANCE: 'a smart contract call',
   INITIALIZE_SMART_CONTRACT_INSTANCE: 'a new smart contract instance',
 };
-const who = (a) => (NAMES[a] ? `${NAMES[a].replace(/^./, (c) => c.toLowerCase())}` : short(a));
+const who = (a) => (NAMES[a] ? NAMES[a].replace(/^(Our|The) /, (w) => w.toLowerCase()) : short(a)); // 'our sponsor', 'Fizzl'
 
 // A memo is CBOR: a text string, or (from @x402/concordium) a tag-24 byte string that holds one.
 export function cborText(bytes) {
