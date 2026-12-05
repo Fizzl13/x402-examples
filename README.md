@@ -1,5 +1,12 @@
 # x402 examples
 
+## Concordium: trusted payments for AI agents (Trusted Agents Hackathon)
+
+- **[concordium-hackathon/](concordium-hackathon)**: the submission ([SUBMISSION.md](concordium-hackathon/SUBMISSION.md), [APPENDIX.md](concordium-hackathon/APPENDIX.md), [TRY-IT.md](concordium-hackathon/TRY-IT.md)) and the daily attack reports ([attacks/](concordium-hackathon/attacks)).
+- **[concordium-facilitator/](concordium-facilitator)**: the x402 facilitator for Concordium: sponsored fees, the seller's badge and `payTo` checked at settlement, the owner's mandate, Fizzl Checkout. Live: [mainnet](https://checkout.fizzl.eu/facilitator), [testnet](https://ccd-facilitator.fizzl.eu), [judge's run](https://ccd-facilitator.fizzl.eu/judge).
+- **[concordium-pay-guard/](concordium-pay-guard)**: the owner's pinned rules held in the agent's tool path, before `pay_x402` and before ccd-signer (below).
+- The proof page re-checks every claim on Concordium in your browser: [fizzl.eu/concordium/proof](https://fizzl.eu/concordium/proof/).
+
 ## Spending limits for AI agents, approved from your phone
 
 Give your agents a wallet without giving them a blank cheque:

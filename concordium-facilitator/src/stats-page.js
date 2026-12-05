@@ -56,8 +56,9 @@ export const STATS_PAGE = `<!doctype html>
   </section>
 
   <section class="card" id="agentCard" hidden>
-    <h2>The procurement agent: what it bought on its own</h2>
+    <h2>Fizzl's own procurement agent: what it bought on its own</h2>
     <p class="note" style="margin-bottom:10px">An agent with its own Concordium account buys x402 services in CCD, within a mandate its owner signed on a phone (most per payment, most per day, revocable). The facilitator checks the mandate before it sponsors the fee; over the limit, the agent refuses itself before anything is signed.</p>
+    <p class="note" style="margin-bottom:10px"><b>This agent is ours, not outside use.</b> Since 3 Dec it buys on a timer, five times a day (02:23, 07:23, 12:23, 17:23 and 22:23 UTC) until 9 Dec, from sellers it finds itself, through Fizzl Pay. The CCD amount follows the seller's price, Fizzl Pay's fee and the CCD rate, within the mandate's 25 CCD a payment. When a seller doesn't deliver, Fizzl Pay sends the CCD straight back, so CCD also flows back to the agent. Most payments counted above since 3 Dec are this agent's; the "from outside Fizzl" figure leaves them out.</p>
     <div class="tiles" id="agentTiles"></div>
     <p class="note" id="agentNote" style="margin-top:10px"></p>
     <div class="scroll" style="margin-top:10px"><table><thead><tr><th>When (UTC)</th><th>Paid</th><th>To</th><th>Transaction</th></tr></thead><tbody id="agentRows"></tbody></table></div>
@@ -93,7 +94,7 @@ export const STATS_PAGE = `<!doctype html>
     const pay = p.status === "fulfilled" ? p.value : null;
     if (fac) {
       const t = fac.total;
-      $("facTiles").innerHTML = tile(t.payments, "payments sponsored", "mint") + tile(t.outside_payments, "from outside Fizzl", "mint") + tile(amounts(t.amounts), "moved", "ccd") + tile(num(t.fees_ccd) + " CCD", "network fees Fizzl paid", "ccd") + tile(t.other_sponsored ?? 0, "mandates written or revoked", "mint");
+      $("facTiles").innerHTML = tile(t.outside_payments, "from outside Fizzl", "mint") + tile(t.payments, "payments sponsored, ours included", "mint") + tile(amounts(t.amounts), "moved", "ccd") + tile(num(t.fees_ccd) + " CCD", "network fees Fizzl paid", "ccd") + tile(t.other_sponsored ?? 0, "mandates written or revoked", "mint");
       $("facNote").textContent = fac.period.from + " to " + fac.period.to + (fac.complete ? "" : " (older history not read)") + ". Sponsor " + short(fac.sponsor) + ".";
       $("balances").innerHTML = (fac.balances || []).map((b) => '<tr><td style="white-space:normal">' + esc(b.role) + '</td><td class="ccd">' + esc(b.ccd == null ? "?" : num(b.ccd)) + '</td><td class="mono"><a href="https://ccdexplorer.io/__CHAIN__/account/' + esc(b.address) + '">' + esc(short(b.address)) + '</a></td></tr>').join("");
       $("updated").textContent = "Updated " + new Date(fac.updated).toUTCString() + ".";
