@@ -1,0 +1,38 @@
+{
+  "what": "The facilitator's check of the procurement agent's mandate for its purchase of 1 Dec 2026, as the agent's run recorded it (concordium-next procure.yml run 46643738344, artifact procure-result). The agent proved the owner's CIS-4 credential (the mandate) in zero knowledge to the facilitator; the facilitator verified the presentation against the chain before it sponsored the fee, and answered with this. The presentation itself is made fresh for each payment and was not kept.",
+  "network": "ccd:9dd9ca4d19e9393877d2c44b70f89acb",
+  "agent": "3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G",
+  "at": "2026-12-01T12:12:30.551Z",
+  "payment": {
+    "tx": "9d4d19e95f36e846b48ff9b6baac99ce0cda8f4da46eba2ac2917e20d95b33f2",
+    "tx_url": "https://ccdexplorer.io/mainnet/transaction/9d4d19e95f36e846b48ff9b6baac99ce0cda8f4da46eba2ac2917e20d95b33f2",
+    "payTo": "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J",
+    "amount_ccd": "20",
+    "resource": "https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT"
+  },
+  "mandate_check": {
+    "status": "verified",
+    "owner": "45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J",
+    "registry": {
+      "index": 10114,
+      "subindex": 0
+    },
+    "holder": "ba127ddb93ef4e338509a3dc170936d43c78342954f6cb54530f843850059d93",
+    "facts": [
+      "adult"
+    ],
+    "day_total": "20000000"
+  },
+  "settled": {
+    "success": true,
+    "transaction": "9d4d19e95f36e846b48ff9b6baac99ce0cda8f4da46eba2ac2917e20d95b33f2",
+    "mandate": "verified"
+  },
+  "base_leg": {
+    "seller_usd": 0.01,
+    "fee_usd": 0.002,
+    "seller_network": "eip155:8453",
+    "seller_tx": "0x64bd51af8b8992cf307a32317278e09e43f8024b31f062e60fdda9f85c3c0b83",
+    "seller_tx_url": "https://basescan.org/tx/0x64bd51af8b8992cf307a32317278e09e43f8024b31f062e60fdda9f85c3c0b83"
+  }
+}
