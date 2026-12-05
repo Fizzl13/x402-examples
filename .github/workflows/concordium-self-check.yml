@@ -1,0 +1,38 @@
+# Concordium self-check: the claims of Fizzl's Concordium submission, checked against Concordium's public gRPC nodes
+# (mainnet and testnet), with nothing from Fizzl. First the offline tests, then the live run; its JSON is kept as an
+# artifact. Read-only: nothing is signed, paid or sent, and no secret is used.
+name: concordium-self-check
+
+on:
+  push:
+    branches: [main]
+    paths: ["concordium-hackathon/self-check/**", ".github/workflows/concordium-self-check.yml"]
+  pull_request:
+    paths: ["concordium-hackathon/self-check/**", ".github/workflows/concordium-self-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: concordium-hackathon/self-check
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "22" }
+      - run: npm ci
+      - run: npm test
+      - name: Live run against Concordium's public nodes
+        run: |
+          node self-check.mjs
+          node self-check.mjs --json > self-check.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: concordium-self-check
+          path: concordium-hackathon/self-check/self-check.json
+          if-no-files-found: ignore

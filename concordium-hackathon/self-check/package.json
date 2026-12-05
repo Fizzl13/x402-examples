@@ -1,0 +1,16 @@
+{
+  "name": "concordium-self-check",
+  "private": true,
+  "description": "Check the claims of Fizzl's Concordium submission against a Concordium node, with nothing from Fizzl.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node self-check.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@concordium/web-sdk": "12.1.0"
+  }
+}
