@@ -46,7 +46,7 @@ class World:
         self.status = "Active"
         self.registry_up = True
         self.seller_verdict = "verified"
-        self.tx = {"status": "finalized", "outcome": "success", "to": PAY_TO, "amount": "20000000", "memo": "6a" + b"x402r:abc1".hex()}
+        self.tx = {"status": "finalized", "outcome": "success", "to": PAY_TO, "amount": "20000000", "memo": (bytes([0x78, 70]) + b"x402r:" + b"a" * 64).hex()}
         self.prices = {
             "/usdr": [{"scheme": "exact", "network": CCD, "asset": "USDR", "amount": "500000", "payTo": PAY_TO, "extra": {"decimals": 6}}],
             "/usdr-big": [{"scheme": "exact", "network": CCD, "asset": "USDR", "amount": "1200000", "payTo": PAY_TO}],
@@ -219,6 +219,19 @@ class Guard(unittest.TestCase):
         with open(self.ledger, encoding="utf-8") as f:
             ledger = json.load(f)
         self.assertEqual([e["state"] for e in ledger["entries"]], ["paid"])
+
+    def test_the_facilitators_readable_memo_line_carries_the_receipt(self):
+        # Since 5 Dec 2026 the facilitator writes one readable line with the fingerprint in it.
+        line = ("Fizzl Pay \u00b7 x402 payment \u00b7 fee paid by Fizzl \u00b7 receipt x402r:" + "b" * 64).encode()
+        self.pay("/ccd")
+        W.tx = dict(W.tx, memo=(bytes([0x78, len(line)]) + line).hex())
+        out = self.status("paid", {"transaction": TX, "network": CCD})
+        self.assertIn("with a provable receipt in its memo", out["hookSpecificOutput"]["additionalContext"])
+        W.__init__()
+        self.pay("/ccd", "pay_eeeeeeeeeeeeeeeeeeeeeeee")
+        W.tx = dict(W.tx, memo=(bytes([0x6b]) + b"hello there").hex())
+        out = self.status("paid", {"transaction": TX, "network": CCD}, payment_id="pay_eeeeeeeeeeeeeeeeeeeeeeee")
+        self.assertIn("without a provable receipt in its memo", out["hookSpecificOutput"]["additionalContext"])
 
     def test_a_payment_to_another_address_or_for_more_is_flagged(self):
         self.pay("/ccd")

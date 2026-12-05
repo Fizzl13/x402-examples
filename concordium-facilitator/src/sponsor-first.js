@@ -26,6 +26,7 @@ import {
 import { CborAccountAddress, CborMemo, TokenAmount, TokenId, createTokenUpdatePayload } from '@concordium/web-sdk/plt';
 import { checkRequirements, coSignRule, feePayerOf, signersOf } from './scheme.js';
 import { receiptOf, receiptMemo } from './receipt.js';
+import { cborText, memoToken, paymentLine, plainCborText } from './memo-line.js';
 
 export const SUBMITTED = 'submittedTransaction';
 const MEMO_PREFIX = 'x402:';
@@ -37,12 +38,16 @@ const FRESH_SECONDS = 3 * 60;
 const isCcd = (asset) => typeof asset === 'string' && asset.toUpperCase() === 'CCD';
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 export const memoFor = (ticket) => `${MEMO_PREFIX}${sha256(ticket)}`;
-// CCD memos are a DataBlob: the same text, CBOR-encoded as a PLT memo is, so one reader serves both.
-const ccdMemo = (text) => new DataBlob(Buffer.from(CborMemo.toCBOR(CborMemo.fromString(text))));
+// CCD memos are a DataBlob holding one plain CBOR text string, the readable line of src/memo-line.js (since 5 Dec
+// 2026; before, the fingerprint alone, CBOR-wrapped as a PLT memo is). memoText reads both, and a PLT memo, and
+// returns the fingerprint in it (x402r:/x402:/x402refund: + 64 hex), or the text when it holds none.
+const ccdMemo = (text) => new DataBlob(cborText(text));
 export function memoText(hexOrMemo) {
   try {
-    if (hexOrMemo && typeof hexOrMemo === 'object') return String(CborMemo.parse(hexOrMemo));
-    return String(CborMemo.parse(CborMemo.fromCBOR(Buffer.from(String(hexOrMemo), 'hex'))));
+    if (hexOrMemo && typeof hexOrMemo === 'object') return memoToken(String(CborMemo.parse(hexOrMemo)));
+    const bytes = Buffer.from(String(hexOrMemo), 'hex');
+    const plain = plainCborText(bytes);
+    return memoToken(plain ?? String(CborMemo.parse(CborMemo.fromCBOR(bytes))));
   } catch { return null; }
 }
 const jsonSafe = (v) => (typeof v === 'bigint' ? (v > BigInt(Number.MAX_SAFE_INTEGER) || v < BigInt(Number.MIN_SAFE_INTEGER) ? v.toString() : Number(v))
@@ -63,7 +68,7 @@ export async function preparePayment({ requirements: req, sender, sponsor, spons
   const memo = receiptMemo(receipt);
   let tx;
   if (isCcd(req.asset)) {
-    tx = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(BigInt(req.amount)), toAddress: to }, ccdMemo(memo));
+    tx = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(BigInt(req.amount)), toAddress: to }, ccdMemo(paymentLine(memo, resource)));
   } else {
     if (!token) throw Object.assign(new Error('no such token'), { reason: 'invalid_exact_asset_mismatch' });
     if (token.paused) throw Object.assign(new Error('the token is paused'), { reason: 'invalid_payload' });
