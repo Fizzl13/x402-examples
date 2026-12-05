@@ -155,6 +155,7 @@ test('discoverOffers catalog (Trust Index): steady, cheap Base endpoints of othe
     if (u.origin === IDX) return reply(200, { total: 0, agents: [] });
     if (u.pathname.startsWith('/ti/')) return reply(200, u.pathname.endsWith('part0.json') ? rows.slice(0, 3) : rows.slice(3));
     if (url.startsWith(PAY)) { priced.push(u.searchParams.get('url')); return reply(402, { x402Version: 2, accepts: [{ scheme: 'exact', network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', asset: 'CCD', amount: '21000000', payTo: '3h5F' }] }); }
+    if (u.pathname === '/openapi.json') return reply(404, {});
     asked.push(`${u.host}${u.pathname}`);
     if (u.host === 'b.example') return reply(402, offer('20000', '0xB', { bazaar: { info: { input: { type: 'http', method: 'GET', queryParams: { q: 'concordium', limit: 3 } } } } }));
     return reply(402, offer('10000', '0xA'));
@@ -171,4 +172,34 @@ test('discoverOffers catalog (Trust Index): steady, cheap Base endpoints of othe
   const again = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, maxCcd: 30, catalogUrls: ['https://ti.example/ti/part0.json', 'https://ti.example/ti/part1.json'], catalogSeed: 7, catalogPick: 1 });
   const other = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, maxCcd: 30, catalogUrls: ['https://ti.example/ti/part0.json', 'https://ti.example/ti/part1.json'], catalogSeed: 7, catalogPick: 1 });
   assert.deepEqual(again.offers.map((o) => o.url), other.offers.map((o) => o.url), 'the same seed picks the same handful');
+});
+
+test('discoverOffers catalog (Trust Index): a row whose 402 or OpenAPI says it needs input is skipped, not paid for a 400', async () => {
+  const G = 'g'.repeat(30);
+  const row = (host, path) => ({ url: `https://${host}${path}`, host, payable: true, verdict: 'go', history: G, price_usd: 0.005 });
+  const rows = [row('post.example', '/v1/similar'), row('query.example', '/v1/find'), row('filled.example', '/v1/find'), row('says.example', '/v1/go'), row('plain.example', '/v1/price'), row('nodoc.example', '/v1/x')];
+  const specs = {
+    'post.example': { paths: { '/v1/similar': { post: { requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } } } } } },
+    'query.example': { paths: { '/v1/find': { get: { parameters: [{ name: 'q', in: 'query', required: true }] } } } },
+    'filled.example': { paths: { '/v1/find': { get: { parameters: [{ name: 'q', in: 'query', required: true }] } } } },
+    'plain.example': { paths: { '/v1/price': { get: { parameters: [{ name: 'X-Trace', in: 'header', required: true }] } } } },
+  };
+  const logs = [];
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.origin === IDX) return reply(200, { total: 0, agents: [] });
+    if (u.pathname.startsWith('/ti/')) return reply(200, u.pathname.endsWith('part0.json') ? rows : []);
+    if (url.startsWith(PAY)) return reply(402, { x402Version: 2, accepts: [{ scheme: 'exact', network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', asset: 'CCD', amount: '20000000', payTo: '3h5F' }] });
+    if (u.pathname === '/openapi.json') return specs[u.host] ? reply(200, specs[u.host]) : reply(404, {});
+    if (u.host === 'filled.example') return reply(402, offer('5000', '0xF', { bazaar: { info: { input: { type: 'http', method: 'GET', queryParams: { q: 'ccd' } } } } }));
+    if (u.host === 'says.example') return reply(402, offer('5000', '0xS', { bazaar: { info: { input: { type: 'http', method: 'POST', bodyType: 'json' } } } }));
+    return reply(402, offer('5000', '0xA'));
+  };
+  const out = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, maxCcd: 30, catalogUrls: ['https://ti.example/ti/part0.json'], catalogSeed: 3, catalogPick: 6, log: (m) => logs.push(m) });
+  const hosts = out.offers.map((o) => new URL(o.url).host).sort();
+  assert.deepEqual(hosts, ['filled.example', 'nodoc.example', 'plain.example'], 'documented needs filled by the 402, header-only needs, or nothing documented: bought');
+  assert.ok(logs.some((m) => /post\.example.*skipped, its OpenAPI has no GET/.test(m)));
+  assert.ok(logs.some((m) => /query\.example.*skipped, its OpenAPI requires the query parameter q/.test(m)));
+  assert.ok(logs.some((m) => /says\.example.*skipped, its 402 says POST/.test(m)));
+  assert.equal(out.offers.find((o) => o.url.includes('filled.example')).url, 'https://filled.example/v1/find?q=ccd');
 });

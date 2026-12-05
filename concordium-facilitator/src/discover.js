@@ -72,6 +72,23 @@ export async function discoverOffers({
   const own = new Set(ownPayTo.map((a) => a.toLowerCase()));
   const get = (url, init = {}) => fetchImpl(url, { ...init, headers: { accept: 'application/json', 'user-agent': 'fizzl-procure/1 (buys x402 services in CCD)', ...(init.headers || {}) }, signal: AbortSignal.timeout(timeoutMs) });
   const json = async (url) => { try { const r = await get(url); return r.ok ? await r.json() : null; } catch { return null; } };
+  // What the seller's own OpenAPI (at its origin) says a call to this URL needs; one fetch per origin. A reason when the
+  // path is documented but not for this method, or with a required body or parameter the URL (with the 402's example
+  // query parameters) doesn't carry; null when nothing is documented or nothing is missing.
+  const specs = new Map();
+  async function inputNeeded(url, method, exampleQuery) {
+    const u = new URL(url);
+    if (!specs.has(u.origin)) specs.set(u.origin, json(`${u.origin}/openapi.json`));
+    const doc = await specs.get(u.origin);
+    const ops = doc?.paths?.[u.pathname];
+    if (!ops || typeof ops !== 'object') return null;
+    const op = ops[method.toLowerCase()];
+    if (!op) return `its OpenAPI has no ${method} for ${u.pathname}`;
+    if (op.requestBody?.required) return `its OpenAPI requires a request body`;
+    const have = new Set([...u.searchParams.keys(), ...Object.keys(exampleQuery && typeof exampleQuery === 'object' ? exampleQuery : {})]);
+    const missing = [...(ops.parameters || []), ...(op.parameters || [])].find((p) => p?.required && p.in !== 'header' && !(p.in === 'query' && have.has(p.name)));
+    return missing ? `its OpenAPI requires the ${missing.in} parameter ${missing.name}` : null;
+  }
   const seen = { agents: 0, cards: 0, services: 0, operations: 0, x402: 0, offers: 0 };
   // The body a seller's MCP tool describes for its paid call (a tool with an x402 `payment` argument), filled in.
   const mcpCache = new Map();
@@ -197,6 +214,13 @@ export async function discoverOffers({
       return;
     }
     const input = pr.extensions?.bazaar?.info?.input;
+    // A Trust Index row is only a URL that answered 402 to a bare GET. A seller that asks for input before it serves
+    // would take the payment and answer 400 (x402-trust.com/v1/similar, 4 Dec 2026: POST with a required body), so the
+    // row is skipped when its 402 or the seller's own OpenAPI says the call needs what a bare GET doesn't send.
+    if (op.source === 'trust-index') {
+      const why = String(input?.method || '').toUpperCase() === 'POST' ? 'its 402 says POST' : await inputNeeded(op.url, op.method, input?.queryParams);
+      if (why) { log(`${op.url}: skipped, ${why}`); return; }
+    }
     const body = op.method === 'POST' && input?.body && typeof input.body === 'object' && !unusable(input.body) ? JSON.stringify(input.body) : op.body;
     // A GET whose 402 publishes example query parameters (bazaar input.queryParams) is bought with them.
     let url = op.url;
