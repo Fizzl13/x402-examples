@@ -16,7 +16,7 @@ node self-check.mjs --json             # machine-readable
 
 ## What it checks
 
-For each of the 48 transactions on the proof page it calls `GetBlockItemStatus` and then `GetBlockInfo` for the
+For each of the 49 transactions on the proof page it calls `GetBlockItemStatus` and then `GetBlockInfo` for the
 transaction's block. A transaction passes when:
 
 - it is finalized and succeeded;
