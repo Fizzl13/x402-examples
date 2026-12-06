@@ -461,7 +461,8 @@ def read_back(cfg, entry, settlement):
     if allowed is not None and int(str(j.get("amount") or 0)) > int(allowed):
         problems.append(f"it paid {j.get('amount')} microCCD, more than the {allowed} the guard checked")
     memo = memo_text(j.get("memo"))
-    note = "with a provable receipt in its memo" if memo and memo.startswith("x402r:") else "without a provable receipt in its memo"
+    # The fingerprint alone (before 5 Dec 2026) or inside the facilitator's readable line ("Fizzl Pay · … · receipt x402r:…").
+    note = "with a provable receipt in its memo" if memo and re.search(r"x402r:[0-9a-f]{64}", memo) else "without a provable receipt in its memo"
     return problems, f"Concordium payment {tx[:12]}… read back from the chain: to a checked payee, {note}"
 
 

@@ -15,13 +15,14 @@
 // and REFUND_PER_DAY refunds a UTC day (default 10).
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry, buildBasicAccountSigner } from '@concordium/web-sdk';
-import { CborMemo } from '@concordium/web-sdk/plt';
 import { submittedOf, verifySubmitted } from './sponsor-first.js';
 import { receiptOf, refundMemo } from './receipt.js';
+import { cborText, refundLine } from './memo-line.js';
 
 const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
 const NET_NAME = { 'ccd:9dd9ca4d19e9393877d2c44b70f89acb': 'mainnet', 'ccd:4221332d34e1694168c2a0c0b3fd0f27': 'testnet' };
-const ccdMemo = (text) => new DataBlob(Buffer.from(CborMemo.toCBOR(CborMemo.fromString(text))));
+// One readable CBOR text line with the refund's fingerprint in it (src/memo-line.js).
+const ccdMemo = (text) => new DataBlob(cborText(refundLine(text)));
 const digest = (s) => createHash('sha256').update(String(s)).digest();
 
 // The refund settings from the environment, or null (off) when any is missing or malformed.
