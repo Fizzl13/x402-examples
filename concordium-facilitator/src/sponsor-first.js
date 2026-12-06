@@ -39,8 +39,9 @@ const isCcd = (asset) => typeof asset === 'string' && asset.toUpperCase() === 'C
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 export const memoFor = (ticket) => `${MEMO_PREFIX}${sha256(ticket)}`;
 // CCD memos are a DataBlob holding one plain CBOR text string, the readable line of src/memo-line.js (since 5 Dec
-// 2026; before, the fingerprint alone, CBOR-wrapped as a PLT memo is). memoText reads both, and a PLT memo, and
-// returns the fingerprint in it (x402r:/x402:/x402refund: + 64 hex), or the text when it holds none.
+// 2026; before, the fingerprint alone, CBOR-wrapped as a PLT memo is). A PLT memo holds the same line since 6 Dec 2026.
+// memoText reads all of them and returns the fingerprint in it (x402r:/x402:/x402refund: + 64 hex), or the text when
+// it holds none.
 const ccdMemo = (text) => new DataBlob(cborText(text));
 export function memoText(hexOrMemo) {
   try {
@@ -72,7 +73,7 @@ export async function preparePayment({ requirements: req, sender, sponsor, spons
   } else {
     if (!token) throw Object.assign(new Error('no such token'), { reason: 'invalid_exact_asset_mismatch' });
     if (token.paused) throw Object.assign(new Error('the token is paused'), { reason: 'invalid_payload' });
-    const op = { transfer: { amount: TokenAmount.create(BigInt(req.amount), token.decimals), recipient: CborAccountAddress.fromAccountAddress(to), memo: CborMemo.fromString(memo) } };
+    const op = { transfer: { amount: TokenAmount.create(BigInt(req.amount), token.decimals), recipient: CborAccountAddress.fromAccountAddress(to), memo: CborMemo.fromString(paymentLine(memo, resource)) } };
     tx = Transaction.tokenUpdate(createTokenUpdatePayload(TokenId.fromString(req.asset), op));
   }
   const expiry = Math.floor(now / 1000) + Math.min(Number(req.maxTimeoutSeconds) || 120, MAX_EXPIRY_SECONDS);
