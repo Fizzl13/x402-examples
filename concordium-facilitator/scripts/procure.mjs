@@ -101,6 +101,20 @@ if (NETWORK === TESTNET && !DISCOVER) {
   facilitators = [facBase];
   closers.push(() => fac.close(), () => shop.close());
 }
+// PREFER_TOKENS (testnet discovery; Frits, 6 Dec 2026: "Geef de voorkeur aan PLT tokens om mee te betalen zoals EURQ
+// anders ccd"): "EURQ:1,EUDemo:1,…", the PLT tokens the agent pays in before CCD, in that order, each with its most a
+// payment. A token is used only when the seller takes it and the account holds enough (the wallet proxy's balance);
+// the pay guard holds it to the owner's pinned rules like CCD.
+const { tokenPrefs } = await import('../src/discover.js');
+const tokens = NETWORK === TESTNET ? tokenPrefs(process.env.PREFER_TOKENS, Number(process.env.MAX_CCD?.trim() || '1')) : {};
+const WALLET_PROXY = NETWORK === MAINNET ? 'https://wallet-proxy.mainnet.concordium.software' : 'https://wallet-proxy.testnet.concordium.com';
+async function tokenBalance(account, id) {
+  const r = await fetch(`${WALLET_PROXY}/v2/accBalance/${account}`, { signal: AbortSignal.timeout(10000) });
+  if (!r.ok) return null;
+  const t = ((await r.json())?.finalizedBalance?.accountTokens || []).find((x) => x?.token?.tokenId === id);
+  const b = t?.tokenAccountState?.balance;
+  return b && /^\d+$/.test(String(b.value)) ? { value: BigInt(b.value), decimals: Number(b.decimals) } : null;
+}
 let discovery = null;
 if (DISCOVER) {
   const { discoverOffers } = await import('../src/discover.js');
@@ -113,21 +127,21 @@ if (DISCOVER) {
   const hour = Math.floor(Date.now() / 3_600_000);
   const TI = 'https://raw.githubusercontent.com/Fizzl13/x402-doctor/trust-data/views/networks/eip155_3a8453';
   const catalog = !direct && process.env.CATALOG?.trim() === 'trust-index' ? { catalogUrls: [`${TI}.part0.json`, `${TI}.part1.json`], catalogSeed: hour } : {};
-  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', direct, maxCcd, ownPayTo, ...(direct ? { maxOperations: 150 } : {}), ...catalog, log: (m) => console.log(`     ${m}`) });
+  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', direct, maxCcd, ownPayTo, ...(direct ? { maxOperations: 150, tokens } : {}), ...catalog, log: (m) => console.log(`     ${m}`) });
   const pick = found.offers.length ? Number(process.env.PICK?.trim() || Math.floor(Date.now() / 3_600_000)) % found.offers.length : -1;
   const chosen = found.offers[pick] || null;
-  const brief = (o) => o && { agent: o.agent, ...(o.source ? { source: o.source } : {}), method: o.method, url: o.url, ...(o.usd != null ? { usd: o.usd } : {}), ccd: o.ccd, ...(o.sponsor ? { sponsor: o.sponsor } : {}) };
-  discovery = { network: direct ? 'testnet (paid in CCD directly)' : 'mainnet (paid in CCD through Fizzl Pay)', seen: found.seen, offers: found.offers.map(brief), refused: found.refused, chosen: brief(chosen), ...(chosen?.body ? { body: JSON.parse(chosen.body) } : {}) };
-  const price = chosen ? `${chosen.usd != null ? `$${chosen.usd}, ` : ''}${chosen.ccd} CCD` : '';
+  const brief = (o) => o && { agent: o.agent, ...(o.source ? { source: o.source } : {}), method: o.method, url: o.url, ...(o.usd != null ? { usd: o.usd } : {}), ccd: o.ccd, ...(o.options ? { pays_in: o.options.map((x) => `${x.price} ${x.asset}`) } : {}), ...(o.sponsor ? { sponsor: o.sponsor } : {}) };
+  discovery = { network: direct ? `testnet (paid directly, ${Object.keys(tokens).length ? `${Object.keys(tokens).join(', ')} before CCD` : 'in CCD'})` : 'mainnet (paid in CCD through Fizzl Pay)', seen: found.seen, offers: found.offers.map(brief), refused: found.refused, chosen: brief(chosen), ...(chosen?.body ? { body: JSON.parse(chosen.body) } : {}) };
+  const price = chosen ? (chosen.options ? chosen.options.map((x) => `${x.price} ${x.asset}`).join(' or ') : `${chosen.usd != null ? `$${chosen.usd}, ` : ''}${chosen.ccd} CCD`) : '';
   if (found.seen.catalog) console.log(`trust index: ${found.seen.catalog.endpoints} Base endpoints, ${found.seen.catalog.steady} payable with a go on each of 30 days within $0.10, ${found.seen.catalog.hosts} hosts, ${found.seen.catalog.asked} asked this run`);
-  console.log(`registry: ${found.seen.agents} agents, ${found.seen.cards} cards, ${found.seen.x402} x402 services of others, ${found.seen.offers} payable in CCD within ${maxCcd} CCD${chosen ? `; buying ${chosen.agent != null ? `agent #${chosen.agent}'s` : 'from the Trust Index:'} ${chosen.method} ${chosen.url} (${price})` : '; nothing to buy'}`);
+  console.log(`registry: ${found.seen.agents} agents, ${found.seen.cards} cards, ${found.seen.x402} x402 services of others, ${found.seen.offers} payable ${direct && Object.keys(tokens).length ? `in ${Object.keys(tokens).join(', ')} or CCD within the limits` : `in CCD within ${maxCcd} CCD`}${chosen ? `; buying ${chosen.agent != null ? `agent #${chosen.agent}'s` : 'from the Trust Index:'} ${chosen.method} ${chosen.url} (${price})` : '; nothing to buy'}`);
   if (chosen) targets = [direct ? `${chosen.method} ${chosen.url} ${chosen.body ?? ''}`.trim() : `POST ${chosen.via} ${chosen.body ?? ''}`.trim()];
 }
 if (!targets.length && !discovery) targets = ['POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT'];
 
 // Other sellers' x402 exact scheme (no mandate): the kit signs as the sender, the seller's facilitator submits.
 const exactParts = !mandate && kitParts ? { signOnly: kitParts.signOnly, nonceOf: (a) => node.nextNonce(a) } : {};
-const agent = createProcurer({ mandate, payer: PAYER, network: NETWORK, global, dayTotal, send, facilitators, budget, ...exactParts });
+const agent = createProcurer({ mandate, payer: PAYER, network: NETWORK, global, dayTotal, send, facilitators, budget, ...exactParts, ...(Object.keys(tokens).length ? { tokens, tokenBalance } : {}) });
 console.log(`agent ${PAYER.slice(0, 8)}… buys ${targets.length} target(s) in CCD on ${NETWORK === MAINNET ? 'mainnet' : 'testnet'}, budget ${Number(budget) / 1e6} CCD, ${mandate ? `mandate ${Number(mandate.values.maxPerPayment) / 1e6} CCD a payment and ${Number(mandate.values.maxPerDay) / 1e6} CCD a day` : 'limits: the rules pinned in its card (pay guard)'}${KIT ? ', signing with ccd-agent-kit' : ''}`);
 const results = [];
 for (const line of targets) {
@@ -142,8 +156,10 @@ for (const line of targets) {
     r = err?.name === 'GuardRefusal' ? { url, status: 'refused-by-guard', decision: err.decision, reason: err.message } : { url, status: 'error', reason: String(err?.message || err) };
   }
   results.push(r);
-  const what = r.tx ? ` ${r.amount_ccd} CCD, tx ${scan}${r.tx}` : r.amount_ccd ? ` ${r.amount_ccd} CCD` : '';
+  const paidIn = r.amount_token ? `${r.amount_token} ${r.asset}` : r.amount_ccd ? `${r.amount_ccd} CCD` : '';
+  const what = r.tx ? ` ${paidIn}, tx ${scan}${r.tx}` : paidIn ? ` ${paidIn}` : '';
   console.log(`${r.status === 'delivered' ? 'ok  ' : '--  '} ${r.status}${what} :: ${url}${r.reason ? ` (${r.reason})` : ''}${r.mandate ? ` [mandate ${r.mandate.status}]` : ''}`);
+  if (r.passed_over?.length) console.log(`     not paid in a PLT token: ${r.passed_over.join('; ')}`);
 }
 // One over the mandate, on purpose: the agent refuses itself before anything is signed.
 const over = mandate ? String(BigInt(mandate.values.maxPerPayment) + 1n) : String(BigInt(Math.round(Number(process.env.OVER_CCD?.trim() || '100') * 1e6)));
@@ -167,8 +183,9 @@ if (kitParts) {
   if (v && v.decision !== 'allow') { results.push({ status: 'refused-by-guard', amount: over, decision: v.decision, reason: v.reason, on_purpose: true }); console.log(`ok   ${Number(over) / 1e6} CCD (over the pinned limit, on purpose): the pay guard said ${v.decision}: ${v.reason}`); }
   else { console.log(`FAIL ${Number(over) / 1e6} CCD over the pinned limit was not refused by the pay guard`); process.exitCode = 1; }
 }
-console.log(`spent this run: ${Number(agent.spent) / 1e6} CCD`);
-writeFileSync(process.env.PROCURE_OUT || 'procure-result.json', JSON.stringify({ network: NETWORK, agent: PAYER, mandate: Boolean(mandate), signer: KIT ? 'ccd-agent-kit' : 'key', at: new Date().toISOString(), spent_ccd: Number(agent.spent) / 1e6, ...(discovery ? { discovery } : {}), results }, null, 2));
+const spentTokens = Object.entries(agent.spentTokens || {}).map(([id, v]) => ({ id, atomic: String(v) }));
+console.log(`spent this run: ${Number(agent.spent) / 1e6} CCD${spentTokens.length ? ` and ${spentTokens.map((t) => `${t.atomic} atomic ${t.id}`).join(', ')}` : ''}`);
+writeFileSync(process.env.PROCURE_OUT || 'procure-result.json', JSON.stringify({ network: NETWORK, agent: PAYER, mandate: Boolean(mandate), signer: KIT ? 'ccd-agent-kit' : 'key', at: new Date().toISOString(), spent_ccd: Number(agent.spent) / 1e6, ...(spentTokens.length ? { spent_tokens: spentTokens } : {}), ...(discovery ? { discovery } : {}), results }, null, 2));
 for (const c of closers) c();
 // Red on anything that did not buy what it was sent for: an error, no delivery, or a refusal (the deliberate over-the-mandate one aside).
 if (results.some((r) => ['error', 'not-delivered', 'refused-by-facilitator'].includes(r.status) || (['refused-by-agent', 'refused-by-guard'].includes(r.status) && !r.on_purpose))) process.exitCode = 1;

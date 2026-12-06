@@ -140,3 +140,16 @@ test('signOnly: an unsponsored-yet transaction (the x402 exact scheme), guard fi
   assert.deepEqual(calls.map((c) => c[0]), ['sync_account_credentials', 'sign_transaction']);
   assert.deepEqual(asked, ['PreToolUse', 'PostToolUse']);
 });
+
+test('kitHexOf: a PLT token transfer (the agent paying in EUDemo, 6 Dec 2026) goes to the kit like a CCD one', async () => {
+  const { AccountAddress, SequenceNumber, TransactionExpiry } = await import('@concordium/web-sdk');
+  const { CborAccountAddress, TokenAmount, TokenId, createTokenUpdatePayload } = await import('@concordium/web-sdk/plt');
+  const { kitHexOf: hexOf } = await import('../src/kit-signer.js');
+  const to = AccountAddress.fromBase58('4J2SFgeVrLHVqPkb3dczpYKP99wFMm7FDFp3fEPwXMff3ieLi2');
+  const tx = Transaction.tokenUpdate(createTokenUpdatePayload(TokenId.fromString('EUDemo'), { transfer: { amount: TokenAmount.create(400000n, 6), recipient: CborAccountAddress.fromAccountAddress(to) } }))
+    .addMetadata({ sender: AccountAddress.fromBase58('3acKWtGJQuFqoDgt16ghwvrcEVSQygj67fynVWaAKbmnEHaWeZ'), nonce: SequenceNumber.create(105n), expiry: TransactionExpiry.fromEpochSeconds(2000000000n) })
+    .addSponsor(AccountAddress.fromBase58('3p6DTnSwRwczJL5JxmB89jveUFJq6x6npc1azREG7bzXvQiP6c')).build();
+  const { transactionHex } = hexOf(JSON.parse(JSON.stringify(Transaction.toJSON(tx), (k, v) => (typeof v === 'bigint' ? Number(v) : v))));
+  assert.ok(transactionHex.includes(Buffer.from('EUDemo').toString('hex')));
+  assert.ok(transactionHex.includes(Buffer.from('transfer').toString('hex')));
+});
