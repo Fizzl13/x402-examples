@@ -1,9 +1,10 @@
 // Readable memos (5 Dec 2026, Frits: "Fizzl Pay in tekst zichtbaarder maken als er een transactie wordt gedaan"). A CCD
 // transfer's memo used to be the receipt fingerprint alone, CBOR-wrapped as a PLT memo is (tag 24 around a byte
-// string), and explorers and wallets showed it as hex. Now a CCD memo is one plain CBOR text string, which explorers
-// and the Concordium wallets show as text:
-//   "Fizzl Pay · x402 payment · fee paid by Fizzl · receipt x402r:<sha256>"
-//   "Refund from Fizzl · the paid call brought nothing back · x402refund:<sha256>"
+// string), and explorers and wallets showed it as hex. Now a CCD memo is one plain CBOR text string holding a small
+// JSON object. CCDScan decodes the CBOR text and its site shows it only when the text parses as a JSON object (a plain
+// line showed as "(unrecognized CBOR format: ...)", 6 Dec 2026), so:
+//   {"Fizzl Pay":"x402 payment","fee":"paid by Fizzl","receipt":"x402r:<sha256>"}
+//   {"Refund from Fizzl":"the paid call brought nothing back","receipt":"x402refund:<sha256>"}
 // The fingerprint stays in it whole, so a receipt still proves the payment. Every reader takes the fingerprint out of
 // the text (memoToken), so old memos (the fingerprint alone) and new ones read the same. Token (PLT) transfers keep
 // the fingerprint alone: their memo is CBOR-wrapped by the protocol and shows as hex anyway.
@@ -21,16 +22,19 @@ export const memoToken = (text) => (typeof text === 'string' ? (text.match(TOKEN
 function serviceOf(resource) {
   try {
     const u = new URL(String(resource));
-    if (u.hostname === 'buy.fizzl.eu') return 'Fizzl Pay · x402 payment';
-    if (/(^|\.)fizzl\.eu$/.test(u.hostname) && u.pathname.startsWith('/c/')) return 'Fizzl Checkout · payment';
+    if (u.hostname === 'buy.fizzl.eu') return ['Fizzl Pay', 'x402 payment'];
+    if (/(^|\.)fizzl\.eu$/.test(u.hostname) && u.pathname.startsWith('/c/')) return ['Fizzl Checkout', 'payment'];
   } catch { /* no resource */ }
-  return 'x402 payment';
+  return ['x402 payment', 'through Fizzl'];
 }
 
-// The memo line for a payment with this fingerprint, for the paid resource's URL (or null).
-export const paymentLine = (token, resource) => `${serviceOf(resource)} · fee paid by Fizzl · receipt ${token}`;
+// The memo text for a payment with this fingerprint, for the paid resource's URL (or null): a compact JSON object.
+export const paymentLine = (token, resource) => {
+  const [name, what] = serviceOf(resource);
+  return JSON.stringify({ [name]: what, fee: 'paid by Fizzl', receipt: token });
+};
 
-export const refundLine = (token) => `Refund from Fizzl · the paid call brought nothing back · ${token}`;
+export const refundLine = (token) => JSON.stringify({ 'Refund from Fizzl': 'the paid call brought nothing back', receipt: token });
 
 // One CBOR text string (major type 3): what explorers and wallets decode and show as text.
 export function cborText(text) {

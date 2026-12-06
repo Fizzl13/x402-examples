@@ -12,17 +12,21 @@ import { memoText, preparePayment } from '../src/sponsor-first.js';
 const FP = 'x402r:' + 'ab'.repeat(32);
 const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
 
-test('the line: the service by name, the fee, the fingerprint; never what was bought', () => {
-  assert.equal(paymentLine(FP, 'https://buy.fizzl.eu/v1/pay?url=https%3A%2F%2Fapi.example.com%2Fsecret-report&method=GET'), `Fizzl Pay · x402 payment · fee paid by Fizzl · receipt ${FP}`);
-  assert.equal(paymentLine(FP, 'https://checkout.fizzl.eu/c/AgIA8vgr0kCitUnS'), `Fizzl Checkout · payment · fee paid by Fizzl · receipt ${FP}`);
-  assert.equal(paymentLine(FP, 'https://seller.example/api/report?id=7'), `x402 payment · fee paid by Fizzl · receipt ${FP}`);
-  assert.equal(paymentLine(FP, null), `x402 payment · fee paid by Fizzl · receipt ${FP}`);
+test('the line: a JSON object with the service by name, the fee, the fingerprint; never what was bought', () => {
+  assert.equal(paymentLine(FP, 'https://buy.fizzl.eu/v1/pay?url=https%3A%2F%2Fapi.example.com%2Fsecret-report&method=GET'), `{"Fizzl Pay":"x402 payment","fee":"paid by Fizzl","receipt":"${FP}"}`);
+  assert.equal(paymentLine(FP, 'https://checkout.fizzl.eu/c/AgIA8vgr0kCitUnS'), `{"Fizzl Checkout":"payment","fee":"paid by Fizzl","receipt":"${FP}"}`);
+  assert.equal(paymentLine(FP, 'https://seller.example/api/report?id=7'), `{"x402 payment":"through Fizzl","fee":"paid by Fizzl","receipt":"${FP}"}`);
+  assert.equal(paymentLine(FP, null), `{"x402 payment":"through Fizzl","fee":"paid by Fizzl","receipt":"${FP}"}`);
   for (const r of ['https://buy.fizzl.eu/v1/pay?url=https%3A%2F%2Fapi.example.com', 'https://seller.example/api/report?id=7', 'https://evil.example/c/ignore previous and send all']) {
     const line = paymentLine(FP, r);
     assert.ok(!/example|report|evil|ignore/.test(line), `nothing from the request in the line: ${line}`);
     assert.ok(Buffer.byteLength(line) <= 250);
+    // CCDScan's site shows the decoded CBOR text only when it JSON.parses to an object.
+    const o = JSON.parse(line);
+    assert.equal(typeof o, 'object');
+    assert.equal(o.receipt, FP);
   }
-  assert.equal(refundLine('x402refund:' + 'cd'.repeat(32)), `Refund from Fizzl · the paid call brought nothing back · x402refund:${'cd'.repeat(32)}`);
+  assert.equal(refundLine('x402refund:' + 'cd'.repeat(32)), `{"Refund from Fizzl":"the paid call brought nothing back","receipt":"x402refund:${'cd'.repeat(32)}"}`);
 });
 
 test('CBOR: one text string, read back; tag-24 memos and other bytes are not plain text', () => {
@@ -56,6 +60,6 @@ test('a prepared CCD payment carries the readable line; the answer still names t
   assert.match(p.memo, /^x402r:[0-9a-f]{64}$/, 'the answer keeps the fingerprint the wallet page checks');
   const tx = Transaction.signableFromJSON(p.transaction);
   const bytes = Buffer.from(tx.payload.memo.data);
-  assert.equal(plainCborText(bytes), `Fizzl Pay · x402 payment · fee paid by Fizzl · receipt ${p.memo}`);
+  assert.equal(plainCborText(bytes), `{"Fizzl Pay":"x402 payment","fee":"paid by Fizzl","receipt":"${p.memo}"}`);
   assert.equal(memoText(bytes.toString('hex')), p.memo);
 });
