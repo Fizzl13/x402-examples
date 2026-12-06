@@ -6,8 +6,9 @@
 //   {"Fizzl Pay":"x402 payment","fee":"paid by Fizzl","receipt":"x402r:<sha256>"}
 //   {"Refund from Fizzl":"the paid call brought nothing back","receipt":"x402refund:<sha256>"}
 // The fingerprint stays in it whole, so a receipt still proves the payment. Every reader takes the fingerprint out of
-// the text (memoToken), so old memos (the fingerprint alone) and new ones read the same. Token (PLT) transfers keep
-// the fingerprint alone: their memo is CBOR-wrapped by the protocol and shows as hex anyway.
+// the text (memoToken), so old memos (the fingerprint alone) and new ones read the same. Token (PLT) transfers carry the
+// same line since 6 Dec 2026 (the first VCHF payment showed only the fingerprint): CborMemo.fromString wraps it as the
+// protocol wants, and the text inside is the same JSON object.
 //
 // The line is built from fixed words and the fingerprint only, never from text in a request, so nobody can write their
 // own words into a memo that our sponsor signs.

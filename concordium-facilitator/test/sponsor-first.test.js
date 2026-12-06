@@ -312,3 +312,17 @@ test('fee credit: a prepared payment is settled even when it used the seller\'s 
     assert.equal(next.error, 'seller_fee_credit_needed');
   } finally { await s.close(); }
 });
+
+test('a token (PLT) payment carries the same readable line as a CCD one, and still verifies', async () => {
+  const node = chain();
+  const r = req();
+  const resource = 'https://checkout.fizzl.eu/c/demo';
+  const p = await preparePayment({ requirements: r, sender: buyer.address, sponsor: sponsor.address, sponsorSigner: sponsor.signer, nonce: 4n, token: { decimals: 6 }, now: NOW, resource });
+  const tx = Transaction.signableFromJSON(p.transaction);
+  const text = String(CborMemo.parse(parseTokenUpdatePayload(tx.payload).operations[0].transfer.memo));
+  assert.deepEqual(JSON.parse(text), { 'Fizzl Checkout': 'payment', fee: 'paid by Fizzl', receipt: p.memo });
+  assert.equal(memoText(parseTokenUpdatePayload(tx.payload).operations[0].transfer.memo), p.memo);
+  const { hash } = await node.walletSends(p.transaction);
+  const v = await verifySubmitted({ requirements: r, payload: { submittedTransaction: { hash, ticket: p.ticket, resource } }, sponsor: sponsor.address, node, now: NOW });
+  assert.equal(v.isValid, true);
+});
