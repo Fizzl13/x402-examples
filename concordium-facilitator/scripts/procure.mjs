@@ -142,7 +142,7 @@ if (!targets.length && !discovery) targets = ['POST https://buy.fizzl.eu/v1/pay?
 // Other sellers' x402 exact scheme (no mandate): the kit signs as the sender, the seller's facilitator submits.
 const exactParts = !mandate && kitParts ? { signOnly: kitParts.signOnly, nonceOf: (a) => node.nextNonce(a) } : {};
 const agent = createProcurer({ mandate, payer: PAYER, network: NETWORK, global, dayTotal, send, facilitators, budget, ...exactParts, ...(Object.keys(tokens).length ? { tokens, tokenBalance } : {}) });
-console.log(`agent ${PAYER.slice(0, 8)}… buys ${targets.length} target(s) in CCD on ${NETWORK === MAINNET ? 'mainnet' : 'testnet'}, budget ${Number(budget) / 1e6} CCD, ${mandate ? `mandate ${Number(mandate.values.maxPerPayment) / 1e6} CCD a payment and ${Number(mandate.values.maxPerDay) / 1e6} CCD a day` : 'limits: the rules pinned in its card (pay guard)'}${KIT ? ', signing with ccd-agent-kit' : ''}`);
+console.log(`agent ${PAYER.slice(0, 8)}… buys ${targets.length} target(s) ${Object.keys(tokens).length ? `in ${Object.keys(tokens).join(', ')} when it can, else CCD` : 'in CCD'} on ${NETWORK === MAINNET ? 'mainnet' : 'testnet'}, budget ${Number(budget) / 1e6} CCD, ${mandate ? `mandate ${Number(mandate.values.maxPerPayment) / 1e6} CCD a payment and ${Number(mandate.values.maxPerDay) / 1e6} CCD a day` : 'limits: the rules pinned in its card (pay guard)'}${KIT ? ', signing with ccd-agent-kit' : ''}`);
 const results = [];
 for (const line of targets) {
   const m = /^(?:(GET|POST|PUT)\s+)?(\S+)(?:\s+(.+))?$/i.exec(line);
