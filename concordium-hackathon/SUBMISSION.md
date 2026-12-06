@@ -78,6 +78,11 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
   most 0.01 CCD a payment. Both times 0.001 CCD was signed by the kit and finalized (mainnet [e406bc46…](https://ccdexplorer.io/mainnet/transaction/e406bc469a619fccb4974e3cc1697def8e9503b5066b056c7b812337f182fa6c),
   testnet [f96cd348…](https://ccdexplorer.io/testnet/transaction/f96cd3481e9ef2c6de7da3090a6593e502f77d130f95bef74892a972811e010a)); 0.02 CCD never got a signature: the pay guard stopped `sign_transaction` with "above the
   0.01 CCD per payment the owner pinned". The runs' reports: [mainnet](https://github.com/Fizzl13/x402-examples/blob/main/concordium-pay-guard/live/run-2026-12-03-mainnet.json), [testnet](https://github.com/Fizzl13/x402-examples/blob/main/concordium-pay-guard/live/run-2026-12-03.json).
+- **PLT tokens first, CCD otherwise.** Since 6 Dec our buying agents pay in a PLT token when the seller takes one:
+  EURQ first, then EUDemo, VCHF or USDR, and CCD when no token fits. Each token has its own limit in the rules the owner
+  pinned with the agent's card (testnet #1698: 1 a payment, 5 a day; mainnet #5696: EURQ 25 a payment next to
+  CCD 30), and the pay guard holds every signature to them. A token the rules refuse falls back to CCD. Today no seller
+  in the registry takes a PLT and EURQ isn't on mainnet yet, so they still pay CCD.
 - **Fizzl Checkout** ([checkout.fizzl.eu](https://checkout.fizzl.eu/checkout); screenshots on
   [fizzl.eu/checkout](https://fizzl.eu/checkout)).
   - A seller makes a pay link in a minute and can require facts the buyer must prove.
@@ -115,7 +120,7 @@ All transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidenc
 | A2A (Agent2Agent) | x402 Doctor (agent #5120) answers A2A at `https://x402-doctor.fizzl.eu/a2a` (`message/send`, `tasks/get`). Paid checks are paid with x402 inside the A2A task (a2a-x402). The A2A interface is in its Agent Card, pinned on chain on 3 Dec |
 | x402 on Concordium (`scheme_exact_concordium`) | The facilitator's `/verify` and `/settle`. x402's own `@x402/concordium` client pays through it unchanged |
 | Sponsored transactions | The buyer pays no fee. The owner's mandate and its revocation are sponsored too |
-| Protocol-Level Tokens (PLTs, tokens built into the chain) | Paid in a PLT with an allow-list on testnet (EUDemo), and in CCD on mainnet. Pause and allow lists are checked before signing |
+| Protocol-Level Tokens (PLTs, tokens built into the chain) | Paid in a PLT on testnet: EUDemo (with an allow list) and VNX's Swiss franc VCHF through a Checkout pay link; in CCD on mainnet. Our buying agents pay in a PLT before CCD when the seller takes one, within a per-token limit their owner pinned. Pause and allow lists are checked before signing, and the memo reads as text on the explorers |
 | Concordium ID (Verify and Access) | Zero-knowledge facts about the person behind a seller or a buyer: adult, EU resident, document valid |
 | CIS-8 (keys on other chains) and CIS-4 (credentials) | CIS-8: a Base or Stellar key bound to the owner. CIS-4: the owner's spending mandate, which the owner can revoke |
 | RegisterData | The daily anchor of the Trust Index (about 139,000 x402 endpoints), so a seller's record on any day can be proven |
