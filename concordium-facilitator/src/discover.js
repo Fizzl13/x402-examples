@@ -21,6 +21,12 @@
 // asked too (a seller without OpenAPI), and when the card names an MCP endpoint whose tool takes an x402 `payment`,
 // that tool's input schema gives the body (filled in: a question and an answer about agent registries; a seller that
 // refuses it before the 402 is left out).
+// PLT tokens first (6 Dec 2026, Frits: "Geef de voorkeur aan PLT tokens om mee te betalen zoals EURQ anders ccd"):
+// `tokens` ({ EURQ: 1, EUDemo: 1, … }, in order of preference, each with its most a payment in whole tokens) are the
+// PLT tokens the agent may pay in. An offer keeps every way it can be paid within its limit as `options`, those
+// tokens first in that order, CCD last; the agent picks the first its account holds enough of when it buys.
+// A URL with a part left to fill in ("/check/{mint}", a template a card names as is) is never asked: a seller would take
+// the payment and answer that it doesn't know "{mint}" (why-agent on testnet, 6 Dec 2026).
 // Nothing here pays: every request is a free one (a card, an OpenAPI file, a 402).
 //
 // catalog (3 Dec 2026, Frits: "Ook buiten de registry zoeken"): besides the registry, x402 Doctor's Trust Index of
@@ -38,6 +44,21 @@ const unusable = (v) => (typeof v === 'string' ? UNUSABLE.test(v) : v && typeof 
 function httpsUrls(v, out = new Set()) {
   if (typeof v === 'string') { for (const m of v.matchAll(/https:\/\/[^\s"'<>)\]]+/g)) out.add(m[0].replace(/[.,;]+$/, '')); }
   else if (v && typeof v === 'object') for (const x of Object.values(v)) httpsUrls(x, out);
+  return out;
+}
+
+const decodedUrl = (u) => { try { return decodeURI(u); } catch { return u; } };
+
+// "EURQ:1,EUDemo:1,VCHF" -> { EURQ: 1, EUDemo: 1, VCHF: fallback }: the PLT tokens an agent may pay in, in order of
+// preference, each with its most a payment (whole tokens).
+export function tokenPrefs(text, fallback = 1) {
+  const out = {};
+  for (const part of String(text || '').split(',')) {
+    const [id, max] = part.split(':').map((x) => x.trim());
+    if (!id || !/^[A-Za-z0-9._-]{1,128}$/.test(id) || id.toUpperCase() === 'CCD') continue;
+    const n = max === undefined || max === '' ? fallback : Number(max);
+    if (Number.isFinite(n) && n > 0) out[id] = n;
+  }
   return out;
 }
 
@@ -62,6 +83,7 @@ export async function discoverOffers({
   maxPerService = 8,
   maxQuotes = 10,
   direct = null,
+  tokens = {},
   catalogUrls = [],
   catalogPick = 12,
   catalogSeed = 0,
@@ -198,21 +220,37 @@ export async function discoverOffers({
   // 3. Which of them ask for an x402 payment in USDC on Base, to a payee that isn't ours.
   const paid = [];
   await Promise.all(operations.slice(0, maxOperations).map(async (op) => {
+    if (/[{}]/.test(decodedUrl(op.url))) { log(`${op.url}: skipped, the URL has a part left to fill in`); return; }
     let res;
     try { res = await get(op.url, { method: op.method, ...(op.body ? { body: op.body, headers: { 'content-type': 'application/json' } } : {}) }); } catch { return; }
     if (res.status !== 402) return;
     const pr = await offerOf(res);
-    const a = direct
-      ? pr?.accepts?.find((x) => x.scheme === 'exact' && x.network === direct && String(x.asset).toUpperCase() === 'CCD' && x.extra?.feePayer && !x.extra?.sponsorScope && !x.extra?.prepare)
-      : pr?.accepts?.find((x) => x.scheme === 'exact' && (x.network === BASE || x.network === 'base') && String(x.asset).toLowerCase() === BASE_USDC);
-    if (!a || own.has(String(a.payTo).toLowerCase())) return;
-    seen.x402++;
     if (direct) {
-      const priceCcd = Number(a.amount) / 1e6;
-      if (priceCcd > maxCcd) { log(`${op.url}: ${priceCcd} CCD, above the ${maxCcd} CCD a payment`); return; }
-      paid.push({ ...op, ccd: priceCcd, sellerPayTo: a.payTo, sponsor: a.extra.feePayer, resource: pr.resource?.url || op.url });
+      // Every way this seller can be paid on the network with its own sponsor: the PLT tokens in order, then CCD.
+      const fits = (x) => x?.scheme === 'exact' && x.network === direct && x.extra?.feePayer && !x.extra?.sponsorScope && !x.extra?.prepare;
+      const ways = [
+        ...Object.keys(tokens).map((id) => pr?.accepts?.find((x) => fits(x) && x.asset === id && Number.isInteger(x.extra?.decimals))).filter(Boolean),
+        ...[pr?.accepts?.find((x) => fits(x) && String(x.asset).toUpperCase() === 'CCD')].filter(Boolean),
+      ];
+      if (!ways.length || ways.some((x) => own.has(String(x.payTo).toLowerCase()))) return;
+      seen.x402++;
+      const options = [];
+      for (const x of ways) {
+        const isCcd = String(x.asset).toUpperCase() === 'CCD';
+        const decimals = isCcd ? 6 : x.extra.decimals;
+        const price = Number(x.amount) / 10 ** decimals;
+        const max = isCcd ? maxCcd : Number(tokens[x.asset]);
+        if (!(price <= max)) { log(`${op.url}: ${price} ${isCcd ? 'CCD' : x.asset}, above the ${max} ${isCcd ? 'CCD' : x.asset} a payment`); continue; }
+        options.push({ asset: isCcd ? 'CCD' : x.asset, amount: String(x.amount), decimals, price, payTo: x.payTo, sponsor: x.extra.feePayer });
+      }
+      if (!options.length) return;
+      const ccd = options.find((o) => o.asset === 'CCD');
+      paid.push({ ...op, options, ...(ccd ? { ccd: ccd.price } : {}), sellerPayTo: options[0].payTo, sponsor: options[0].sponsor, resource: pr.resource?.url || op.url });
       return;
     }
+    const a = pr?.accepts?.find((x) => x.scheme === 'exact' && (x.network === BASE || x.network === 'base') && String(x.asset).toLowerCase() === BASE_USDC);
+    if (!a || own.has(String(a.payTo).toLowerCase())) return;
+    seen.x402++;
     const input = pr.extensions?.bazaar?.info?.input;
     // A Trust Index row is only a URL that answered 402 to a bare GET. A seller that asks for input before it serves
     // would take the payment and answer 400 (x402-trust.com/v1/similar, 4 Dec 2026: POST with a required body), so the
@@ -233,7 +271,7 @@ export async function discoverOffers({
     paid.push({ ...op, url, body, usd: Number(a.amount ?? a.maxAmountRequired) / 1e6, sellerPayTo: a.payTo, resource: pr.resource?.url || op.url });
   }));
 
-  // direct: priced in CCD already; one offer per URL (the POST with a body when the GET only quotes).
+  // direct: priced on the network already (CCD or a PLT token); one offer per URL (the POST with a body when the GET only quotes).
   if (direct) {
     const offers = paid.filter((op, _, all) => op.method === 'POST' || !all.some((o) => o.url === op.url && o.method === 'POST'))
       .sort((a, b) => a.url.localeCompare(b.url) || a.method.localeCompare(b.method));

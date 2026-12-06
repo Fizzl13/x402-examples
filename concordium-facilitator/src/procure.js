@@ -23,12 +23,14 @@
 //                   Nothing moves unless the seller settles, so a seller that refuses or doesn't deliver costs nothing.
 import crypto from 'node:crypto';
 import { AccountAddress, CcdAmount, SequenceNumber, Transaction, TransactionExpiry } from '@concordium/web-sdk';
+import { CborAccountAddress, TokenAmount, TokenId, createTokenUpdatePayload } from '@concordium/web-sdk/plt';
 import { MANDATE_EXTENSION, presentMandate } from './mandate.js';
 import { transferOf } from './scheme.js';
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const unb64 = (s) => { try { return JSON.parse(Buffer.from(String(s), 'base64').toString('utf8')); } catch { return null; } };
 const jsonSafe = (v) => (typeof v === 'bigint' ? (v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v.toString()) : Array.isArray(v) ? v.map(jsonSafe) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, jsonSafe(x)])) : v);
+const units = (atomic, decimals) => { const v = BigInt(atomic), d = 10n ** BigInt(decimals); return decimals ? `${v / d}.${String(v % d).padStart(decimals, '0')}`.replace(/\.?0+$/, '') || '0' : String(v); };
 const ccd = (micro) => { const v = BigInt(micro); return `${v / 1_000_000n}.${String(v % 1_000_000n).padStart(6, '0')}`.replace(/\.?0+$/, '') || '0'; };
 
 // The x402 v2 payment requirements of a 402: the PAYMENT-REQUIRED header, or the body.
@@ -39,13 +41,19 @@ async function requirementsOf(res) {
   return null;
 }
 
-export function createProcurer({ mandate = null, payer: payerArg = null, network: networkArg = null, global, dayTotal, send, fetchImpl = globalThis.fetch, facilitators = [], budget = null, signOnly = null, nonceOf = null, retries = 8, pauseMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+// tokens / tokenBalance (6 Dec 2026, Frits: "Geef de voorkeur aan PLT tokens om mee te betalen zoals EURQ anders ccd"):
+// in the x402 exact scheme the agent pays in the first of `tokens` ({ EURQ: 1, EUDemo: 1, … }: id -> most a payment,
+// whole tokens, in order of preference) the seller accepts, within that limit, that its account holds enough of
+// (tokenBalance(payer, id) -> { value (atomic, bigint), decimals } | null); otherwise in CCD. The run's CCD budget
+// counts CCD; a token payment is held to its own limit here and to the owner's pinned rules by the pay guard.
+export function createProcurer({ mandate = null, payer: payerArg = null, network: networkArg = null, global, dayTotal, send, fetchImpl = globalThis.fetch, facilitators = [], budget = null, signOnly = null, nonceOf = null, tokens = {}, tokenBalance = null, retries = 8, pauseMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const payer = mandate ? mandate.payer : payerArg;
   const network = mandate ? mandate.network : networkArg;
   if (!payer || !network) throw new Error('a procurer needs a mandate, or a payer and a network');
   const asset = mandate?.values?.asset || 'CCD';
   const known = new Set(facilitators.map((f) => new URL(f).origin));
   let spent = 0n;
+  const spentTokens = {}; // token id -> atomic amount the sellers settled this run
   const checked = new Map(); // facilitator origin -> its /supported answer, read once
 
   async function supportedOf(origin) {
@@ -55,23 +63,29 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
 
   // The x402 exact scheme as other sellers run it (@x402/concordium): sign first, the seller's facilitator sponsors
   // and submits. Spent counts only what the seller settled.
-  async function payExact(offer, reqs, ask, url) {
+  async function payExact(offer, reqs, ask, url, token = null, passedOverCcd = []) {
     const amount = BigInt(offer.amount);
-    const base = { url, payTo: offer.payTo, amount: String(amount), amount_ccd: ccd(amount), scheme: 'x402 exact (seller\'s facilitator)', sponsor: offer.extra.feePayer };
-    if (budget != null && spent + amount > BigInt(budget)) return { ...base, status: 'refused-by-agent', reason: `over this run's budget (${ccd(budget)} CCD; ${ccd(spent)} spent)` };
+    const base = { url, payTo: offer.payTo, amount: String(amount), ...(token ? { asset: token.id, amount_token: units(amount, token.decimals) } : { asset: 'CCD', amount_ccd: ccd(amount) }), scheme: 'x402 exact (seller\'s facilitator)', sponsor: offer.extra.feePayer, ...((token?.passedOver ?? passedOverCcd).length ? { passed_over: token?.passedOver ?? passedOverCcd } : {}) };
+    if (!token && budget != null && spent + amount > BigInt(budget)) return { ...base, status: 'refused-by-agent', reason: `over this run's budget (${ccd(budget)} CCD; ${ccd(spent)} spent)` };
     if (offer.extra.feePayer === payer || offer.extra.feePayer === offer.payTo) return { ...base, status: 'refused-by-agent', reason: 'the sponsor is the payer or the seller' };
     const timeout = Math.min(Math.max(Number(offer.maxTimeoutSeconds) || 120, 10), 600);
-    const tx = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(amount), toAddress: AccountAddress.fromBase58(offer.payTo) })
+    const to = AccountAddress.fromBase58(offer.payTo);
+    const payment = token
+      ? Transaction.tokenUpdate(createTokenUpdatePayload(TokenId.fromString(token.id), { transfer: { amount: TokenAmount.create(amount, token.decimals), recipient: CborAccountAddress.fromAccountAddress(to) } }))
+      : Transaction.transfer({ amount: CcdAmount.fromMicroCcd(amount), toAddress: to });
+    const tx = payment
       .addMetadata({ sender: AccountAddress.fromBase58(payer), nonce: SequenceNumber.create(BigInt(await nonceOf(payer))), expiry: TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(Date.now() / 1000) + timeout - 5)) })
       .addSponsor(AccountAddress.fromBase58(offer.extra.feePayer)).build();
     const signed = await signOnly(jsonSafe(Transaction.toJSON(tx)));
-    const payment = b64({ x402Version: 2, ...(reqs?.resource ? { resource: reqs.resource } : {}), accepted: offer, payload: { signedTransaction: signed } });
-    const res = await ask({ 'payment-signature': payment });
+    const res = await ask({ 'payment-signature': b64({ x402Version: 2, ...(reqs?.resource ? { resource: reqs.resource } : {}), accepted: offer, payload: { signedTransaction: signed } }) });
     const text = await res.text();
     let answer = null; try { answer = JSON.parse(text); } catch { /* not JSON */ }
     const settled = unb64(res.headers.get('payment-response') || res.headers.get('x-payment-response') || '');
     const tx402 = settled?.transaction || answer?.payment?.transaction || null;
-    if (res.ok && settled?.success !== false) spent += amount;
+    if (res.ok && settled?.success !== false) {
+      if (token) spentTokens[token.id] = (spentTokens[token.id] ?? 0n) + amount;
+      else spent += amount;
+    }
     return {
       ...base, status: res.ok ? 'delivered' : 'not-delivered', http: res.status, tx: res.ok ? tx402 : null,
       settled: settled ? { success: settled.success, transaction: settled.transaction, payer: settled.payer } : null,
@@ -82,14 +96,33 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
 
   return {
     get spent() { return spent; },
+    get spentTokens() { return { ...spentTokens }; },
     async buy({ url, method = 'GET', body = null, headers = {} }) {
       const ask = (extra = {}) => fetchImpl(url, { method, headers: { ...headers, ...extra }, ...(body != null ? { body } : {}) });
       const first = await ask();
       if (first.status !== 402) return { status: 'no-payment-asked', http: first.status };
       const reqs = await requirementsOf(first);
       const offer = reqs?.accepts?.find((a) => a?.network === network && a?.asset === asset && a?.extra?.feePayer && a?.extra?.prepare);
-      const exact = !offer && !mandate && signOnly && nonceOf && reqs?.accepts?.find((a) => a?.scheme === 'exact' && a?.network === network && a?.asset === asset && a?.extra?.feePayer && !a?.extra?.sponsorScope);
-      if (exact) return payExact(exact, reqs, ask, url);
+      if (!offer && !mandate && signOnly && nonceOf) {
+        const fits = (a) => a?.scheme === 'exact' && a?.network === network && a?.extra?.feePayer && !a?.extra?.sponsorScope;
+        // A PLT token first: the first the seller takes within its limit that the account holds enough of.
+        const passedOver = [];
+        for (const [id, max] of Object.entries(tokens)) {
+          const t = reqs?.accepts?.find((a) => fits(a) && a.asset === id && Number.isInteger(a.extra?.decimals) && a.extra.decimals >= 0 && a.extra.decimals <= 18);
+          if (!t || !/^\d+$/.test(String(t.amount))) continue;
+          const amount = BigInt(t.amount);
+          if (!(Number(units(amount, t.extra.decimals)) <= Number(max))) { passedOver.push(`${id}: ${units(amount, t.extra.decimals)}, above the ${max} ${id} a payment`); continue; }
+          const held = tokenBalance ? await tokenBalance(payer, id).catch(() => null) : null;
+          if (!held || held.decimals !== t.extra.decimals || held.value < amount) { passedOver.push(`${id}: the account holds ${held ? units(held.value, held.decimals) : 'none'}`); continue; }
+          // The owner's pinned rules may not allow this token (the pay guard refuses before anything is signed): CCD then.
+          try { return await payExact(t, reqs, ask, url, { id, decimals: t.extra.decimals, passedOver }); } catch (err) {
+            if (err?.name !== 'GuardRefusal') throw err;
+            passedOver.push(`${id}: the pay guard said ${err.decision}: ${err.message}`);
+          }
+        }
+        const exact = reqs?.accepts?.find((a) => fits(a) && a.asset === asset);
+        if (exact) return payExact(exact, reqs, ask, url, null, passedOver);
+      }
       if (!offer) return { status: 'no-offer', reason: `no ${asset} offer on ${network} with a sponsored fee`, networks: (reqs?.accepts || []).map((a) => a?.network) };
       const amount = BigInt(offer.amount);
       const base = { url, payTo: offer.payTo, amount: String(amount), amount_ccd: ccd(amount) };

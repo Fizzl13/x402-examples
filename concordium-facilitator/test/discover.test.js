@@ -3,7 +3,7 @@
 // Against a fake registry, fake sellers and a fake Fizzl Pay; nothing pays.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discoverOffers, fillSchema } from '../src/discover.js';
+import { discoverOffers, fillSchema, tokenPrefs } from '../src/discover.js';
 
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const OURS = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
@@ -202,4 +202,34 @@ test('discoverOffers catalog (Trust Index): a row whose 402 or OpenAPI says it n
   assert.ok(logs.some((m) => /query\.example.*skipped, its OpenAPI requires the query parameter q/.test(m)));
   assert.ok(logs.some((m) => /says\.example.*skipped, its 402 says POST/.test(m)));
   assert.equal(out.offers.find((o) => o.url.includes('filled.example')).url, 'https://filled.example/v1/find?q=ccd');
+});
+
+test('discoverOffers direct: PLT tokens first in the owner\'s order, CCD last, each within its own limit; a URL with a part left to fill in is never asked', async () => {
+  const TN = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
+  const payTo = '4J2SFgeVrLHVqPkb3dczpYKP99wFMm7FDFp3fEPwXMff3ieLi2';
+  const way = (asset, amount, decimals) => ({ scheme: 'exact', network: TN, asset, amount, payTo, maxTimeoutSeconds: 300, extra: { feePayer: '3p6DTnSwRwczJL5JxmB89jveUFJq6x6npc1azREG7bzXvQiP6c', ...(decimals != null ? { decimals } : {}) } });
+  const asked = [];
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    asked.push(decodeURI(u.pathname));
+    if (u.origin === IDX) return reply(200, { total: 1, agents: [{ token_id: 42, status: 'Active', agent_uri: 'https://plt.example/card.json' }] });
+    if (u.pathname === '/card.json') return reply(200, { services: [{ endpoint: 'https://plt.example/euro' }, { endpoint: 'https://plt.example/dear' }, { endpoint: 'https://plt.example/check/{mint}' }] });
+    if (u.pathname === '/euro') return reply(402, { x402Version: 2, accepts: [way('CCD', '500000'), way('VCHF', '200000', 6), way('EUDemo', '300000', 6), way('EURQ', '9000000', 6), way('USDR', '100000')] });
+    if (u.pathname === '/dear') return reply(402, { x402Version: 2, accepts: [way('CCD', '5000000'), way('EUDemo', '3000000', 6)] });
+    return reply(404, {});
+  };
+  const lines = [];
+  const { offers } = await discoverOffers({ indexer: IDX, payVia: PAY, fetchImpl, direct: TN, maxCcd: 1, network: 'testnet', tokens: tokenPrefs('EURQ:1,EUDemo:1,VCHF'), log: (m) => lines.push(m) });
+  assert.deepEqual(offers.map((o) => o.url), ['https://plt.example/euro'], 'over every limit: left out');
+  assert.deepEqual(offers[0].options.map((o) => [o.asset, o.price]), [['EUDemo', 0.3], ['VCHF', 0.2], ['CCD', 0.5]], 'EURQ over its limit, USDR without decimals and not in the list');
+  assert.equal(offers[0].ccd, 0.5);
+  assert.ok(!asked.some((p) => p.includes('{mint}')), 'the template URL is not asked');
+  assert.ok(lines.some((l) => /check\/%7Bmint%7D: skipped, the URL has a part left to fill in|check\/\{mint\}: skipped/.test(l)));
+  assert.ok(lines.some((l) => /9 EURQ, above the 1 EURQ a payment/.test(l)));
+});
+
+test('tokenPrefs: "EURQ:1,EUDemo:0.5,VCHF" in order; CCD and nonsense left out', () => {
+  assert.deepEqual(tokenPrefs('EURQ:1, EUDemo:0.5 ,VCHF,CCD:3,bad id:1,X:-1', 2), { EURQ: 1, EUDemo: 0.5, VCHF: 2 });
+  assert.deepEqual(Object.keys(tokenPrefs('VCHF,EURQ')), ['VCHF', 'EURQ']);
+  assert.deepEqual(tokenPrefs(''), {});
 });
