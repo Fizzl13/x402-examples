@@ -198,6 +198,7 @@ export const CLAIMS = [
       { h: '24fa20a9bca78e322dcd89b142d1c9958220517023813cacff08b4bd92bb6920', what: 'The kill switch: the owner revoked it', expect: { type: 'UPDATE_SMART_CONTRACT_INSTANCE', entry: 'credential_registry.revokeCredentialIssuer' } },
       { h: '41723b1cf206dc4eb0e230f861fa1afa5b214af08f16413fe9200008ea41d803', what: 'A new mandate for an agent account of its own', expect: {} },
       { h: 'c5cec1be8153c270fc91f4503de0f74c7d58a77f54c356413036d87e9077f4bf', what: 'The agent pays on its own with that mandate', expect: {} },
+      { h: '2054996180359e6bc0caa95559e8eb4629f3914f8dcb3c3dd186c30f235920c5', what: 'Paid in VCHF, VNX\'s Swiss franc token, through a Fizzl Checkout pay link (6 Dec): 1 VCHF from a real Concordium wallet, the fee paid by our sponsor', expect: { sponsored: true } },
     ],
   },
 ];
