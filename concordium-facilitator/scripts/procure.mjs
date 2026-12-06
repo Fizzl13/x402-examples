@@ -101,12 +101,12 @@ if (NETWORK === TESTNET && !DISCOVER) {
   facilitators = [facBase];
   closers.push(() => fac.close(), () => shop.close());
 }
-// PREFER_TOKENS (testnet discovery; Frits, 6 Dec 2026: "Geef de voorkeur aan PLT tokens om mee te betalen zoals EURQ
+// PREFER_TOKENS (testnet and mainnet; Frits, 6 Dec 2026, mainnet: "Kan die nu niet al aanstaan?"; first: "Geef de voorkeur aan PLT tokens om mee te betalen zoals EURQ
 // anders ccd"): "EURQ:1,EUDemo:1,…", the PLT tokens the agent pays in before CCD, in that order, each with its most a
 // payment. A token is used only when the seller takes it and the account holds enough (the wallet proxy's balance);
 // the pay guard holds it to the owner's pinned rules like CCD.
 const { tokenPrefs } = await import('../src/discover.js');
-const tokens = NETWORK === TESTNET ? tokenPrefs(process.env.PREFER_TOKENS, Number(process.env.MAX_CCD?.trim() || '1')) : {};
+const tokens = tokenPrefs(process.env.PREFER_TOKENS, Number(process.env.MAX_CCD?.trim() || (NETWORK === MAINNET ? '30' : '1')));
 const WALLET_PROXY = NETWORK === MAINNET ? 'https://wallet-proxy.mainnet.concordium.software' : 'https://wallet-proxy.testnet.concordium.com';
 async function tokenBalance(account, id) {
   const r = await fetch(`${WALLET_PROXY}/v2/accBalance/${account}`, { signal: AbortSignal.timeout(10000) });
