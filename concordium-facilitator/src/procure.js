@@ -114,7 +114,11 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
           if (!(Number(units(amount, t.extra.decimals)) <= Number(max))) { passedOver.push(`${id}: ${units(amount, t.extra.decimals)}, above the ${max} ${id} a payment`); continue; }
           const held = tokenBalance ? await tokenBalance(payer, id).catch(() => null) : null;
           if (!held || held.decimals !== t.extra.decimals || held.value < amount) { passedOver.push(`${id}: the account holds ${held ? units(held.value, held.decimals) : 'none'}`); continue; }
-          return payExact(t, reqs, ask, url, { id, decimals: t.extra.decimals, passedOver });
+          // The owner's pinned rules may not allow this token (the pay guard refuses before anything is signed): CCD then.
+          try { return await payExact(t, reqs, ask, url, { id, decimals: t.extra.decimals, passedOver }); } catch (err) {
+            if (err?.name !== 'GuardRefusal') throw err;
+            passedOver.push(`${id}: the pay guard said ${err.decision}: ${err.message}`);
+          }
         }
         const exact = reqs?.accepts?.find((a) => fits(a) && a.asset === asset);
         if (exact) return payExact(exact, reqs, ask, url, null, passedOver);

@@ -118,6 +118,16 @@ test('PLT first: a seller that takes EUDemo and CCD is paid in EUDemo when the a
   assert.equal(d.asset, 'CCD');
   assert.match(d.passed_over[0], /above the 0.1 EUDemo a payment/);
 
+  // The owner's rules don't allow the token (the guard refuses it at signing): CCD, which the guard checks too.
+  class GuardRefusal extends Error { constructor(d, m) { super(m); this.name = 'GuardRefusal'; this.decision = d; } }
+  const guarded = createProcurer({ payer: buyer.address, network: TESTNET, nonceOf: async () => 5n, tokens,
+    tokenBalance: async () => ({ value: 99_000_000n, decimals: 6 }),
+    signOnly: async (j) => { if (JSON.stringify(j).includes('tokenUpdate')) throw new GuardRefusal('deny', "EUDEMO is a token the owner's rules don't allow"); return signOnly(j); } });
+  const e = await guarded.buy({ url: w.url, method: 'POST', body, headers: { 'content-type': 'application/json' } });
+  assert.equal(e.status, 'delivered', JSON.stringify(e));
+  assert.equal(e.asset, 'CCD');
+  assert.match(e.passed_over.join(' '), /EUDemo: the pay guard said deny/);
+
   // Without a token list nothing changes: CCD.
   const plain = createProcurer({ payer: buyer.address, network: TESTNET, nonceOf: async () => 5n, signOnly });
   assert.equal((await plain.buy({ url: w.url, method: 'POST', body, headers: { 'content-type': 'application/json' } })).asset, 'CCD');
