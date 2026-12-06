@@ -199,6 +199,7 @@ export const CLAIMS = [
       { h: '41723b1cf206dc4eb0e230f861fa1afa5b214af08f16413fe9200008ea41d803', what: 'A new mandate for an agent account of its own', expect: {} },
       { h: 'c5cec1be8153c270fc91f4503de0f74c7d58a77f54c356413036d87e9077f4bf', what: 'The agent pays on its own with that mandate', expect: {} },
       { h: '2054996180359e6bc0caa95559e8eb4629f3914f8dcb3c3dd186c30f235920c5', what: 'Paid in VCHF, VNX\'s Swiss franc token, through a Fizzl Checkout pay link (6 Dec): 1 VCHF from a real Concordium wallet, the fee paid by our sponsor', expect: { sponsored: true } },
+      { h: 'c3c0d174b6386cea5b9b6640787bf780d197851b07d57ccee7a4a171075ef930', what: 'VCHF again, after the memo change (6 Dec): the memo of a token payment now reads as text on the explorers, {"Fizzl Checkout":"payment","fee":"paid by Fizzl","receipt":"x402r:…"}, like a CCD payment\'s', expect: { sponsored: true } },
     ],
   },
 ];
