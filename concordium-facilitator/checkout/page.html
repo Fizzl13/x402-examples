@@ -299,12 +299,15 @@
     const account = recent && list.includes(recent) ? recent : list[0];
     const chain = String((await w.getSelectedChain?.()) || "");
     if (chain && !chain.startsWith(GENESIS[NET])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${NET}.`);
-    return {
+    // Every account connected to this page (6 Dec 2026): the pay step can move to the one that holds the token.
+    const o = {
       account,
+      accounts: list,
       prove: (challenge, statements) => w.requestVerifiablePresentation(challenge, statements),
-      send: async (tx) => String((await w.sendSponsoredTransaction(account, tx)) ?? "").replace(/^"|"$/g, ""),
+      send: async (tx) => String((await w.sendSponsoredTransaction(o.account, tx)) ?? "").replace(/^"|"$/g, ""),
       close() {},
     };
+    return o;
   }
   async function phoneWallet() {
     if (!C.walletConnect) throw new Stop("No Concordium Wallet for Web in this browser, and the Concordium app can't connect here (no WalletConnect id). Open this page in a browser with Concordium Wallet for Web.");
@@ -391,7 +394,26 @@
         extensions["concordium-buyer-proof"] = { type: "concordium-x402-buyer-proof", version: 1, network: NET, account: w.account, proves: r.facts, challenge: r.challenge, created: new Date().toISOString(), ...(C.rememberDays ? { remember: $("bRemember").checked } : {}), presentation };
         log("Proof made.", "ok");
       }
-      if (!p) try { p = await api("POST", "/prepare", { paymentRequirements: requirements, sender: w.account, resource: C.url, extensions }); } catch (e) {
+      // The wallet's selected account may not hold the token (Frits, 6 Dec 2026: the link took 3acK while the VCHF sat
+      // in 3HFb). Without a proof to keep to one account, try the other accounts connected to this page and pay from
+      // the first one the facilitator accepts.
+      const prepare = (sender) => api("POST", "/prepare", { paymentRequirements: requirements, sender, resource: C.url, extensions });
+      if (!p) try { p = await prepare(w.account); } catch (first) {
+        let e = first;
+        if (e?.body?.error === "insufficient_funds" && !C.facts.length && (w.accounts || []).length > 1) {
+          for (const other of w.accounts.filter((a) => a !== w.account)) {
+            try {
+              p = await prepare(other);
+              w.account = other;
+              log(`Account ${short(other)} holds the ${C.token || "CCD"}: paying from it.`, "ok");
+              e = null;
+              break;
+            } catch (next) {
+              if (next?.body?.error !== "insufficient_funds") { e = next; break; }
+            }
+          }
+        }
+        if (e) {
         if (reuse) {
           store.set(`fizzl-checkout:${NET}:proof:${w.account}`, null);
           throw Object.assign(new Stop(`Your kept proof was not accepted this time (${e.message}). Tap Pay again to make a fresh one.`), { body: e.body });
@@ -402,6 +424,7 @@
           throw Object.assign(new Stop(`Your Concordium app made the proof with account ${short(other)}, not with ${short(w.account)}. Nothing was paid. Pay from ${short(other)}: tap the button below and connect that account in the app.`), { switchTo: other });
         }
         throw e;
+        }
       }
       if (C.facts.length && extensions["concordium-buyer-proof"]) {
         store.set(`fizzl-checkout:${NET}:proof-account`, w.account);
@@ -435,7 +458,7 @@
       // when the wallet had another account selected than the one holding the VCHF).
       const said = err instanceof Stop ? err.message : `Something went wrong: ${err?.message || err}`;
       const what = C.token || "CCD";
-      log(/^insufficient_funds$/.test(said) ? `This account doesn't hold enough ${what} for this payment (${C.price}). Nothing was paid. In your wallet, select the account that holds the ${what} and tap Pay again.` : said, "bad");
+      log(/^insufficient_funds$/.test(said) ? `${(w?.accounts || []).length > 1 ? "None of the accounts connected to this page holds" : "This account doesn't hold"} enough ${what} for this payment (${C.price}). Nothing was paid. In your wallet, select the account that holds the ${what}; if the wallet says it isn't connected to this page, tap Connect there. Then tap Pay again.` : said, "bad");
       $("payBtn").disabled = false;
       if (err?.switchTo) $("payBtn").textContent = `Connect ${short(err.switchTo)} and pay`;
     } finally { w?.close?.(); }
