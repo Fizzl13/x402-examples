@@ -14,8 +14,8 @@
 //    runs x402 Doctor's preflight on the seller and quotes only a "go"; its refusals are kept with the reason. An offer
 //    is kept when the CCD price is within maxCcd (the owner's per-payment limit).
 // Fizzl's own services are never bought: hosts that excludeHost matches, and offers paid to ownPayTo.
-// Nor a host in skipHosts: one that took the agent's payment before and brought nothing back (procure.mjs keeps them in
-// SKIP_FILE from its own results; Fizzl Pay refunded those payments).
+// Nor a host in skipHosts: one that took the agent's payment and brought nothing back in the last days (procure.mjs
+// keeps them in SKIP_FILE from its own results; Fizzl Pay refunded those payments).
 //
 // direct (a Concordium network, e.g. testnet "ccd:4221…"; 3 Dec 2026, Frits: "Kijk anders op testnet voor
 // betalingen"): offers paid in CCD on that network itself instead, in the x402 exact scheme with the fee sponsored by
@@ -95,7 +95,7 @@ export async function discoverOffers({
   log = () => {},
 } = {}) {
   const own = new Set(ownPayTo.map((a) => a.toLowerCase()));
-  // Hosts that took this agent's payment before and brought nothing back (Fizzl Pay refunded it): never asked again.
+  // Hosts that took this agent's payment lately and brought nothing back (Fizzl Pay refunded it): not asked.
   const skip = new Set(skipHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean));
   const skipped = (u) => { try { return skip.has(new URL(u).hostname.toLowerCase()); } catch { return false; } };
   const get = (url, init = {}) => fetchImpl(url, { ...init, headers: { accept: 'application/json', 'user-agent': 'fizzl-procure/1 (buys x402 services in CCD)', ...(init.headers || {}) }, signal: AbortSignal.timeout(timeoutMs) });
@@ -227,7 +227,7 @@ export async function discoverOffers({
   const paid = [];
   await Promise.all(operations.slice(0, maxOperations).map(async (op) => {
     if (/[{}]/.test(decodedUrl(op.url))) { log(`${op.url}: skipped, the URL has a part left to fill in`); return; }
-    if (skipped(op.url)) { log(`${op.url}: skipped, this host took a payment before and brought nothing back`); return; }
+    if (skipped(op.url)) { log(`${op.url}: skipped, this host took a payment lately and brought nothing back`); return; }
     let res;
     try { res = await get(op.url, { method: op.method, ...(op.body ? { body: op.body, headers: { 'content-type': 'application/json' } } : {}) }); } catch { return; }
     if (res.status !== 402) return;
