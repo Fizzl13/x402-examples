@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sellerHost, readSkip, withUndelivered } from '../src/skip-hosts.js';
+import { sellerHost, readSkip, activeHosts, withUndelivered } from '../src/skip-hosts.js';
 import { discoverOffers } from '../src/discover.js';
 
 const PAY = 'https://pay.example/v1/pay';
@@ -27,8 +27,21 @@ test('readSkip: the file\'s hosts plus SKIP_HOSTS; a missing or broken file is a
   assert.deepEqual(readSkip(f), []);
   writeFileSync(f, '{broken');
   assert.deepEqual(readSkip(f), []);
-  writeFileSync(f, JSON.stringify({ hosts: [{ host: 'a.example', at: 'x' }, { host: 'bad host/x' }, null] }));
-  assert.deepEqual(readSkip(f, 'B.example, a.example,,../x').map((h) => h.host), ['a.example', 'b.example']);
+  writeFileSync(f, JSON.stringify({ hosts: [{ host: 'a.example', at: '2026-12-01T00:00:00Z' }, { host: 'c.example', at: 'x' }, { host: 'bad host/x' }, null] }));
+  const now = Date.parse('2026-12-07T06:00:00Z');
+  const list = readSkip(f, 'B.example, a.example,,../x', now);
+  assert.deepEqual(list.map((h) => h.host), ['a.example', 'c.example', 'b.example']);
+  assert.equal(list[0].at, '2026-12-01T00:00:00Z', 'a SKIP_HOSTS host already in the file keeps its own date');
+  assert.equal(list[1].at, '2026-12-07T06:00:00.000Z', 'no readable date: the wait starts now');
+  assert.equal(list[2].at, '2026-12-07T06:00:00.000Z');
+});
+
+test('activeHosts: a host is skipped for 7 days from its last failure, then tried again', () => {
+  const list = [{ host: 'old.example', at: '2026-11-30T05:59:00Z' }, { host: 'recent.example', at: '2026-12-01T06:01:00Z' }];
+  const now = Date.parse('2026-12-07T06:00:00Z');
+  assert.deepEqual(activeHosts(list, 7, now), ['recent.example']);
+  assert.deepEqual(activeHosts(list, 3, now), []);
+  assert.deepEqual(activeHosts(list, 10, now), ['old.example', 'recent.example']);
 });
 
 test('withUndelivered: a not-delivered seller is added once; delivered, refused and Fizzl\'s own hosts are not', () => {
@@ -44,7 +57,11 @@ test('withUndelivered: a not-delivered seller is added once; delivered, refused 
   assert.deepEqual(out.map((h) => h.host), ['old.example', 'x402-factory.com']);
   assert.equal(out[1].tx, 'aa');
   assert.equal(out[1].at, '2026-12-07T02:25:00Z');
-  assert.deepEqual(withUndelivered(out, results).map((h) => h.host), ['old.example', 'x402-factory.com'], 'never twice');
+  const again = withUndelivered(out, results, '2026-12-15T02:25:00Z');
+  assert.deepEqual(again.map((h) => h.host), ['old.example', 'x402-factory.com'], 'never twice');
+  assert.equal(again[1].at, '2026-12-15T02:25:00Z', 'a retry that fails again restarts the wait');
+  assert.equal(again[1].failures, 2);
+  assert.equal(out[1].at, '2026-12-07T02:25:00Z', 'the list given is not changed');
 });
 
 test('discoverOffers: a skipped host is never asked, in the Trust Index or the registry, and the handful is drawn without it', async () => {
