@@ -57,13 +57,13 @@
     "x402-safe-fetch": "^0.20.13"
   },
   "peerDependencies": {
-    "@x402/fetch": "^2.32.0",
+    "@x402/fetch": "^2.33.0",
     "viem": "^2.30.0"
   },
   "devDependencies": {
     "@solana/kit": "^5.5.1",
-    "@x402/avm": "^2.32.0",
-    "@x402/fetch": "^2.32.0",
+    "@x402/avm": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
     "viem": "^2.58.8"
   },
   "keywords": [
