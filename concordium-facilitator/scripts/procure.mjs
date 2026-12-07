@@ -10,7 +10,9 @@
 //                 (which runs x402 Doctor's preflight first); it buys one of those within MAX_CCD (default 30, the
 //                 per-payment limit in the agent's card), a different one by the hour (PICK overrides). OWN_PAY_TO:
 //                 Fizzl's own payees, comma-separated, never bought from. CATALOG=trust-index (mainnet): also look in
-//                 x402 Doctor's Trust Index of Base endpoints (src/discover.js catalog). On testnet (no mandate, SIGNER=kit): sellers
+//                 x402 Doctor's Trust Index of Base endpoints (src/discover.js catalog). SKIP_FILE: a JSON file of
+//                 sellers that took a payment and brought nothing back, never asked again and updated after the run
+//                 (SKIP_HOSTS adds hosts by hand). On testnet (no mandate, SIGNER=kit): sellers
 //                 paid in testnet CCD itself, in the x402 exact scheme with their own facilitator sponsoring the fee
 //                 (the agent signs with the kit, the seller's facilitator submits); no Fizzl Pay, no facilitator here.
 //   BUDGET_CCD    the most this run spends (default 50)
@@ -115,6 +117,11 @@ async function tokenBalance(account, id) {
   const b = t?.tokenAccountState?.balance;
   return b && /^\d+$/.test(String(b.value)) ? { value: BigInt(b.value), decimals: Number(b.decimals) } : null;
 }
+// SKIP_FILE (Frits, 7 Dec 2026: "niet-leverende verkopers overslaan"): the sellers that took a payment before and brought
+// nothing back, kept between runs (the workflow caches the file); SKIP_HOSTS adds hosts by hand ("a.com,b.org").
+const { readSkip, withUndelivered } = await import('../src/skip-hosts.js');
+const SKIP_FILE = process.env.SKIP_FILE?.trim() || '';
+const skipList = readSkip(SKIP_FILE, process.env.SKIP_HOSTS);
 let discovery = null;
 if (DISCOVER) {
   const { discoverOffers } = await import('../src/discover.js');
@@ -127,7 +134,7 @@ if (DISCOVER) {
   const hour = Math.floor(Date.now() / 3_600_000);
   const TI = 'https://raw.githubusercontent.com/Fizzl13/x402-doctor/trust-data/views/networks/eip155_3a8453';
   const catalog = !direct && process.env.CATALOG?.trim() === 'trust-index' ? { catalogUrls: [`${TI}.part0.json`, `${TI}.part1.json`], catalogSeed: hour } : {};
-  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', direct, maxCcd, ownPayTo, ...(direct ? { maxOperations: 150, tokens } : {}), ...catalog, log: (m) => console.log(`     ${m}`) });
+  const found = await discoverOffers({ network: NETWORK === MAINNET ? 'mainnet' : 'testnet', direct, maxCcd, ownPayTo, ...(direct ? { maxOperations: 150, tokens } : {}), ...catalog, skipHosts: skipList.map((h) => h.host), log: (m) => console.log(`     ${m}`) });
   const pick = found.offers.length ? Number(process.env.PICK?.trim() || Math.floor(Date.now() / 3_600_000)) % found.offers.length : -1;
   const chosen = found.offers[pick] || null;
   const brief = (o) => o && { agent: o.agent, ...(o.source ? { source: o.source } : {}), method: o.method, url: o.url, ...(o.usd != null ? { usd: o.usd } : {}), ccd: o.ccd, ...(o.options ? { pays_in: o.options.map((x) => `${x.price} ${x.asset}`) } : {}), ...(o.sponsor ? { sponsor: o.sponsor } : {}) };
@@ -186,6 +193,11 @@ if (kitParts) {
 const spentTokens = Object.entries(agent.spentTokens || {}).map(([id, v]) => ({ id, atomic: String(v) }));
 console.log(`spent this run: ${Number(agent.spent) / 1e6} CCD${spentTokens.length ? ` and ${spentTokens.map((t) => `${t.atomic} atomic ${t.id}`).join(', ')}` : ''}`);
 writeFileSync(process.env.PROCURE_OUT || 'procure-result.json', JSON.stringify({ network: NETWORK, agent: PAYER, mandate: Boolean(mandate), signer: KIT ? 'ccd-agent-kit' : 'key', at: new Date().toISOString(), spent_ccd: Number(agent.spent) / 1e6, ...(spentTokens.length ? { spent_tokens: spentTokens } : {}), ...(discovery ? { discovery } : {}), results }, null, 2));
+if (SKIP_FILE) {
+  const next = withUndelivered(skipList, results);
+  writeFileSync(SKIP_FILE, JSON.stringify({ hosts: next }, null, 2));
+  if (next.length > skipList.length) console.log(`skip list: ${next.slice(skipList.length).map((h) => h.host).join(', ')} added (took the payment, brought nothing back); ${next.length} host(s) skipped from now on`);
+}
 for (const c of closers) c();
 // Red on anything that did not buy what it was sent for: an error, no delivery, or a refusal (the deliberate over-the-mandate one aside).
 if (results.some((r) => ['error', 'not-delivered', 'refused-by-facilitator'].includes(r.status) || (['refused-by-agent', 'refused-by-guard'].includes(r.status) && !r.on_purpose))) process.exitCode = 1;
