@@ -17,5 +17,8 @@
     "@grpc/grpc-js": "1.14.7",
     "@noble/hashes": "1.8.0",
     "bs58": "5.0.0"
+  },
+  "devDependencies": {
+    "@x402/concordium": "2.33.0"
   }
 }
