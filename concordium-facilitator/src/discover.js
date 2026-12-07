@@ -14,6 +14,8 @@
 //    runs x402 Doctor's preflight on the seller and quotes only a "go"; its refusals are kept with the reason. An offer
 //    is kept when the CCD price is within maxCcd (the owner's per-payment limit).
 // Fizzl's own services are never bought: hosts that excludeHost matches, and offers paid to ownPayTo.
+// Nor a host in skipHosts: one that took the agent's payment before and brought nothing back (procure.mjs keeps them in
+// SKIP_FILE from its own results; Fizzl Pay refunded those payments).
 //
 // direct (a Concordium network, e.g. testnet "ccd:4221…"; 3 Dec 2026, Frits: "Kijk anders op testnet voor
 // betalingen"): offers paid in CCD on that network itself instead, in the x402 exact scheme with the fee sponsored by
@@ -88,10 +90,14 @@ export async function discoverOffers({
   catalogPick = 12,
   catalogSeed = 0,
   catalogMaxUsd = 0.1,
+  skipHosts = [],
   timeoutMs = 8000,
   log = () => {},
 } = {}) {
   const own = new Set(ownPayTo.map((a) => a.toLowerCase()));
+  // Hosts that took this agent's payment before and brought nothing back (Fizzl Pay refunded it): never asked again.
+  const skip = new Set(skipHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean));
+  const skipped = (u) => { try { return skip.has(new URL(u).hostname.toLowerCase()); } catch { return false; } };
   const get = (url, init = {}) => fetchImpl(url, { ...init, headers: { accept: 'application/json', 'user-agent': 'fizzl-procure/1 (buys x402 services in CCD)', ...(init.headers || {}) }, signal: AbortSignal.timeout(timeoutMs) });
   const json = async (url) => { try { const r = await get(url); return r.ok ? await r.json() : null; } catch { return null; } };
   // What the seller's own OpenAPI (at its origin) says a call to this URL needs; one fetch per origin. A reason when the
@@ -160,7 +166,7 @@ export async function discoverOffers({
     for (const u of httpsUrls(card)) {
       let url;
       try { url = new URL(u); } catch { continue; }
-      if (excludeHost.test(url.hostname)) continue;
+      if (excludeHost.test(url.hostname) || skipped(url.href)) continue;
       const s = services.get(url.origin) || { agent, openapi: new Set([`${url.origin}/openapi.json`]) };
       if (/openapi[^/]*\.json$/i.test(url.pathname)) s.openapi.add(url.href);
       services.set(url.origin, s);
@@ -204,7 +210,7 @@ export async function discoverOffers({
     const rows = [];
     for (const u of catalogUrls) { const part = await json(u); if (Array.isArray(part)) rows.push(...part); }
     const steady = rows.filter((r) => r && r.payable && r.verdict === 'go' && /^g{30}$/.test(String(r.history || '')) && Number(r.price_usd) > 0 && Number(r.price_usd) <= catalogMaxUsd
-      && /^https:\/\//.test(r.url || '') && !excludeHost.test(new URL(r.url).hostname));
+      && /^https:\/\//.test(r.url || '') && !excludeHost.test(new URL(r.url).hostname) && !skipped(r.url));
     const hosts = new Map();
     for (const r of steady) if (!hosts.has(r.host)) hosts.set(r.host, r);
     const pool = [...hosts.values()].sort((a, b) => a.url.localeCompare(b.url));
@@ -221,6 +227,7 @@ export async function discoverOffers({
   const paid = [];
   await Promise.all(operations.slice(0, maxOperations).map(async (op) => {
     if (/[{}]/.test(decodedUrl(op.url))) { log(`${op.url}: skipped, the URL has a part left to fill in`); return; }
+    if (skipped(op.url)) { log(`${op.url}: skipped, this host took a payment before and brought nothing back`); return; }
     let res;
     try { res = await get(op.url, { method: op.method, ...(op.body ? { body: op.body, headers: { 'content-type': 'application/json' } } : {}) }); } catch { return; }
     if (res.status !== 402) return;
