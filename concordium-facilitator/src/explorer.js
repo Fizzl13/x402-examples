@@ -93,6 +93,71 @@ function memoFields(hex) {
   return { kind: kindOf(memo), memo, receipt: token && /^x402(?:refund|r)?:[0-9a-f]{64}$/.test(token) ? token : null };
 }
 
+// PLT payments (token updates) the sponsor paid for. The wallet proxy leaves them out of the sponsor's list (seen 8 Dec
+// 2026: 125 there, 155 on CCDScan, the 30 missing all token updates or older), so they come from CCDScan's account list:
+// newest first, a page at a time, until a page holds nothing new (`known`: every hash a finished read saw; added to only
+// when the whole read worked, so a page that failed is read again next time). Rows as sponsoredPayment's, plus memoHex.
+const TOKEN_PAGE = (sponsor, first, after) => `{ accountByAddress(accountAddress: "${sponsor}") { transactions(first: ${first}${after ? `, after: "${after}"` : ''}) { pageInfo { hasNextPage endCursor } nodes { transaction { transactionHash ccdCost block { blockSlotTime } senderAccountAddress { asString } sponsorAccountAddress { asString } transactionType { ... on AccountTransaction { accountTransactionType } } result { __typename ... on Success { events { nodes { ... on TokenUpdate { tokenId event { ... on TokenTransferEvent { from { address { asString } } to { address { asString } } amount { value decimals } memo { bytes } } } } } } } } } } } } }`;
+const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
+export function createTokenReader({ url, sponsor, fetch = globalThis.fetch, pageSize = 50, maxPages = 40 } = {}) {
+  return async function tokenPayments(known = new Set()) {
+    const out = [], saw = [];
+    if (!url || !BASE58.test(String(sponsor))) return out;
+    let after = null;
+    for (let page = 0; page < maxPages; page += 1) {
+      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: TOKEN_PAGE(sponsor, pageSize, after) }), signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error(`ccdscan ${res.status}`);
+      const list = (await res.json()).data?.accountByAddress?.transactions;
+      if (!list) break;
+      let fresh = 0;
+      for (const { transaction: t } of list.nodes || []) {
+        const hash = String(t?.transactionHash ?? '').toLowerCase();
+        if (!/^[0-9a-f]{64}$/.test(hash) || known.has(hash)) continue;
+        fresh += 1;
+        saw.push(hash);
+        if (t.sponsorAccountAddress?.asString !== sponsor || t.transactionType?.accountTransactionType !== 'TOKEN_UPDATE') continue;
+        const ev = (t.result?.events?.nodes || []).find((n) => n?.event?.amount);
+        const amt = ev?.event?.amount;
+        const dec = Number(amt?.decimals);
+        out.push({
+          tx: hash,
+          time: t.block?.blockSlotTime ? new Date(t.block.blockSlotTime).toISOString() : null,
+          ok: t.result?.__typename === 'Success',
+          from: ev?.event?.from?.address?.asString ?? t.senderAccountAddress?.asString ?? null,
+          to: ev?.event?.to?.address?.asString ?? null,
+          asset: ev ? String(ev.tokenId).slice(0, 20) : null,
+          amount: amt && /^\d+$/.test(String(amt.value)) && Number.isInteger(dec) && dec >= 0 && dec <= 30 ? atomic(String(amt.value), dec) : null,
+          fee_ccd: /^\d+$/.test(String(t.ccdCost)) ? atomic(String(t.ccdCost), 6) : null,
+          memoHex: typeof ev?.event?.memo?.bytes === 'string' ? ev.event.memo.bytes : null,
+        });
+      }
+      if (!list.pageInfo?.hasNextPage || !fresh) break;
+      after = list.pageInfo.endCursor;
+    }
+    for (const h of saw) known.add(h);
+    return out;
+  };
+}
+function atomic(v, d) {
+  if (!d) return v.replace(/^0+(?=\d)/, '');
+  const s = v.padStart(d + 1, '0');
+  return `${s.slice(0, -d)}.${s.slice(-d)}`.replace(/\.?0+$/, '') || '0';
+}
+
+// A PLT payment from CCDScan as a page row (same fields as explorerRow).
+export function tokenRow(p, sponsor, who = {}) {
+  const moved = Boolean(p.asset && p.amount !== null);
+  const name = (a) => (a && who.labels?.get(a)) || null;
+  const { memoHex, ...rest } = p;
+  return {
+    ...rest,
+    ...(moved ? memoFields(memoHex) : { kind: 'Token update', memo: null, receipt: null }),
+    from_name: name(p.from),
+    to_name: name(p.to),
+    outside: Boolean(p.from) && !(who.own?.has(p.from)) && p.from !== sponsor,
+  };
+}
+
 // One sponsored transaction for the page: the payment fields of src/history.js, its kind and memo, and who the accounts
 // are (`who`: { labels: Map account -> name, own: Set of Fizzl's own payers }).
 export function explorerRow(t, sponsor, who = {}) {
@@ -146,9 +211,11 @@ export function whoIs({ sponsor, accounts = [], agents = [], own = [], ownName =
   return { labels, own: new Set([...own, ...accounts.map((a) => a.address), ...agents.map((a) => a.address)]) };
 }
 
-export function createExplorer({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, who = {}, memos = createMemoReader({ url: CCDSCAN[network], fetch }), maxMemos = 300, ttlMs = 60_000, pageSize = 1000, maxPages = 10, now = () => Date.now() } = {}) {
+export function createExplorer({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, who = {}, memos = createMemoReader({ url: CCDSCAN[network], fetch }), tokens = createTokenReader({ url: CCDSCAN[network], sponsor, fetch }), maxMemos = 300, ttlMs = 60_000, pageSize = 1000, maxPages = 10, now = () => Date.now() } = {}) {
   let cached = null, at = 0, pending = null;
   const memoCache = new Map(); // hash -> memo hex or null; a memo never changes
+  const tokenCache = new Map(); // hash -> PLT payment row from CCDScan (a finished transaction never changes)
+  const seen = new Set(); // every hash CCDScan's list showed in a finished read: the next read stops at a page it knows
   async function load() {
     const rows = [];
     let from = null, partial = false;
@@ -168,6 +235,13 @@ export function createExplorer({ network, sponsor, url = WALLET_PROXY[network], 
       if (r.memo_unread && memoCache.get(r.tx)) Object.assign(r, memoFields(memoCache.get(r.tx)));
       delete r.memo_unread;
     }
+    // PLT payments the wallet proxy left out (CCDScan). A failed read keeps what was read before.
+    const have = new Set(rows.map((r) => r.tx));
+    if (tokens) {
+      for (const p of await tokens(seen).catch(() => [])) tokenCache.set(p.tx, p);
+    }
+    for (const p of tokenCache.values()) if (!have.has(p.tx)) rows.push(tokenRow(p, sponsor, who));
+    rows.sort((a, b) => String(b.time ?? '').localeCompare(String(a.time ?? '')));
     return { network, sponsor, read_at: new Date(now()).toISOString(), partial, rows };
   }
   return {
