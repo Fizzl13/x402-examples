@@ -48,6 +48,8 @@ export const ROUTE_LIMITS = {
   'POST /buyer-proof/check': 60,
   'GET /identity': 60,
   'GET /statement': 60,
+  'GET /transactions': 60,
+  'GET /transactions.json': 60,
   'POST /checkout/new': 10,
   'GET /checkout/request': 30,
   'GET /checkout/payments': 30,

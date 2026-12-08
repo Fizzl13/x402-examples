@@ -38,6 +38,7 @@ import { createNode } from './src/node.js';
 import { createFeeCredit } from './src/fees.js';
 import { createPayToCheck } from './src/payto.js';
 import { createHistory, createStatement } from './src/history.js';
+import { createExplorer } from './src/explorer.js';
 import { createIdentity } from './src/identity.js';
 import { createBuyerProofCheck, createCrossNetworkBuyerVerifier, createProofMemory } from './src/proof.js';
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
@@ -66,6 +67,7 @@ const app = createApp({
   dailyLimit: Number(env.DAILY_LIMIT || 500),
   buyerDailyLimit: Number(env.BUYER_DAILY_LIMIT ?? 10) > 0 ? Number(env.BUYER_DAILY_LIMIT ?? 10) : null,
   history: createHistory({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined }),
+  explorer: createExplorer({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined }),
   identity,
   statement: createStatement({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, identity }),
   identityMode: ['off', 'report', 'agent', 'proof'].includes(env.IDENTITY?.trim()) ? env.IDENTITY.trim() : 'report',

@@ -12,6 +12,8 @@ import { MANDATE_EXTENSION } from './mandate.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
 import { createRefunder } from './refund-send.js';
 import { statsPage } from './stats-page.js';
+import { explorerAnswer } from './explorer.js';
+import { explorerPage } from './explorer-page.js';
 import { chainName } from './stats.js';
 import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
 import { clientOf, createRouteLimits, tooMany } from './limits.js';
@@ -37,7 +39,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, refund = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, refund = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -354,6 +356,16 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         }
         const s = await stats.get().catch(() => null);
         return json(res, s ? 200 : 503, s ?? { error: 'the chain could not be read just now' }, { ...OPEN, vary: 'Accept' });
+      }
+      // Every sponsored transaction with a search (src/explorer.js): the page for a browser, the JSON for a program.
+      if (explorer && req.method === 'GET' && (path === '/transactions' || path === '/transactions/' || path === '/transactions.json')) {
+        const params = new URL(req.url, 'http://x').searchParams;
+        const q = (params.get('q') || '').slice(0, 100);
+        const data = await explorer.get().catch(() => null);
+        const ans = data ? explorerAnswer(data, { q, page: params.get('page') || 1 }) : null;
+        if (path === '/transactions.json') return json(res, ans ? 200 : 503, ans ?? { error: 'the chain could not be read just now' }, OPEN);
+        res.writeHead(ans ? 200 : 503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+        return res.end(explorerPage(ans ?? { network, sponsor, q }, ans ? {} : { error: 'The chain could not be read just now. Try again in a minute.' }));
       }
       if (req.method === 'GET' && path === '/payments') {
         const onChain = history ? await history.get().catch(() => null) : null;
