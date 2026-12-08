@@ -12,8 +12,8 @@ import { MANDATE_EXTENSION } from './mandate.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
 import { createRefunder } from './refund-send.js';
 import { statsPage } from './stats-page.js';
-import { explorerAnswer } from './explorer.js';
-import { explorerPage } from './explorer-page.js';
+import { explorerAnswer, findTx } from './explorer.js';
+import { explorerPage, transactionPage } from './explorer-page.js';
 import { chainName } from './stats.js';
 import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
 import { clientOf, createRouteLimits, tooMany } from './limits.js';
@@ -300,7 +300,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     // Per-client limits on the routes that make this service work (src/limits.js); null turns them off.
-    const wait = limits ? limits(req, path) : null;
+    const wait = limits ? limits(req, /^\/transactions\/[^/]+$/.test(path) ? '/transactions/:tx' : path) : null;
     if (wait) return tooMany(res, wait, req);
     try {
       // The overview also at /facilitator, for a host whose root is another page (checkout.fizzl.eu shows Checkout).
@@ -362,10 +362,23 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const params = new URL(req.url, 'http://x').searchParams;
         const q = (params.get('q') || '').slice(0, 100);
         const data = await explorer.get().catch(() => null);
-        const ans = data ? explorerAnswer(data, { q, page: params.get('page') || 1 }) : null;
+        const ans = data ? explorerAnswer(data, { q, page: params.get('page') || 1, outside: params.get('who') === 'outside' }) : null;
         if (path === '/transactions.json') return json(res, ans ? 200 : 503, ans ?? { error: 'the chain could not be read just now' }, OPEN);
         res.writeHead(ans ? 200 : 503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(explorerPage(ans ?? { network, sponsor, q }, ans ? {} : { error: 'The chain could not be read just now. Try again in a minute.' }));
+      }
+      // One transaction (src/explorer-page.js transactionPage): its memo, receipt fingerprint and the payee's identity.
+      if (explorer && req.method === 'GET' && /^\/transactions\/[^/]+$/.test(path)) {
+        const hash = decodeURIComponent(path.slice('/transactions/'.length)).toLowerCase().slice(0, 80);
+        const data = await explorer.get().catch(() => null);
+        if (!data) {
+          res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+          return res.end(explorerPage({ network, sponsor, q: '' }, { error: 'The chain could not be read just now. Try again in a minute.' }));
+        }
+        const row = findTx(data, hash);
+        const id = row?.to && identity ? await Promise.race([identity.check({ resourceUrl: null, payTo: row.to }), new Promise((r) => setTimeout(() => r(null), 8000))]).catch(() => null) : undefined;
+        res.writeHead(row ? 200 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+        return res.end(transactionPage(network, row, { identity: id, notFound: row ? null : hash }));
       }
       if (req.method === 'GET' && path === '/payments') {
         const onChain = history ? await history.get().catch(() => null) : null;
