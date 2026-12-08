@@ -83,12 +83,24 @@ test('/verify then /settle: valid, settled once, the same payment again is refus
   await s.close();
 });
 
+// Agent OS v2.4.0's evaluateFacilitatorCapFallback (packages/concordium-commerce/src/facilitator-registry.ts), the
+// part that decides from a refused settlement whether a sponsorship cap was hit, and whether the seller can prepay:
+// our refusals must read as caps there, not as broken payments.
+function agentOsCap(httpStatus, body) {
+  const lower = JSON.stringify(body).toLowerCase();
+  const isCap = httpStatus === 429 || ['cap', 'quota', 'daily limit', 'sponsor_cap_exceeded', 'prepay'].some((w) => lower.includes(w));
+  return !isCap ? 'none' : ['seller', 'prepay', 'deposit'].some((w) => lower.includes(w)) ? 'seller-prepaid-fees' : 'self-hosted';
+}
+
 test('only listed sellers are sponsored, other networks are refused, and the daily limit holds', async () => {
   const s = await serve({ node: stand(), sellers: [seller.address], dailyLimit: 1 });
   assert.equal((await s.call('/verify', await body(req({ payTo: other.address })))).invalidReason, 'seller_not_sponsored');
   assert.equal((await s.call('/verify', await body(req({ network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb' })))).invalidReason, 'invalid_network');
   assert.equal((await s.call('/settle', await body(req()))).success, true);
-  assert.equal((await s.call('/settle', await body(req(), 2n))).errorReason, 'facilitator_daily_limit');
+  const capped = await s.call('/settle', await body(req(), 2n));
+  assert.equal(capped.errorReason, 'facilitator_daily_limit');
+  assert.match(capped.errorMessage, /daily limit of 1 sponsored payments \(its sponsorship cap\) is reached/);
+  assert.equal(agentOsCap(200, capped), 'self-hosted', 'reads as a cap in Agent OS');
   await s.close();
 });
 
@@ -181,6 +193,8 @@ test('buyerDailyLimit: one buyer account can not use up the daily limit for ever
     assert.equal((await s.call('/settle', await body(req()))).success, true);
     const second = await s.call('/settle', await body(req(), 2n));
     assert.equal(second.errorReason, 'buyer_daily_limit');
+    assert.match(second.errorMessage, /daily limit per buyer reached/);
+    assert.equal(agentOsCap(200, second), 'self-hosted', 'reads as a cap in Agent OS');
     assert.equal(node.sent.length, 1, 'nothing submitted for the refused payment');
   } finally { await s.close(); }
 });
@@ -199,7 +213,10 @@ test('fee credit: a seller not on the list is sponsored while it has credit, ref
     const v = await s.call('/verify', await body(req({ payTo: other.address }), 3n));
     assert.equal(v.invalidReason, 'seller_fee_credit_needed');
     assert.match(v.invalidMessage, new RegExp(`send CCD from the payTo account to the sponsor ${sponsor.address}`));
-    assert.equal((await s.call('/settle', await body(req({ payTo: other.address }), 3n))).errorReason, 'seller_fee_credit_needed');
+    assert.equal(agentOsCap(200, v), 'seller-prepaid-fees', 'Agent OS points the seller to prepay (feesUrl)');
+    const st = await s.call('/settle', await body(req({ payTo: other.address }), 3n));
+    assert.equal(st.errorReason, 'seller_fee_credit_needed');
+    assert.equal(agentOsCap(200, st), 'seller-prepaid-fees');
     assert.equal((await s.call('/verify', await body(req(), 3n))).isValid, true, 'a listed seller needs no credit');
     assert.equal((await s.call(`/fees?payTo=${seller.address}`)).listed, true);
     assert.equal((await s.call(`/fees?payTo=${other.address}`)).ok, false);

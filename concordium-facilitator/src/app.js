@@ -169,7 +169,12 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   }
   // A seller on the list is sponsored. Any other seller only with fee credit (src/fees.js), when that is on: a free
   // payment left today, or CCD it deposited with the sponsor that covers one more fee.
-  const FEE_CREDIT_HELP = () => `${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller pays the fees in advance: send CCD from the payTo account to the sponsor ${sponsor}, and each fee is taken from it. GET /fees?payTo= shows the balance.`;
+  // The limit refusals say in words what the reason code says ("daily limit", "cap", "prepay"), so a wallet that reads
+  // the message rather than our codes knows a sponsorship cap was hit, not a broken payment (Agent OS v2.4.0's
+  // evaluateFacilitatorCapFallback looks for those words; 8 Dec 2026).
+  const FEE_CREDIT_HELP = () => `free daily sponsorship cap reached for this seller: ${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller prepays the fees: send CCD from the payTo account to the sponsor ${sponsor} as a deposit, and each fee is taken from it. GET /fees?payTo= shows the balance.`;
+  const DAILY_LIMIT_HELP = () => `this facilitator's daily limit of ${dailyLimit} sponsored payments (its sponsorship cap) is reached; it resets at 00:00 UTC`;
+  const BUYER_LIMIT_HELP = () => `daily limit per buyer reached: this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day (its sponsorship cap); it resets at 00:00 UTC`;
   const feeCharged = (payTo) => feeCredit && !(allowed && allowed.has(payTo));
   // `prepared`: a sponsor-first payment (/prepare checked the seller's fee credit and the sponsor already paid its fee).
   // Its fee is decided: checking the credit again would count the payment against itself (its own fee is on chain by
@@ -189,7 +194,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   async function settleOne(requirements, payload, resourceUrl, buyerFile = null, agentFile = null, mandateFile = null) {
     if (sponsorFirst && submittedOf(payload)) return settleSubmitted(requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile);
     if (mandateFile || requirements?.extra?.mandate === true) return { success: false, errorReason: 'invalid_payload', errorMessage: 'a mandate payment goes through /prepare (sponsor first), bound to its ticket', network, transaction: '' };
-    if (settledToday() >= dailyLimit) return { success: false, errorReason: 'facilitator_daily_limit', network, transaction: '' };
+    if (settledToday() >= dailyLimit) return { success: false, errorReason: 'facilitator_daily_limit', errorMessage: DAILY_LIMIT_HELP(), network, transaction: '' };
     const id = await sellerIdentity(requirements, resourceUrl);
     const no = identityRefusal(id);
     if (no) return withIdentity({ success: false, errorReason: 'seller_identity_not_verified', errorMessage: no, network, transaction: '' }, id);
@@ -200,7 +205,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       let buyer = null;
       const check = async (v) => {
         settledToday();
-        if (buyerFull(v.payer)) return { errorReason: 'buyer_daily_limit', detail: `this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day` };
+        if (buyerFull(v.payer)) return { errorReason: 'buyer_daily_limit', detail: BUYER_LIMIT_HELP() };
         buyer = await buyerCheck(requirements, v.payer, buyerFile);
         return buyer?.refused ? { errorReason: buyer.refused.reason, detail: buyer.refused.message } : null;
       };
@@ -268,8 +273,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     settledToday();
     const asked = prepares.get(key) ?? 0;
     if (asked >= MAX_PREPARES_PER_NONCE) return no(429, 'too_many_prepares', 'send or drop the transaction already prepared for this account first');
-    if (!asked && settled >= dailyLimit) return no(429, 'facilitator_daily_limit');
-    if (!asked && buyerFull(sender)) return no(429, 'buyer_daily_limit', `this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day`);
+    if (!asked && settled >= dailyLimit) return no(429, 'facilitator_daily_limit', DAILY_LIMIT_HELP());
+    if (!asked && buyerFull(sender)) return no(429, 'buyer_daily_limit', BUYER_LIMIT_HELP());
     let p;
     const resource = typeof body?.resource === 'string' ? body.resource : null;
     try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, signatures: signaturesNeeded(info), now: now(), resource, ...(ticket ? { ticket } : {}) }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
