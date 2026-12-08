@@ -20,6 +20,8 @@
 //   SPONSOR_FIRST     on (default: POST /prepare signs the transfer as sponsor first, for wallets that send a sponsored
 //                     transaction themselves; see src/sponsor-first.js) | off
 //   PUBLIC_URL        optional: this service's https URL, named in /supported as kinds[].extra.prepare
+//   OPERATOR_NAME, OPERATOR_CONTACT, OPERATOR_TERMS_URL  optional: who runs this facilitator, in /supported's `operator`
+//                     block (defaults: Fizzl, the contact and terms on fizzl.eu/terms); OPERATOR=off leaves the block out
 //   DEMO_PAY_TO       testnet only: the demo seller's payTo (default agent #993's wallet), or off
 //   JUDGE_BUYER_ADDRESS, JUDGE_BUYER_KEY  testnet only: a test account of this service's own that pays the demo seller
 //                     in the judge's run (GET /judge, src/judge.js); both unset: no judge page
@@ -106,6 +108,12 @@ const app = createApp({
   // GET /payto?payTo=: can a seller's payTo be paid in each token here (allow and deny lists; src/payto.js).
   payToCheck: createPayToCheck({ node }),
   publicUrl: /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(env.PUBLIC_URL?.trim() ?? '') ? env.PUBLIC_URL.trim() : null,
+  // Who runs this facilitator, in GET /supported (`operator`), with its transactions pages and sponsorship limits.
+  operator: env.OPERATOR?.trim() === 'off' ? null : {
+    name: env.OPERATOR_NAME?.trim() || 'Fizzl',
+    contact: env.OPERATOR_CONTACT?.trim() || 'Fizzl13@protonmail.com',
+    termsUrl: /^https:\/\//.test(env.OPERATOR_TERMS_URL?.trim() ?? '') ? env.OPERATOR_TERMS_URL.trim() : 'https://fizzl.eu/terms/',
+  },
   // The demo seller: paid at DEMO_PAY_TO (testnet agent #993's wallet), its card pinned in the Agent Registry.
   demo: env.DEMO_PAY_TO?.trim() !== 'off' && network.endsWith('0c0b3fd0f27') ? {
     payTo: env.DEMO_PAY_TO?.trim() || '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3',
