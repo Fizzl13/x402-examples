@@ -18,6 +18,8 @@ spec names; `held` counts those that were.
 | [2026-12-03](2026-12-03.json) | 8 of 8 | 0 |
 | [2026-12-04](2026-12-04.json) | 8 of 8 | 0 |
 | [2026-12-05](2026-12-05.json) | 8 of 8 | 0 |
+| [2026-12-06](2026-12-06.json) | 8 of 8 | 0 |
+| [2026-12-07](2026-12-07.json) | 8 of 8 | 0 |
 
 The attacks: signed with another key, paid to another account than `payTo`, less than asked, another asset than
 asked, an expired transaction, a sponsor that isn't the facilitator, the real payment sent to the seller twice, and
