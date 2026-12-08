@@ -38,6 +38,7 @@ import { createNode } from './src/node.js';
 import { createFeeCredit } from './src/fees.js';
 import { createPayToCheck } from './src/payto.js';
 import { createHistory, createStatement } from './src/history.js';
+import { createExplorer, whoIs } from './src/explorer.js';
 import { createIdentity } from './src/identity.js';
 import { createBuyerProofCheck, createCrossNetworkBuyerVerifier, createProofMemory } from './src/proof.js';
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
@@ -59,6 +60,10 @@ const node = createNode({ host: env.CONCORDIUM_NODE?.trim() || undefined, port: 
 const identity = createIdentity({ network, node });
 const proofMemory = env.BUYER_PROOF?.trim() === 'off' || env.PROOF_MEMORY?.trim() === 'off' ? null
   : createProofMemory({ path: env.PROOF_MEMORY_FILE?.trim() || null, days: Math.min(90, Math.max(1, Number(env.PROOF_MEMORY_DAYS || 30) || 30)) });
+// Fizzl's own accounts (GET /stats and the transactions page): named accounts, agents, own payers.
+const STATS_NAMED = statsAccounts(env.STATS_ACCOUNTS ?? (network.endsWith('acb') ? 'Fizzl (paid into)=45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,Fizzl Pay (paid into; sends refunds)=3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' : ''));
+const STATS_OWN = (env.STATS_OWN_ACCOUNTS ?? (network.endsWith('acb') ? '4qqrSf3Ca8SnbsxGDQSVritpBULxGPPRzB6bVFB3KNzLkeoVoq,45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G,3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' : '3acKWtGJQuFqoDgt16ghwvrcEVSQygj67fynVWaAKbmnEHaWeZ')).split(',').map((s) => s.trim()).filter(Boolean);
+const STATS_AGENTS = statsAccounts(env.STATS_AGENTS ?? (network.endsWith('acb') ? 'procurement agent=3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G' : ''));
 const app = createApp({
   network, sponsor, node,
   sponsorSigner: buildBasicAccountSigner(key),
@@ -66,6 +71,7 @@ const app = createApp({
   dailyLimit: Number(env.DAILY_LIMIT || 500),
   buyerDailyLimit: Number(env.BUYER_DAILY_LIMIT ?? 10) > 0 ? Number(env.BUYER_DAILY_LIMIT ?? 10) : null,
   history: createHistory({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined }),
+  explorer: createExplorer({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, who: whoIs({ sponsor, accounts: STATS_NAMED, agents: STATS_AGENTS, own: STATS_OWN, ownName: network.endsWith('acb') ? 'Fizzl (own account)' : 'Fizzl test buyer' }) }),
   identity,
   statement: createStatement({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, identity }),
   identityMode: ['off', 'report', 'agent', 'proof'].includes(env.IDENTITY?.trim()) ? env.IDENTITY.trim() : 'report',
@@ -83,10 +89,10 @@ const app = createApp({
   // sponsored transfers from that account, so it is one of our own payers too (a refund is never an outside payment).
   stats: env.STATS?.trim() === 'off' ? null : createStats({
     network, sponsor, url: env.WALLET_PROXY?.trim() || undefined,
-    accounts: statsAccounts(env.STATS_ACCOUNTS ?? (network.endsWith('acb') ? 'Fizzl (paid into)=45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,Fizzl Pay (paid into; sends refunds)=3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' : '')),
-    own: (env.STATS_OWN_ACCOUNTS ?? (network.endsWith('acb') ? '4qqrSf3Ca8SnbsxGDQSVritpBULxGPPRzB6bVFB3KNzLkeoVoq,45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G,3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' : '3acKWtGJQuFqoDgt16ghwvrcEVSQygj67fynVWaAKbmnEHaWeZ')).split(',').map((s) => s.trim()).filter(Boolean),
+    accounts: STATS_NAMED,
+    own: STATS_OWN,
     // STATS_AGENTS ("role=address,…"): agents that buy on their own under a mandate; the page lists their purchases.
-    agents: statsAccounts(env.STATS_AGENTS ?? (network.endsWith('acb') ? 'procurement agent=3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G' : '')),
+    agents: STATS_AGENTS,
   }),
   // The agent's mandate (src/mandate.js): its owner's limits and kill switch, checked on chain; today's spending read
   // from the wallet proxy.

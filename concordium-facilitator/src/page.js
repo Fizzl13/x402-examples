@@ -20,7 +20,7 @@ const short = (s) => (s.length > 16 ? `${s.slice(0, 8)}…${s.slice(-6)}` : s);
 function recentTable(history, net, tx, acct) {
   if (!history?.recent?.length) return '';
   const rows = history.recent.map((p) => `<tr><td>${p.time ? esc(p.time.slice(0, 16).replace('T', ' ')) : ''}</td><td>${p.amount !== null ? `${esc(p.amount)} ${esc(p.asset ?? '')}` : '–'}</td><td><a href="${esc(acct(p.to ?? ''))}">${esc(short(p.to ?? ''))}</a></td><td>${esc(p.fee_ccd ?? '')}</td><td><a href="${esc(tx(p.tx))}">${esc(short(p.tx))}</a>${p.ok ? '' : ' (failed)'}</td></tr>`).join('');
-  return `<h2>Latest payments</h2><p>Read from the chain: every transfer this facilitator's account sponsored. The buyer paid no fee; the fee column is what the sponsor paid (${esc(net.name)} CCD).</p><div class="scroll"><table class="pay"><tr><th>UTC</th><th>Amount</th><th>To</th><th>Fee</th><th>Transaction</th></tr>${rows}</table></div>`;
+  return `<h2>Latest payments</h2><p>Read from the chain: every transfer this facilitator's account sponsored. The buyer paid no fee; the fee column is what the sponsor paid (${esc(net.name)} CCD). <a href="/transactions">All transactions, with search</a>.</p><div class="scroll"><table class="pay"><tr><th>UTC</th><th>Amount</th><th>To</th><th>Fee</th><th>Transaction</th></tr>${rows}</table></div>`;
 }
 
 export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sellersOnly = false, base = '', history = null, identityMode = 'report', demo = false, buyerProof = false, statement = false, feeCredit = null }) {
