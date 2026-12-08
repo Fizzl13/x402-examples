@@ -4,7 +4,7 @@
 // transaction's page with its memo, receipt fingerprint and the payee's identity.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createExplorer, createMemoReader, explorerAnswer, explorerRow, findTx, kindOf, memoText, search, whoIs } from '../src/explorer.js';
+import { createExplorer, createMemoReader, createTokenReader, explorerAnswer, explorerRow, findTx, kindOf, memoText, search, whoIs } from '../src/explorer.js';
 import { cborText, paymentLine, refundLine } from '../src/memo-line.js';
 import { createApp } from '../src/app.js';
 
@@ -94,7 +94,7 @@ test('the explorer pages through the wallet proxy until a short page, and caches
     return { ok: true, json: async () => ({ transactions: list }) };
   };
   let t = 0;
-  const ex = createExplorer({ network: MAINNET, sponsor: SPONSOR, fetch, pageSize: 2, now: () => t, who: WHO });
+  const ex = createExplorer({ network: MAINNET, sponsor: SPONSOR, fetch, pageSize: 2, now: () => t, who: WHO, tokens: null });
   const d = await ex.get();
   assert.equal(calls.length, 3, 'pages until a short one, each from the last id of the one before');
   assert.match(calls[0], /accTransactions\/4HxS.*limit=2&order=descending$/);
@@ -233,4 +233,45 @@ test('memos the wallet proxy leaves out come from CCDScan, in batches, each read
   assert.equal(bodies.length, 2, 'two batches, the bad hash dropped');
   assert.match(bodies[0], /t0: transactionByTransactionHash\(transactionHash: "c121/);
   assert.deepEqual([...got.entries()], [[H1, PAY_MEMO], ['a'.repeat(64), PLT_MEMO]]);
+});
+
+test('PLT payments the wallet proxy leaves out come from CCDScan, page by page, and are read once', async () => {
+  // CCDScan's account list for the sponsor: newest first, 2 a page. Page 1: a VCHF payment (with a Checkout memo) and
+  // a CCD transfer the proxy already has; page 2: a rejected token update and a token update another sponsor paid.
+  const node = (hash, type, extra = {}) => ({ transaction: { transactionHash: hash, ccdCost: '9839412', block: { blockSlotTime: '2026-12-06T11:59:54.604+00:00' }, senderAccountAddress: { asString: LTP }, sponsorAccountAddress: { asString: SPONSOR }, transactionType: { accountTransactionType: type }, result: { __typename: 'Success', events: { nodes: [] } }, ...extra } });
+  const vchf = node('a1'.repeat(32), 'TOKEN_UPDATE', { result: { __typename: 'Success', events: { nodes: [{ tokenId: 'VCHF', event: { from: { address: { asString: LTP } }, to: { address: { asString: PAY } }, amount: { value: '1500000', decimals: '6' }, memo: { bytes: CHECKOUT_MEMO } } }] } } });
+  const pages = [
+    { nodes: [vchf, node(H1, 'SIMPLE_TRANSFER_WITH_MEMO')], pageInfo: { hasNextPage: true, endCursor: 'c2' } },
+    { nodes: [node('b2'.repeat(32), 'TOKEN_UPDATE', { result: { __typename: 'Rejected' } }), node('c3'.repeat(32), 'TOKEN_UPDATE', { sponsorAccountAddress: { asString: '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3' } })], pageInfo: { hasNextPage: false } },
+  ];
+  const asked = [];
+  const scan = async (url, init) => {
+    const q = JSON.parse(init.body).query;
+    asked.push(q.includes('after: "c2"') ? 2 : 1);
+    return { ok: true, json: async () => ({ data: { accountByAddress: { transactions: pages[q.includes('after: "c2"') ? 1 : 0] } } }) };
+  };
+  const reader = createTokenReader({ url: 'https://scan.example/graphql', sponsor: SPONSOR, fetch: scan, pageSize: 2 });
+  const seen = new Set();
+  const got = await reader(seen);
+  assert.deepEqual(asked, [1, 2], 'both pages on the first read');
+  assert.deepEqual(got.map((r) => [r.tx.slice(0, 2), r.asset, r.amount, r.ok, r.fee_ccd]), [['a1', 'VCHF', '1.5', true, '9.839412'], ['b2', null, null, false, '9.839412']], 'only our token updates; the other sponsor\'s is left out');
+  assert.equal(seen.size, 4);
+  asked.length = 0;
+  assert.deepEqual(await reader(seen), [], 'nothing new');
+  assert.deepEqual(asked, [1], 'stops at the first page it already knows');
+
+  // A failed read remembers nothing, so the next read starts over.
+  const broken = createTokenReader({ url: 'https://scan.example/graphql', sponsor: SPONSOR, fetch: async () => ({ ok: false, status: 502 }) });
+  const none = new Set();
+  await assert.rejects(broken(none));
+  assert.equal(none.size, 0);
+
+  // In the explorer: merged with the proxy's rows, newest first, with kind and names; the proxy's own rows kept once.
+  const ex2 = createExplorer({ network: MAINNET, sponsor: SPONSOR, fetch: async () => ({ ok: true, json: async () => ({ transactions: TXS }) }), who: WHO, tokens: createTokenReader({ url: 'https://scan.example/graphql', sponsor: SPONSOR, fetch: scan, pageSize: 2 }) });
+  const d = await ex2.get();
+  const v = d.rows.find((r) => r.tx === 'a1'.repeat(32));
+  assert.deepEqual([d.rows.length, v.kind, v.asset, v.amount, v.from_name, v.to_name, v.outside, v.receipt], [7, 'Fizzl Checkout', 'VCHF', '1.5', null, 'Fizzl Pay', true, FP]);
+  assert.equal(d.rows.find((r) => r.tx === 'b2'.repeat(32)).kind, 'Token update');
+  assert.ok(d.rows.every((r, i) => i === 0 || String(d.rows[i - 1].time) >= String(r.time)), 'newest first');
+  assert.equal(d.rows.filter((r) => r.tx === H1).length, 1, 'a transaction both sources list appears once');
 });
