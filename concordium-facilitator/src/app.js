@@ -39,7 +39,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, refund = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, refund = null, operator = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -51,6 +51,25 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const prepares = new Map(); // `${sender}:${nonce}` -> how often /prepare was asked for it today
   const tickets = new Set(); // tickets agents chose for mandate payments today: each pays once
   const MAX_PREPARES_PER_NONCE = 5;
+  // GET /supported's optional `operator` block (Ronni, Agent OS, 8 Dec 2026: so a wallet can show who runs a third-party
+  // facilitator, its terms, its transaction log and its sponsorship limits without hardcoding them). Clients that don't
+  // know it ignore it. Only limits this service really enforces are named:
+  //   daily              sponsored settlements a UTC day (DAILY_LIMIT)
+  //   perBuyerDaily      sponsored payments per buyer account a day (BUYER_DAILY_LIMIT), when set
+  //   perSellerDailyFree with FEE_CREDIT=on: sponsored payments a day free per seller not on SELLERS; after that the
+  //                      seller pays the fees from CCD deposited with the sponsor (feesUrl shows a seller's balance)
+  function operatorBlock(base) {
+    const at = (p) => (base ? `${base}${p}` : undefined);
+    return {
+      ...operator,
+      ...(explorer && base ? { transactionsUrl: at('/transactions'), transactionsJsonUrl: at('/transactions.json') } : {}),
+      sponsorshipCaps: {
+        daily: dailyLimit,
+        ...(buyerDailyLimit ? { perBuyerDaily: buyerDailyLimit } : {}),
+        ...(feeCredit && Number.isFinite(feeCredit.freePerDay) ? { perSellerDailyFree: feeCredit.freePerDay, ...(base ? { feesUrl: at('/fees?payTo=') } : {}) } : {}),
+      },
+    };
+  }
 
   // Read-only GETs (the Agent Card, /supported, /health, /identity, /payments, the schema) may be read from any page, e.g. a
   // registry's pin page fetching the card to hash it; POST /verify and /settle don't need it and don't get it.
@@ -397,7 +416,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
         const base = (publicUrl || (host ? `${proto}://${host}` : '')).replace(/\/+$/, '');
         const extra = { feePayer: sponsor, ...(sponsorFirst && base ? { prepare: `${base}/prepare` } : {}) };
-        return json(res, 200, { kinds: [{ x402Version: 2, scheme: 'exact', network, extra }], extensions, signers: { [network]: [sponsor] } }, OPEN);
+        return json(res, 200, { kinds: [{ x402Version: 2, scheme: 'exact', network, extra }], extensions, signers: { [network]: [sponsor] }, ...(operator ? { operator: operatorBlock(base) } : {}) }, OPEN);
       }
       if (req.method === 'POST' && path === '/receipt') {
         const out = await receiptCheck(await readBody(req));
