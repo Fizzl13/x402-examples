@@ -382,7 +382,16 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const q = (params.get('q') || '').slice(0, 100);
         const data = await explorer.get().catch(() => null);
         const ans = data ? explorerAnswer(data, { q, page: params.get('page') || 1, outside: params.get('who') === 'outside' }) : null;
-        if (path === '/transactions.json') return json(res, ans ? 200 : 503, ans ?? { error: 'the chain could not be read just now' }, OPEN);
+        if (path === '/transactions.json') {
+          if (!ans) return json(res, 503, { error: 'the chain could not be read just now' }, OPEN);
+          // The same page also as `transactions`, in the field names other feeds use (txHash, payTo, timestamp, url),
+          // so a wallet that reconciles a payment against a facilitator's feed (Agent OS's FacilitatorRegistry, 8 Dec
+          // 2026) finds it here without knowing our names. `items` stays as it was.
+          const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
+          const base = (publicUrl || (host ? `${req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https'}://${host}` : '')).replace(/\/+$/, '');
+          const transactions = ans.items.map((r) => ({ txHash: r.tx, payTo: r.to, payer: r.from, timestamp: r.time, network, asset: r.asset, amount: r.amount, ok: r.ok, kind: r.kind, memo: r.memo, receipt: r.receipt, ...(base ? { url: `${base}/transactions/${r.tx}` } : {}) }));
+          return json(res, 200, { ...ans, transactions }, OPEN);
+        }
         res.writeHead(ans ? 200 : 503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(explorerPage(ans ?? { network, sponsor, q }, ans ? {} : { error: 'The chain could not be read just now. Try again in a minute.' }));
       }
