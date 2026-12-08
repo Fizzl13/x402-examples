@@ -155,6 +155,16 @@ test('GET /transactions: search form, kinds, names, outside switch, links; /tran
     assert.doesNotMatch(xss, /<script>x<\/script>/);
     const j = await fetch(`${base}/transactions.json?q=${LTP}`).then((r) => r.json());
     assert.deepEqual([j.total, j.items.length, j.network, j.items[0].kind], [3, 3, MAINNET, 'Fizzl Checkout']);
+    // The same page under the names other feeds use (Agent OS's reconcileFacilitatorTransactions reads these).
+    assert.equal(j.transactions.length, 3);
+    assert.deepEqual(j.transactions[0], {
+      txHash: j.items[0].tx, payTo: PAY, payer: LTP, timestamp: j.items[0].time, network: MAINNET, asset: 'EURR', amount: '1.5',
+      ok: true, kind: 'Fizzl Checkout', memo: j.items[0].memo, receipt: FP, url: `${base.replace('http:', 'https:')}/transactions/${j.items[0].tx}`, // https unless the proxy says http, as /supported
+    });
+    // As Agent OS matches: by txHash, or by a digest inside the memo, optionally with payTo.
+    const byHash = j.transactions.find((t) => t.txHash === j.items[0].tx.toLowerCase());
+    const byMemo = j.transactions.find((t) => t.memo && t.memo.toLowerCase().includes(FP.slice(6, 30)) && t.payTo === PAY);
+    assert.ok(byHash && byMemo);
   } finally { close(); }
 });
 
