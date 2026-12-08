@@ -327,7 +327,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
         const onChain = history ? await history.get().catch(() => null) : null;
-        const html = page({ network, sponsor, settledToday: settledToday(), dailyLimit, sellersOnly: !!allowed, base: host ? `${proto}://${host}` : '', history: onChain, identityMode: identity ? identityMode : 'off', demo: Boolean(demo), buyerProof: Boolean(buyerProof), statement: Boolean(statement), feeCredit: feeCredit ? { freePerDay: feeCredit.freePerDay } : null });
+        const html = page({ network, sponsor, settledToday: settledToday(), dailyLimit, sellersOnly: !!allowed, base: host ? `${proto}://${host}` : '', history: onChain, identityMode: identity ? identityMode : 'off', demo: Boolean(demo), buyerProof: Boolean(buyerProof), statement: Boolean(statement), feeCredit: feeCredit ? { freePerDay: feeCredit.freePerDay } : null, operator: operator ? operatorBlock((publicUrl || (host ? `${proto}://${host}` : '')).replace(/\/+$/, '')) : null });
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         return res.end(html);
       }

@@ -23,7 +23,27 @@ function recentTable(history, net, tx, acct) {
   return `<h2>Latest payments</h2><p>Read from the chain: every transfer this facilitator's account sponsored. The buyer paid no fee; the fee column is what the sponsor paid (${esc(net.name)} CCD). <a href="/transactions">All transactions, with search</a>.</p><div class="scroll"><table class="pay"><tr><th>UTC</th><th>Amount</th><th>To</th><th>Fee</th><th>Transaction</th></tr>${rows}</table></div>`;
 }
 
-export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sellersOnly = false, base = '', history = null, identityMode = 'report', demo = false, buyerProof = false, statement = false, feeCredit = null }) {
+// Who runs this facilitator and the limits it enforces: the same `operator` block GET /supported gives programs
+// (src/app.js operatorBlock), for people.
+function operatorSection(op) {
+  if (!op) return '';
+  const caps = op.sponsorshipCaps || {};
+  const n = (v) => Number(v).toLocaleString('en-US');
+  const rows = [
+    op.name ? `<tr><td>Run by</td><td>${esc(op.name)}</td></tr>` : '',
+    op.contact ? `<tr><td>Contact</td><td>${/^[^\s@<>]+@[^\s@<>]+$/.test(op.contact) ? `<a href="mailto:${esc(op.contact)}">${esc(op.contact)}</a>` : esc(op.contact)}</td></tr>` : '',
+    op.termsUrl ? `<tr><td>Terms</td><td><a href="${esc(op.termsUrl)}">${esc(op.termsUrl.replace(/^https:\/\//, ''))}</a></td></tr>` : '',
+    op.transactionsUrl ? `<tr><td>Transactions</td><td><a href="${esc(op.transactionsUrl)}">every sponsored transaction, with search</a>${op.transactionsJsonUrl ? ` (<a href="${esc(op.transactionsJsonUrl)}">JSON</a>)` : ''}</td></tr>` : '',
+    Number.isFinite(caps.daily) ? `<tr><td>A day</td><td>at most ${n(caps.daily)} sponsored payments in all (UTC day)</td></tr>` : '',
+    Number.isFinite(caps.perBuyerDaily) ? `<tr><td>Per buyer</td><td>at most ${n(caps.perBuyerDaily)} sponsored payments per buyer account a day</td></tr>` : '',
+    Number.isFinite(caps.perSellerDailyFree) ? `<tr><td>Per seller</td><td>${n(caps.perSellerDailyFree)} sponsored payments a day free for a seller not on this facilitator's list; after that the seller pays the fees from CCD deposited with the sponsor${caps.feesUrl ? ` (<code>GET /fees?payTo=</code> shows a seller's balance)` : ''}</td></tr>` : '',
+  ].filter(Boolean).join('');
+  return `<h2>Who runs this facilitator</h2>
+<p>The same details programs read from <a href="/supported"><code>GET /supported</code></a> (<code>operator</code>), so a wallet can show them without hardcoding. Only limits this facilitator enforces are listed.</p>
+<table>${rows}</table>`;
+}
+
+export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sellersOnly = false, base = '', history = null, identityMode = 'report', demo = false, buyerProof = false, statement = false, feeCredit = null, operator = null }) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const net = NAMES[network] ?? { name: network, scan: 'https://ccdexplorer.io/mainnet' };
   const first = FIRST[network];
@@ -64,7 +84,8 @@ a { color:var(--accent); }
 .ok { color:var(--ok); }
 ol { padding-left:20px; color:var(--muted); } ol li { margin-bottom:8px; }
 pre { background:var(--code); border:1px solid var(--line); border-radius:12px; padding:14px; overflow-x:auto; font:13px/1.5 ui-monospace,"IBM Plex Mono",Menlo,monospace; margin:0 0 12px; }
-code { font-family:ui-monospace,"IBM Plex Mono",Menlo,monospace; font-size:.92em; }
+code { font-family:ui-monospace,"IBM Plex Mono",Menlo,monospace; font-size:.92em; overflow-wrap:anywhere; }
+pre code { overflow-wrap:normal; }
 table { width:100%; border-collapse:collapse; font-size:15px; }
 td { border-top:1px solid var(--line); padding:10px 8px 10px 0; vertical-align:top; color:var(--muted); }
 td:first-child { white-space:nowrap; color:var(--text); }
@@ -118,7 +139,7 @@ ${feeCredit ? `<p><strong>Who pays the fees.</strong> Every sponsored transfer c
 
 <h2>Routes</h2>
 <table>
-  <tr><td><code>GET /supported</code></td><td>the scheme, network and sponsor account</td></tr>
+  <tr><td><code>GET /supported</code></td><td>the scheme, network and sponsor account${operator ? ', and who runs this facilitator (<code>operator</code>)' : ''}</td></tr>
   <tr><td><code>POST /verify</code></td><td><code>{ paymentPayload, paymentRequirements }</code> → <code>{ isValid, payer }</code> or <code>invalidReason</code></td></tr>
   <tr><td><code>POST /settle</code></td><td>same body → <code>{ success, transaction, network, payer }</code> once final on chain</td></tr>
   <tr><td><code>GET /identity</code></td><td><code>?url=&amp;payTo=</code>: what Concordium says about a seller (credential, registered agent, zero-knowledge proof)</td></tr>
@@ -129,6 +150,7 @@ ${statement ? '  <tr><td><code>GET /statement</code></td><td><code>?account=</co
   <tr><td><code>GET /health</code></td><td>live state as JSON</td></tr>
 </table>
 
+${operatorSection(operator)}
 <h2>Spec and code</h2>
 <p>The scheme: <a href="${SPEC}">scheme_exact_concordium.md</a> in the x402 repository. On top of its checks this facilitator also caps the energy at what the transfer needs, checks a PLT's pause and allow/deny lists before sponsoring, and has a seller allow-list and a daily limit (<a href="${SOURCE}/SPEC.md">SPEC.md</a>). Code (MIT), tests and a buyer-side helper: <a href="${SOURCE}">github.com/Fizzl13/x402-examples</a>. Built on Concordium's sponsored transactions (protocol 10) with <code>@concordium/web-sdk</code>.</p>
 

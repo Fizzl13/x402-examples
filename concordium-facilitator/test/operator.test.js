@@ -18,11 +18,11 @@ test('operator block: name, contact, terms, transactions pages, the limits enfor
   const s = await supported({
     publicUrl: 'https://checkout.fizzl.eu', dailyLimit: 25, buyerDailyLimit: 10,
     explorer: { get: async () => null }, feeCredit: { freePerDay: 3 },
-    operator: { name: 'Fizzl', contact: 'Fizzl13@protonmail.com', termsUrl: 'https://fizzl.eu/terms/' },
+    operator: { name: 'Fizzl', contact: 'frits@fizzl.eu', termsUrl: 'https://fizzl.eu/terms/' },
   });
   assert.equal(s.kinds[0].extra.feePayer, SPONSOR, 'the x402 part is unchanged');
   assert.deepEqual(s.operator, {
-    name: 'Fizzl', contact: 'Fizzl13@protonmail.com', termsUrl: 'https://fizzl.eu/terms/',
+    name: 'Fizzl', contact: 'frits@fizzl.eu', termsUrl: 'https://fizzl.eu/terms/',
     transactionsUrl: 'https://checkout.fizzl.eu/transactions', transactionsJsonUrl: 'https://checkout.fizzl.eu/transactions.json',
     sponsorshipCaps: { daily: 25, perBuyerDaily: 10, perSellerDailyFree: 3, feesUrl: 'https://checkout.fizzl.eu/fees?payTo=' },
   });
@@ -36,4 +36,32 @@ test('only what is on: no transactions pages, no buyer limit, no fee credit -> o
 test('no operator configured: /supported as before', async () => {
   const s = await supported({ publicUrl: 'https://x.example' });
   assert.equal('operator' in s, false);
+});
+
+async function home(opts) {
+  const server = createApp({ network: MAINNET, sponsor: SPONSOR, sponsorSigner: null, node: {}, log: quiet, ...opts });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try { return await fetch(`http://127.0.0.1:${server.address().port}/`, { headers: { accept: 'text/html' } }).then((r) => r.text()); } finally { server.close(); }
+}
+
+test('the facilitator page shows the same operator details and limits for people', async () => {
+  const html = await home({
+    publicUrl: 'https://checkout.fizzl.eu', dailyLimit: 25, buyerDailyLimit: 10,
+    explorer: { get: async () => null }, feeCredit: { freePerDay: 3 },
+    operator: { name: 'Fizzl', contact: 'frits@fizzl.eu', termsUrl: 'https://fizzl.eu/terms/' },
+  });
+  assert.match(html, /<h2>Who runs this facilitator<\/h2>/);
+  assert.match(html, /<td>Run by<\/td><td>Fizzl<\/td>/);
+  assert.match(html, /href="mailto:frits@fizzl.eu"/);
+  assert.match(html, /href="https:\/\/fizzl.eu\/terms\/">fizzl.eu\/terms\/<\/a>/);
+  assert.match(html, /href="https:\/\/checkout.fizzl.eu\/transactions">every sponsored transaction/);
+  assert.match(html, /at most 25 sponsored payments in all/);
+  assert.match(html, /at most 10 sponsored payments per buyer account a day/);
+  assert.match(html, /3 sponsored payments a day free for a seller/);
+  assert.match(html, /who runs this facilitator \(<code>operator<\/code>\)/);
+});
+
+test('no operator: no section on the page', async () => {
+  const html = await home({ publicUrl: 'https://x.example' });
+  assert.doesNotMatch(html, /Who runs this facilitator/);
 });
