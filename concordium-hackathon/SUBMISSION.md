@@ -87,8 +87,8 @@ wrong payments and two replays, and it refused all of them on every run from 25 
 
 ## Where it stands
 
-- **Mainnet, real CCD.** The mainnet facilitator is at https://checkout.fizzl.eu/facilitator. It has sponsored 61
-  transactions so far: 55 payments and 6 mandate writes or revocations. Most are our own test payments: the buyer
+- **Mainnet, real CCD.** The mainnet facilitator is at https://checkout.fizzl.eu/facilitator. It has sponsored 62
+  transactions so far: 56 payments and 6 mandate writes or revocations. Most are our own test payments: the buyer
   `4qqr…` is Fizzl's test account, `3h7B…` is Fizzl's procurement agent, the seller `45R4…` is Fizzl. **The numbers are public and read live from the
   chain** at [checkout.fizzl.eu/stats](https://checkout.fizzl.eu/stats): payments per day, how many came from outside
   Fizzl, CCD moved, the fees our sponsor paid, and the CCD balances. Every sponsored transaction is listed, searchable,
