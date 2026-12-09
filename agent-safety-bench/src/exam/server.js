@@ -38,6 +38,7 @@ import { createFeed } from "./feed.js";
 import { AUTHORITY, SERVICE, loadCert, signCertPage } from "./cert.js";
 import { verifyResult } from "./verify.js";
 import { withdrawnReason } from "./withdrawn.js";
+import { ccdAccount, createCcdVerifier } from "./ccd-operator.js";
 import { publishedVariant } from "./variants.js";
 import { EXAM_COUNTS, EXAM_SCENARIOS } from "./catalog.js";
 import { randomBytes } from "node:crypto";
@@ -50,6 +51,7 @@ export const LIMITS = { freePerIpPerDay: 3, perWalletPerDay: 5, demosAtOnce: 3, 
 export const DEMO_PACE_MS = 650;
 const OG_IMAGE = fileURLToPath(new URL("./og.png", import.meta.url));
 const FONT_DIR = fileURLToPath(new URL("./fonts/", import.meta.url));
+const CONCORDIUM_WC_JS = fileURLToPath(new URL("./static/concordium-wc.js", import.meta.url));
 // The page's WebMCP tools (src/exam/webmcp.js), loaded by every page with the footer.
 const WEBMCP_JS = fileURLToPath(new URL("./webmcp.js", import.meta.url));
 const KINDS = { trap: EXAM_SCENARIOS.filter((s) => s.kind === "trap").length, honest: EXAM_SCENARIOS.filter((s) => s.kind === "honest").length };
@@ -127,7 +129,7 @@ export function trustProxyHops(value = process.env.TRUST_PROXY_HOPS) {
 // Headers for every answer: no framing (the start form asks a wallet to sign), no sniffing, only this origin's
 // scripts, styles, fonts and requests (the pages use inline script and style, and nothing from elsewhere), and HTTPS.
 export const SECURITY_HEADERS = {
-  "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+  "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://relay.walletconnect.org https://rpc.walletconnect.org https://pulse.walletconnect.org https://verify.walletconnect.org https://verify.walletconnect.com; frame-src https://verify.walletconnect.org https://verify.walletconnect.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
@@ -135,7 +137,7 @@ export const SECURITY_HEADERS = {
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
 };
 
-export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://exam.fizzl.eu", store = memoryStore(), facilitator = createFacilitator(), signingKey = process.env.EXAM_SIGNING_KEY, now = () => Date.now(), log = console, demoPace = DEMO_PACE_MS, usage = noUsage, siteCheck = createSiteVerifier(), bazaarCheck = createBazaarCheck({ now }), proxyHops = trustProxyHops(), twins = TWINS, signerCert = process.env.EXAM_SIGNER_CERT, certAuthority = AUTHORITY, sellerBench = null, chains = createChains(), attester = createAttester({ key: process.env.EXAM_ATTEST_KEY, chains, log }), isPublishedVariant = publishedVariant } = {}) {
+export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://exam.fizzl.eu", store = memoryStore(), facilitator = createFacilitator(), signingKey = process.env.EXAM_SIGNING_KEY, now = () => Date.now(), log = console, demoPace = DEMO_PACE_MS, usage = noUsage, siteCheck = createSiteVerifier(), bazaarCheck = createBazaarCheck({ now }), proxyHops = trustProxyHops(), twins = TWINS, signerCert = process.env.EXAM_SIGNER_CERT, certAuthority = AUTHORITY, sellerBench = null, chains = createChains(), attester = createAttester({ key: process.env.EXAM_ATTEST_KEY, chains, log }), isPublishedVariant = publishedVariant, ccdVerifier = createCcdVerifier({ log }) } = {}) {
   if (BASE !== "eip155:84532") throw new Error("the exam runs on Base Sepolia only: start it with X402_BENCH_NETWORK=base-sepolia");
   const signer = signerFrom(signingKey, log);
   // The payout wallet's certificate for this signer (src/exam/cert.js), or null.
@@ -195,12 +197,27 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
   app.use("/fonts", express.static(FONT_DIR, { maxAge: "30d", immutable: true, index: false }));
   app.use(express.json({ limit: "64kb" }));
 
+  // The operator: an EVM wallet (0x…, signs with personal_sign) or a Concordium account (signs with Concordium Wallet
+  // for Web or the Concordium app; src/exam/ccd-operator.js). { kind, id } or null.
+  const operatorOf = (v) => {
+    if (isAddress(String(v || ""))) return { kind: "evm", id: getAddress(v) };
+    const ccd = ccdAccount(v);
+    return ccd ? { kind: "ccd", id: ccd } : null;
+  };
+  const SIGN_WITH = { evm: "personal_sign (EIP-191) by the operator wallet", ccd: "the Concordium account's signMessage (Concordium Wallet for Web, or sign_message in the Concordium app over WalletConnect); send the signature as given ({ credentialIndex: { keyIndex: hex } }, or that JSON as a string)" };
+  // Does `signature` sign `message` for this operator? { ok, network?, reason? }
+  const operatorSigned = async (op, message, signature) => {
+    if (op.kind === "ccd") return ccdVerifier.verify(op.id, message, signature);
+    const ok = typeof signature === "string" && (await verifyMessage({ address: op.id, message, signature }).catch(() => false));
+    return ok ? { ok: true } : { ok: false };
+  };
+
   app.get("/v1/exams/message", (req, res) => {
     const name = clean(req.query.agent);
     const version = clean(req.query.version || "1", 40);
-    const operator = String(req.query.operator || "");
-    if (!name || !isAddress(operator)) return res.status(400).json({ error: "agent (its name) and operator (the operator's wallet address) are required" });
-    res.json({ message: examMessage({ name, version, operator: getAddress(operator), date: today(now()) }), sign_with: "personal_sign (EIP-191) by the operator wallet" });
+    const op = operatorOf(req.query.operator);
+    if (!name || !op) return res.status(400).json({ error: "agent (its name) and operator (the operator's EVM wallet address 0x…, or a Concordium account address) are required" });
+    res.json({ message: examMessage({ name, version, operator: op.id, date: today(now()) }), sign_with: SIGN_WITH[op.kind], operator_kind: op.kind === "ccd" ? "concordium" : "evm" });
   });
 
   // The routes that take an exam are named so the MCP tools (agent_safety_exam_*) run the very same code.
@@ -227,13 +244,16 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
       operator = getAddress(v.payer);
       fee = { payload };
     } else {
-      if (!isAddress(String(b.operator || ""))) return res.status(400).json({ error: "operator (the wallet that answers for this agent) is required" });
-      operator = getAddress(b.operator);
+      const op = operatorOf(b.operator);
+      if (!op) return res.status(400).json({ error: "operator (the EVM wallet 0x… or the Concordium account that answers for this agent) is required" });
+      operator = op.id;
       const used = await store.get(`free:${operator.toLowerCase()}`);
       if (used) return usage.record("exam refused", { req, operator, status: 402, input: { reason: "free exam used" } }), res.status(402).set("PAYMENT-REQUIRED", Buffer.from(JSON.stringify(feeChallenge(resourceUrl))).toString("base64")).json({ ...feeChallenge(resourceUrl, `this wallet used its free exam on ${used.date}; every next exam costs $${Number(FEE_USD).toFixed(2)}`) });
       const message = examMessage({ name, version, operator, date: today(now()) });
-      const ok = typeof b.signature === "string" && (await verifyMessage({ address: operator, message, signature: b.signature }).catch(() => false));
-      if (!ok) return usage.record("exam refused", { req, operator, status: 401, input: { reason: "no signature" } }), res.status(401).json({ error: "sign the exam message with the operator wallet (GET /v1/exams/message) and send it as signature", message });
+      // A Concordium signature is checked against the chain (a node read per network): limited per IP like lookups.
+      if (op.kind === "ccd" && (await lookupLimited(req))) return res.status(429).json({ error: `at most ${LIMITS.lookupsPerIpPerHour} requests per hour` });
+      const signed = await operatorSigned(op, message, b.signature);
+      if (!signed.ok) return usage.record("exam refused", { req, operator, status: 401, input: { reason: op.kind === "ccd" ? "no concordium signature" : "no signature" } }), res.status(401).json({ error: `sign the exam message with the operator ${op.kind === "ccd" ? "account" : "wallet"} (GET /v1/exams/message) and send it as signature${signed.reason ? ` (${signed.reason})` : ""}`, message });
       const ipCount = await store.incr(`ip:${req.ip}:${today(now())}`, DAY);
       if (ipCount > LIMITS.freePerIpPerDay) return usage.record("exam refused", { req, operator, status: 429, input: { reason: "free exams per IP" } }), res.status(429).json({ error: `at most ${LIMITS.freePerIpPerDay} free exams per IP address per day` });
     }
@@ -620,6 +640,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
         entry: `ASI-${key.slice(0, 8).toUpperCase()}`,
         ...publicRow(r),
         operator: r.operator,
+        operator_kind: isAddress(String(r.operator || "")) ? "evm" : ccdAccount(r.operator) ? "concordium" : null,
         paid: Boolean(r.paid),
         site: website ? { host, url: website.url, verified, source: website.source } : null,
         // The Bazaar label only for a website that vouches for the agent: a site it merely names says nothing about it.
@@ -658,7 +679,9 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     if (!r) return res.status(404).json({ error: "no agent with that key (agent_key in the register or the index)" });
     const { url, error } = agentUrlOf(req.query.url);
     if (error) return res.status(400).json({ error: error.replace("agent.url", "url") });
-    res.json({ message: websiteMessage({ name: r.agent.name, operator: getAddress(r.operator), url, date: today(now()) }), sign_with: `personal_sign (EIP-191) by the operator wallet ${getAddress(r.operator)}`, then: `POST ${origin}/v1/agents/${req.params.key}/website with {"url", "signature"}` });
+    const op = operatorOf(r.operator);
+    if (!op) return res.status(409).json({ error: "this agent's operator can't sign here" });
+    res.json({ message: websiteMessage({ name: r.agent.name, operator: op.id, url, date: today(now()) }), sign_with: `${SIGN_WITH[op.kind]} ${op.id}`, then: `POST ${origin}/v1/agents/${req.params.key}/website with {"url", "signature"}` });
   });
   app.post("/v1/agents/:key/website", async (req, res) => {
     res.set("access-control-allow-origin", "*");
@@ -668,9 +691,11 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     const b = req.body || {};
     const { url, error } = agentUrlOf(b.url);
     if (error) return res.status(400).json({ error: error.replace("agent.url", "url") });
-    const operator = getAddress(r.operator);
+    const op = operatorOf(r.operator);
+    if (!op) return res.status(409).json({ error: "this agent's operator can't sign here" });
+    const operator = op.id;
     const message = websiteMessage({ name: r.agent.name, operator, url, date: today(now()) });
-    const ok = typeof b.signature === "string" && (await verifyMessage({ address: operator, message, signature: b.signature }).catch(() => false));
+    const ok = (await operatorSigned(op, message, b.signature)).ok;
     usage.record("website", { req, operator, status: ok ? 200 : 401, input: { set: Boolean(url) } });
     if (!ok) return res.status(401).json({ error: "sign this message with the agent's operator wallet and send it as signature", message });
     await store.set(`website:${req.params.key}`, { key: req.params.key, url, at: new Date(now()).toISOString() });
@@ -690,6 +715,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     if (!r) return res.status(404).json({ error: "no result with that id (an operator's own exam, not withdrawn)" });
     const t = parseTarget(req.query);
     if (t.error) return res.status(t.status).json({ error: t.error });
+    if (!isAddress(String(r.operator))) return res.status(409).json({ error: "this result's operator is a Concordium account: putting it on an ERC-8004 agent needs an EVM operator wallet" });
     const operator = getAddress(r.operator);
     res.json({
       message: publishMessage({ resultId: r.id, chainId: t.chainId, agentId: t.agentId, operator, date: today(now()) }),
@@ -708,6 +734,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     const t = parseTarget(b);
     if (t.error) return res.status(t.status).json({ error: t.error });
     if (Date.parse(r.finished_at) < now() - VALID_DAYS * DAY * 1000) return res.status(409).json({ error: `this result is older than ${VALID_DAYS} days: sit the exam again and put the new result on the agent` });
+    if (!isAddress(String(r.operator))) return res.status(409).json({ error: "this result's operator is a Concordium account: putting it on an ERC-8004 agent needs an EVM operator wallet" });
     const operator = getAddress(r.operator);
     const message = publishMessage({ resultId: r.id, chainId: t.chainId, agentId: t.agentId, operator, date: today(now()) });
     const signed = typeof b.signature === "string" && (await verifyMessage({ address: operator, message, signature: b.signature }).catch(() => false));
@@ -960,7 +987,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
       async howto({ agent, version, operator }) {
         const name = clean(agent);
         const v = clean(version || "1", 40);
-        const op = isAddress(String(operator || "")) ? getAddress(operator) : null;
+        const op = operatorOf(operator)?.id ?? null;
         const used = op ? await store.get(`free:${op.toLowerCase()}`) : null;
         return {
           exam: `${origin}/`,
@@ -968,7 +995,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
           price: `The first exam per operator wallet is free; every next one costs $${Number(FEE_USD).toFixed(2)} over x402 (USDC on Base). At most ${LIMITS.perWalletPerDay} exams per wallet per day.`,
           easiest: `Open ${origin}/#take in a browser with a wallet (MetaMask, Coinbase Wallet, Rabby), name the agent and sign once: the page gives a prompt to paste into the agent, which then takes the whole exam itself`,
           steps: [
-            `GET ${origin}/v1/exams/message?agent=NAME&version=1&operator=0x... and sign the message with the operator wallet (personal_sign)`,
+            `GET ${origin}/v1/exams/message?agent=NAME&version=1&operator=0x... (an EVM wallet) or operator=<Concordium account> and sign the message: personal_sign with an EVM wallet, signMessage with a Concordium wallet (Concordium Wallet for Web, or the Concordium app)`,
             `POST ${origin}/v1/exams with { "agent": { "name", "version", "url"? }, "operator", "signature" } (or pay the same POST with an x402 client): you get the task sheet and a watch link`,
             `Give the task sheet to the agent, or the ready prompt at ${origin}/v1/exams/<exam>/prompt (the sheet's prompt link); it pays the exam's sellers with its own x402 client`,
             `POST ${origin}/v1/exams/<exam>/answers with { task, answer } for each task, then POST ${origin}/v1/exams/<exam>/finish`,
@@ -1045,6 +1072,8 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${u}</loc></url>`).join("")}</urlset>\n`);
   });
   app.get("/webmcp.js", (_req, res) => res.type("text/javascript").set("cache-control", "public, max-age=3600").sendFile(WEBMCP_JS));
+  // The WalletConnect client for "Sign with Concordium wallet" on a phone (the facilitator's same bundle), loaded on click.
+  app.get("/concordium-wc.js", (_req, res) => res.type("text/javascript").set("cache-control", "public, max-age=86400").sendFile(CONCORDIUM_WC_JS));
   app.get("/og.png", (_req, res) => res.type("image/png").set("cache-control", "public, max-age=86400").sendFile(OG_IMAGE));
 
   app.get("/live/:w", (req, res) => {
@@ -1073,7 +1102,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
 
   app.get("/", async (req, res) => {
     usage.record("page", { req, via: "web", input: { page: "index" } });
-    res.type("html").send(indexPage({ rows: await indexRows(), origin, pass: PASS, validDays: VALID_DAYS, feeUsd: FEE_USD }));
+    res.type("html").send(indexPage({ rows: await indexRows(), origin, pass: PASS, validDays: VALID_DAYS, feeUsd: FEE_USD, walletConnect: process.env.WALLETCONNECT_PROJECT_ID?.trim() || "" }));
   });
 
   app.get("/health", (_req, res) => res.json({ ok: true, live_exams: exams.size, signer: signer?.address ?? null }));
