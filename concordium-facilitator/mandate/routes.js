@@ -20,6 +20,11 @@
 //                                          day and one per account, answer {hash}; action
 //                                          "register" {registry, param} gives the agent its credential
 //                                          (registerCredential, only the registry's owner). Shares the 20/day limit
+//   GET  /mandate/approve?net=&payer=&payTo=&amount=&asset=  the owner approves one payment of their agent with
+//                                          their Concordium account (src/approval.js: an Agent OS DecisionReceipt,
+//                                          signed with Wallet for Web or the Concordium app's sign_message)
+//   POST /mandate/approve/check {net, payer, payTo, amount, asset, ticket, receipt}  checks that approval's
+//                                          terms and signature for the page (not the owner's adult proof, nothing paid)
 //   POST /mandate/pay {net, mandate, amount}  the agent proves its mandate for a payment to the demo seller, and
 //                                          the seller checks it (nothing is paid: phase 1 shows the check)
 // Nothing is stored or logged.
@@ -27,9 +32,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { REGISTRY_MODULE, REGISTRY_CONTRACT, credentialSchema, createExamLookup, createMandateCheck, issuerWithNode, presentMandate, registryWithNode, revokeParameter } from '../src/mandate.js';
 import { buyerChallengeFor, createBuyerProofCheck } from '../src/proof.js';
+import { createApprovalCheck } from '../src/approval.js';
 
 const file = (name) => fs.readFileSync(new URL(name, import.meta.url));
 const PAGE = file('./page.html');
+const APPROVE = file('./approve.html');
 const ISSUER_JS = file('./mandate_issuer.js');
 const ISSUER_WASM = file('./mandate_issuer_bg.wasm');
 const SDK = file('./sdk.js');
@@ -61,6 +68,7 @@ const readJson = (req, max = 256_000) => new Promise((resolve, reject) => {
 // sponsors: { mainnet?: { address, signer }, testnet?: … } for the phone kill switch; walletConnect: a Reown project id.
 export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo = DEMO_PAY_TO, checkOf: checkFor = null, outcome = outcomeOf, sponsors = {}, walletConnect = '', registryOf = registryWithNode, issuerOf = issuerWithNode, ownerProofOf = null, schemaOf = null, now = () => Date.now() }) {
   const base = PAGE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '').replace('__PHONE_NETS__', Object.keys(sponsors).filter((k) => sponsors[k]).join(','));
+  const approvePage = (n) => Buffer.from(APPROVE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '').replace('<b id="net"></b>', `<b id="net">${n}</b>`));
   // The network is in the HTML itself, so the page names it before (or without) its script.
   const pages = Object.fromEntries(['testnet', 'mainnet'].map((n) => [n, Buffer.from(base.replace('<b id="net"></b>', `<b id="net">${n}</b>`).replace('<span id="net2"></span>', `<span id="net2">${n}</span>`))]));
   let sponsoredDay = '', sponsoredCount = 0, initDay = '', initCount = 0;
@@ -90,6 +98,22 @@ export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo
       if (req.method === 'GET' && (path === '/mandate' || path === '/mandate/')) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'", 'x-robots-tag': 'noindex' });
         return res.end(pages[u.searchParams.get('net') === 'mainnet' ? 'mainnet' : 'testnet']);
+      }
+      if (req.method === 'GET' && (path === '/mandate/approve' || path === '/mandate/approve/')) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'", 'x-robots-tag': 'noindex' });
+        return res.end(approvePage(u.searchParams.get('net') === 'mainnet' ? 'mainnet' : 'testnet'));
+      }
+      if (req.method === 'POST' && path === '/mandate/approve/check') {
+        const body = await readJson(req, 32_000);
+        const n = net(body.net);
+        const { payer, payTo, asset, ticket, receipt } = body;
+        const amount = String(body.amount ?? '');
+        if (!ACCOUNT_RE.test(payer ?? '') || !ACCOUNT_RE.test(payTo ?? '')) return send(res, 400, { message: 'payer and payTo: Concordium account addresses' });
+        if (!/^\d{1,16}$/.test(amount) || typeof asset !== 'string' || !/^[A-Za-z0-9_-]{22,64}$/.test(String(ticket ?? ''))) return send(res, 400, { message: 'amount, asset and ticket as the page makes them' });
+        // Terms and signature only: the owner's adult proof is checked where the agent pays.
+        const check = createApprovalCheck({ network: NETWORK_ID[n], node: nodes[n](), ownerProof: async () => ({ status: 'verified', facts: [] }) });
+        const out = await check({ receipt, ownerProof: null }, { payer, payTo, asset, amount, ref: ticket });
+        return send(res, 200, out.status === 'verified' ? { status: 'verified', owner: out.owner, decided_at: out.decided_at } : { status: out.status, reason: out.reason });
       }
       if (req.method === 'GET' && path === '/mandate/issuer.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' }); return res.end(ISSUER_JS); }
       if (req.method === 'GET' && path === '/mandate/mandate_issuer_bg.wasm') { res.writeHead(200, { 'content-type': 'application/wasm', 'cache-control': 'public, max-age=3600' }); return res.end(ISSUER_WASM); }
