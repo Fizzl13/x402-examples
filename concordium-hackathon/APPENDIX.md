@@ -14,7 +14,7 @@ No account and no key needed (the first two take a minute):
    replays of a real one): 8 of 8 refused on every run from 25 Nov to 8 Dec (GitHub skipped the 1 Dec schedule), each run's report in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
 2. **https://fizzl.eu/concordium/proof/**: every on-chain claim below, re-read from Concordium in your browser when the
    page opens (CCDScan's API, the wallet proxy, the Agent Registry's own badge check; no server of ours is asked):
-   on 3 Dec all 12 claims hold (201 checks on 42 transactions), including the sponsor that paid each fee, the refund paired with its payment by
+   on 9 Dec all 15 claims hold (272 checks on 54 transactions), including the sponsor that paid each fee, the refund paired with its payment by
    the memo, the agent's payment before its owner revoked the mandate, and a Stellar key bound with CIS-8.
 3. https://fizzl.eu/concordium/ → *Check a record*: your browser checks an x402 seller's daily record against the root
    anchored on Concordium mainnet that day.
@@ -537,7 +537,7 @@ the chain itself. It reads token receipts (USDR) through our own facilitator's n
 | Where | The testnet facilitator (ccd-facilitator.fizzl.eu) and the mainnet one (checkout.fizzl.eu/facilitator) on Railway; Doctor, the Agent Wallet server and Ichimoku Signal on Render (paid instances) |
 | Watched | Error tracking (Sentry) on every service; a health and payment check every three hours; our own attack run against the live testnet facilitator every day; a scheduled buyer that pays the testnet demo seller every day; Node security releases checked daily |
 | Who pays for it | Each seller gets 3 sponsored payments a day free; after that it pays its own fees from a CCD deposit it sends to the sponsor, on chain (`GET /fees?payTo=`). A mainnet payment costs the sponsor about 5.6 CCD (≈ €0.015 at 9 Nov prices), the daily anchor about 3.4 CCD. Doctor's paid checks and the two products' paid routes (x402 Doctor's fix, Ichimoku's signal alert) are the revenue |
-| Who uses it | 29 payments from 5 accounts that aren't ours went through the facilitator on testnet (11 Nov-3 Dec), most to their own sellers, listed live on the proof page; another team verified a payment through it with its own verifier (10 of 10 checks, no adapter); another team's seller check passed x402 Doctor on mainnet (26 Nov); our own two products take Concordium payments on mainnet; Agent OS ships both facilitators as presets since v2.4.0 (8 Dec) |
+| Who uses it | 50 payments from 6 accounts that aren't ours went through the facilitator on testnet (11 Nov-8 Dec), most to their own sellers, listed live on the proof page; another team verified a payment through it with its own verifier (10 of 10 checks, no adapter); another team's seller check passed x402 Doctor on mainnet (26 Nov); our own two products take Concordium payments on mainnet; Agent OS ships both facilitators as presets since v2.4.0 (8 Dec) |
 
 **Released with the submission (28 Nov):** sponsor first; the Agent Wallet on Concordium (laptop and phone); token
 payments at Doctor and Ichimoku Signal; in the Agent Wallet, Verified by Concordium from search to receipt, the

@@ -27,7 +27,7 @@ This follows the [custody model](https://www.concordium.com/article/ai-agent-cus
 CIS-8. Our agents pay from their own low-balance accounts, and their limits are a credential the facilitator checks at every
 payment, not a promise in the Agent Card. x402 Doctor also checks the registry contracts' module references.
 
-**Team:** Frits Zwager (Fizzl), solo. **Code:** MIT, public since 28 Nov 2026. **Facts checked:** 3 Dec 2026.
+**Team:** Frits Zwager (Fizzl), solo. **Code:** MIT, public since 28 Nov 2026. **Facts checked:** 9 Dec 2026.
 
 ## What was built for this hackathon, and what existed before
 
@@ -76,19 +76,19 @@ wrong payments and two replays, and it refused all of them on every run from 25 
    - The button runs it again: seller 1 is refused with nothing signed, seller 2 is paid (0.001 test CCD, fee
      sponsored), and you get the transaction.
 2. **https://fizzl.eu/concordium/proof/** (mainnet and testnet)
-   - Your browser re-reads every on-chain claim from Concordium itself: 12 claims, 201 checks on 42 transactions.
+   - Your browser re-reads every on-chain claim from Concordium itself: 15 claims, 272 checks on 54 transactions.
    - It also works without JavaScript (a dated snapshot).
    - Or check it without us: [one command](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/self-check)
      (`node self-check.mjs`) reads the same transactions straight from a Concordium node over gRPC, nothing from Fizzl.
-3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: `npm test`, 139 tests.
+3. **[The code](https://github.com/Fizzl13/x402-examples/tree/main/concordium-facilitator)**: `npm test`, 197 tests.
    - The same facilitator is attacked every day by our own test: six forged or wrong payments and two replays of a
      real one.
-   - All 8 were refused on every run from 25 Nov to 2 Dec; GitHub skipped the 1 Dec schedule ([daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks)).
+   - All 8 were refused on every run from 25 Nov to 8 Dec; GitHub skipped the 1 Dec schedule ([daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks)).
 
 ## Where it stands
 
-- **Mainnet, real CCD.** The mainnet facilitator is at https://checkout.fizzl.eu/facilitator. It has sponsored 23
-  transactions so far: 17 payments and 6 mandate writes or revocations. Most are our own test payments: the buyer
+- **Mainnet, real CCD.** The mainnet facilitator is at https://checkout.fizzl.eu/facilitator. It has sponsored 61
+  transactions so far: 55 payments and 6 mandate writes or revocations. Most are our own test payments: the buyer
   `4qqr…` is Fizzl's test account, `3h7B…` is Fizzl's procurement agent, the seller `45R4…` is Fizzl. **The numbers are public and read live from the
   chain** at [checkout.fizzl.eu/stats](https://checkout.fizzl.eu/stats): payments per day, how many came from outside
   Fizzl, CCD moved, the fees our sponsor paid, and the CCD balances. Every sponsored transaction is listed, searchable,
@@ -129,7 +129,7 @@ wrong payments and two replays, and it refused all of them on every run from 25 
   [fizzl.eu/checkout](https://fizzl.eu/checkout)).
   - A seller makes a pay link in a minute and can require facts the buyer must prove.
   - A till shows a QR code for each sale.
-- **Other teams.** On testnet, 29 payments from 5 accounts that aren't ours went through our facilitator (11 Nov-3
+- **Other teams.** On testnet, 50 payments from 6 accounts that aren't ours went through our facilitator (11 Nov-8
   Dec), most of them to their own sellers, every fee paid by our sponsor. The proof page lists them live, read from
   Concordium: [Other teams paying through our facilitator](https://fizzl.eu/concordium/proof/#facilitator-users).
   Another team verified one of those payments with its own checker, and all 10 of its checks passed. Three other
@@ -170,7 +170,7 @@ wrong payments and two replays, and it refused all of them on every run from 25 
 | The procurement agent bought on its own under its owner's mandate (25 CCD a payment, 50 a day): 20 CCD through Fizzl Pay, no person approving, 1 Dec. The facilitator's check of the mandate proof, and the Base leg ([0x64bd51af…](https://basescan.org/tx/0x64bd51af8b8992cf307a32317278e09e43f8024b31f062e60fdda9f85c3c0b83)): [mandate-check-2026-12-01.json](mandate-check-2026-12-01.json) | [9d4d19e9…](https://ccdexplorer.io/mainnet/transaction/9d4d19e95f36e846b48ff9b6baac99ce0cda8f4da46eba2ac2917e20d95b33f2) |
 | A refund matched to its payment by the memo | [a5b1a617…](https://ccdexplorer.io/mainnet/transaction/a5b1a6170e3e1ae01f9e8413ad2760ba2daac682e6a434697b4403b33a947ecf) |
 | Twice a seller sent our agent nothing back; Fizzl Pay refunded it on its own within seconds, and the agent now skips that seller for 7 days | [0ffd3e04…](https://ccdexplorer.io/mainnet/transaction/0ffd3e046fa2e3f84c5940b661c091f6b662db5480880abdd62b6eea97091a39) |
-| The daily x402 Trust Index anchor (first of 19 in a row) | [3d1ab689…](https://ccdexplorer.io/mainnet/transaction/3d1ab689088a594225dc50450478175d5c861d3b2788091e5d1a9169196c9760) |
+| The daily x402 Trust Index anchor (first of 29 in a row) | [3d1ab689…](https://ccdexplorer.io/mainnet/transaction/3d1ab689088a594225dc50450478175d5c861d3b2788091e5d1a9169196c9760) |
 | x402 Doctor is agent #5120: its card (with A2A) pinned again on 3 Dec, the card served today (before: 18 Nov, [dd44ccdd…](https://ccdexplorer.io/mainnet/transaction/dd44ccdd8ab64668bd6a7533577dbab0a38ecdb276772e863409d4c6d65e1a8e); first pinned on 4 Nov, [c900d51b…](https://ccdexplorer.io/mainnet/transaction/c900d51b95be9808466009462462558218f3468d17f536b4b0a57f5750b4ee00)), badge valid | [a4e17dbf…](https://ccdexplorer.io/mainnet/transaction/a4e17dbf944cfe857650951254724c3f07a5401c28803eadef517a374663ea52) |
 
 All transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidence-on-chain).
