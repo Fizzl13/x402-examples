@@ -14,8 +14,9 @@ No account and no key needed (the first two take a minute):
    replays of a real one): 8 of 8 refused on every run from 25 Nov to 8 Dec (GitHub skipped the 1 Dec schedule), each run's report in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
 2. **https://fizzl.eu/concordium/proof/**: every on-chain claim below, re-read from Concordium in your browser when the
    page opens (CCDScan's API, the wallet proxy, the Agent Registry's own badge check; no server of ours is asked):
-   on 9 Dec all 15 claims hold (272 checks on 54 transactions), including the sponsor that paid each fee, the refund paired with its payment by
-   the memo, the agent's payment before its owner revoked the mandate, and a Stellar key bound with CIS-8.
+   on 9 Dec all 16 claims hold (283 checks on 55 transactions), including the sponsor that paid each fee, the refund paired with its payment by
+   the memo, the agent's payment before its owner revoked the mandate, a Stellar key bound with CIS-8, and an agent's payment of
+   9 Dec its owner approved in the Concordium app (an Agent OS DecisionReceipt; the page recomputes its digests and ties it to the payment's memo).
 3. https://fizzl.eu/concordium/ → *Check a record*: your browser checks an x402 seller's daily record against the root
    anchored on Concordium mainnet that day.
 4. Paste `https://x402-doctor.fizzl.eu/api/v1/fix` into https://x402-doctor.fizzl.eu: the seller's badge is resolved in
