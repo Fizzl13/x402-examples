@@ -76,7 +76,7 @@ wrong payments and two replays, and it refused all of them on every run from 25 
    - The button runs it again: seller 1 is refused with nothing signed, seller 2 is paid (0.001 test CCD, fee
      sponsored), and you get the transaction.
 2. **https://fizzl.eu/concordium/proof/** (mainnet and testnet)
-   - Your browser re-reads every on-chain claim from Concordium itself: 15 claims, 272 checks on 54 transactions.
+   - Your browser re-reads every on-chain claim from Concordium itself: 16 claims, 283 checks on 55 transactions.
    - It also works without JavaScript (a dated snapshot).
    - Or check it without us: [one command](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/self-check)
      (`node self-check.mjs`) reads the same transactions straight from a Concordium node over gRPC, nothing from Fizzl.
