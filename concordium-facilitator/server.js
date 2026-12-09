@@ -17,6 +17,8 @@
 //   WALLETCONNECT_PROJECT_ID  optional: a Reown project id; /mandate then also revokes from the Concordium app on a phone
 //   MANDATE           on (default: an agent may pay from its own account with its owner's Web3 ID mandate, extension
 //                     concordium-agent-mandate, checked at /prepare and at /settle; see src/mandate.js) | off
+//   APPROVAL          on (default: or with its owner's approval of that one payment, an Agent OS DecisionReceipt v1
+//                     signed by the owner's Concordium account, extension agent-os-decision-receipt; src/approval.js) | off
 //   SPONSOR_FIRST     on (default: POST /prepare signs the transfer as sponsor first, for wallets that send a sponsored
 //                     transaction themselves; see src/sponsor-first.js) | off
 //   PUBLIC_URL        optional: this service's https URL, named in /supported as kinds[].extra.prepare
@@ -44,6 +46,7 @@ import { createExplorer, whoIs } from './src/explorer.js';
 import { createIdentity } from './src/identity.js';
 import { createBuyerProofCheck, createCrossNetworkBuyerVerifier, createProofMemory } from './src/proof.js';
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
+import { createApprovalCheck } from './src/approval.js';
 import { withMandatePage } from './mandate/routes.js';
 import { withCheckout } from './checkout/routes.js';
 import { refundConfig } from './src/refund-send.js';
@@ -102,6 +105,9 @@ const app = createApp({
     mandate: createMandateCheck({ network, node, ownerProof: createBuyerProofCheck({ network, node }), exam: createExamLookup() }),
     dayTotal: createDayTotal({ network, url: env.WALLET_PROXY?.trim() || undefined }),
   }),
+  // An owner's approval of one payment, an Agent OS DecisionReceipt v1 signed by the owner's Concordium account
+  // (src/approval.js), as an alternative to a mandate.
+  ...(env.APPROVAL?.trim() === 'off' ? {} : { approval: createApprovalCheck({ network, node, ownerProof: createBuyerProofCheck({ network, node }) }) }),
   // FEE_CREDIT=on: sellers not on SELLERS may use this facilitator too: FEE_CREDIT_FREE_PER_DAY (default 3) sponsored
   // payments a day free, after that from CCD they deposited with the sponsor (src/fees.js; GET /fees?payTo=).
   feeCredit: env.FEE_CREDIT?.trim() === 'on' ? createFeeCredit({ network, sponsor, url: env.WALLET_PROXY?.trim() || undefined, freePerDay: Math.max(0, Number(env.FEE_CREDIT_FREE_PER_DAY ?? 3) || 0) }) : null,
