@@ -13,7 +13,7 @@ protocol 10) through `@concordium/web-sdk` 12.
 
 | Route | What |
 |---|---|
-| `GET /supported` | `{ kinds: [{ x402Version: 2, scheme: "exact", network, extra: { feePayer, prepare } }], extensions: ["concordium-identity", "concordium-buyer-proof", "concordium-agent-mandate"] }` (each off with `IDENTITY=off` / `BUYER_PROOF=off`), and an optional `operator` block: `{ name, contact, termsUrl, transactionsUrl, transactionsJsonUrl, sponsorshipCaps: { daily, perBuyerDaily, perSellerDailyFree, feesUrl } }`, only the limits this service enforces (`OPERATOR_NAME` / `OPERATOR_CONTACT` / `OPERATOR_TERMS_URL`, `OPERATOR=off`) |
+| `GET /supported` | `{ kinds: [{ x402Version: 2, scheme: "exact", network, extra: { feePayer, prepare } }], extensions: ["concordium-identity", "concordium-buyer-proof", "concordium-agent-mandate", "agent-os-decision-receipt"] }` (each off with `IDENTITY=off` / `BUYER_PROOF=off` / `MANDATE=off` / `APPROVAL=off`), and an optional `operator` block: `{ name, contact, termsUrl, transactionsUrl, transactionsJsonUrl, sponsorshipCaps: { daily, perBuyerDaily, perSellerDailyFree, feesUrl } }`, only the limits this service enforces (`OPERATOR_NAME` / `OPERATOR_CONTACT` / `OPERATOR_TERMS_URL`, `OPERATOR=off`) |
 | `POST /prepare` | sponsor first: `{ paymentRequirements, sender }` → the transfer, signed by the sponsor, for a wallet that signs and sends it itself (the Concordium Browser Wallet's `sendSponsoredTransaction`), and a `ticket`; the seller is then paid with `{ submittedTransaction: { hash, ticket } }` ([SPEC](SPEC.md#sponsor-first-for-wallets-that-send-the-transaction-themselves-beyond-the-spec)). Off with `SPONSOR_FIRST=off` |
 | `POST /verify` | x402 v2 body `{ paymentPayload, paymentRequirements }` → `{ isValid, payer }` or `{ isValid: false, invalidReason, invalidMessage }` |
 | `POST /settle` | same body → `{ success, transaction, network, payer }` once the transfer is final on chain |
@@ -94,6 +94,30 @@ most per day, the asset, the paying account and optionally a passed exam.fizzl.e
 - `scripts/mandate-pay.mjs`: one real testnet payment by an agent with its mandate, then one over its limit, which
   the agent refuses itself.
 
+
+## An agent paying with its owner's approval of one payment (Agent OS DecisionReceipt)
+
+Instead of a standing mandate, an owner can approve one payment: an Agent OS Open Protocol v1.0 `DecisionReceipt`
+(github.com/ronnikc/agent-os-protocol, `spec/v1`) signed by the owner's Concordium account. See `src/approval.js`.
+
+- The agent sends `extensions["agent-os-decision-receipt"] = { receipt, ownerProof }` to `POST /prepare` with a
+  `ticket` of its own, as with a mandate.
+- `receipt.signer.scheme` is `concordium-account` (the owner's account address in `signer.id`; `signature` is the
+  account signature map as JSON), `decision` is `approved` and `agent_id` is the account the agent pays from.
+- `terms_digest` covers this payment: the Agent OS terms envelope `{ mode: "structured-terms", title: "x402 payment",
+  category: "payment", mandate_ref?, terms: { network, payer, payTo, asset, amount, ticket } }` with prefix
+  `agent-os-decision-terms-v1:`. The facilitator recomputes it from the payment, so an approval can't be moved to
+  another payee, amount or ticket.
+- Checked at `/prepare` and again at `/settle`: payload digest, the signature against the owner account's keys on
+  chain (signed over the receipt bytes directly, as Agent OS's wallet does, or with a Concordium wallet's
+  `signMessage`), decided in the last 15 minutes, and the owner's one-time adult proof. Each approval pays once.
+- A verified approval does what a verified mandate does: it meets `extra.mandate: true` and, when the owner's facts
+  cover it, `extra.buyerProof`. There are no limits to check: the owner approved this exact amount.
+- Refusals: `approval_terms_mismatch` (`reasonCode` `TERMS_DIGEST_MISMATCH`), `approval_rejected`
+  (`APPROVAL_REQUIRED`), `approval_invalid` (`INVALID_DECISION_RECEIPT`), `approval_stale`, `approval_unsupported`.
+  `APPROVAL=off` turns it off.
+- `test/approval.test.js` checks the digests against Agent OS's own conformance vectors
+  (`test/fixtures/agent-os-conformance-vectors-v1.json`, Apache-2.0).
 ## Buyer side
 
 ```js

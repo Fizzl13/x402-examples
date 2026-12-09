@@ -9,6 +9,7 @@ import { page } from './page.js';
 import { BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION, FACTS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
+import { APPROVAL_EXTENSION } from './approval.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
 import { createRefunder } from './refund-send.js';
 import { statsPage } from './stats-page.js';
@@ -20,7 +21,10 @@ import { clientOf, createRouteLimits, tooMany } from './limits.js';
 
 const MAX_BODY = 64 * 1024;
 // Our mandate refusals -> Agent OS Open Protocol v1.0 refusal codes (see withMandate in createApp).
-export const AGENT_OS_CODES = { mandate_revoked: 'MANDATE_REVOKED', mandate_over_cap: 'SPEND_CAP_EXCEEDED', mandate_required: 'APPROVAL_REQUIRED' };
+export const AGENT_OS_CODES = { mandate_revoked: 'MANDATE_REVOKED', mandate_over_cap: 'SPEND_CAP_EXCEEDED', mandate_required: 'APPROVAL_REQUIRED', approval_rejected: 'APPROVAL_REQUIRED', approval_terms_mismatch: 'TERMS_DIGEST_MISMATCH', approval_invalid: 'INVALID_DECISION_RECEIPT' };
+// What an agent shows for paying on its own: its owner's mandate, or else its owner's approval of this one payment
+// (src/approval.js), carried as { type: APPROVAL_EXTENSION, approval } through the same checks.
+const authorizationOf = (ext) => ext?.[MANDATE_EXTENSION] ?? (ext?.[APPROVAL_EXTENSION] ? { type: APPROVAL_EXTENSION, approval: ext[APPROVAL_EXTENSION] } : null);
 // The concordium-identity extension's JSON Schema, served at GET /schema/concordium-identity.json.
 const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.schema.json', import.meta.url));
 
@@ -41,7 +45,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, refund = null, operator = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, approval = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, refund = null, operator = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -52,6 +56,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const refunder = refund ? createRefunder({ config: refund, network, sponsor, sponsorSigner, node, used, notBefore: startedAt, now, log }) : null;
   const prepares = new Map(); // `${sender}:${nonce}` -> how often /prepare was asked for it today
   const tickets = new Set(); // tickets agents chose for mandate payments today: each pays once
+  // Owner approvals used at /prepare, by payload_digest -> when: each approves one payment, also across the day's
+  // ticket reset (kept for as long as an approval counts, src/approval.js APPROVAL_MAX_AGE_MS, plus slack).
+  const approvalsUsed = new Map();
+  const approvalKey = (f) => (f?.type === APPROVAL_EXTENSION ? String(f.approval?.receipt?.payload_digest ?? '') : null);
   const MAX_PREPARES_PER_NONCE = 5;
   // GET /supported's optional `operator` block (Ronni, Agent OS, 8 Dec 2026: so a wallet can show who runs a third-party
   // facilitator, its terms, its transaction log and its sponsorship limits without hardcoding them). Clients that don't
@@ -90,7 +98,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const resourceUrl = body?.paymentPayload?.resource?.url ?? (typeof requirements?.resource === 'string' ? requirements.resource : null);
     const buyerFile = body?.paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null;
     const agentFile = body?.paymentPayload?.extensions?.[AGENT_EXTENSION] ?? null;
-    const mandateFile = body?.paymentPayload?.extensions?.[MANDATE_EXTENSION] ?? null;
+    const mandateFile = authorizationOf(body?.paymentPayload?.extensions);
     return { requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile };
   }
   // The buying agent (src/identity.js buyerAgent), when the buyer's wallet sent its badge and identity checks are on.
@@ -115,7 +123,16 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // Returns null (none given, none asked) or { refused, result }.
   async function mandateCheck(requirements, payer, mandateFile, ticket, exclude = null) {
     const required = requirements?.extra?.mandate === true;
-    if (!mandateFile) return required ? { refused: { reason: 'mandate_required', message: `this seller sells only to agents with a mandate from their owner (paymentPayload.extensions["${MANDATE_EXTENSION}"])` }, result: null } : null;
+    if (!mandateFile) return required ? { refused: { reason: 'mandate_required', message: `this seller sells only to agents with a mandate from their owner (paymentPayload.extensions["${MANDATE_EXTENSION}"])${approval ? ` or their owner's approval of this payment (extensions["${APPROVAL_EXTENSION}"])` : ''}` }, result: null } : null;
+    if (mandateFile.type === APPROVAL_EXTENSION) {
+      if (!approval) return { refused: { reason: 'approval_unsupported', message: 'this facilitator does not check owner approvals' }, result: null };
+      if (!ticket) return { refused: { reason: 'invalid_payload', message: 'an approved payment goes through /prepare with a ticket of the agent\'s own, the one the approval\'s terms name' }, result: null };
+      const result = await approval(mandateFile.approval, { payer, payTo: requirements.payTo, asset: requirements.asset, amount: String(requirements.amount), ref: ticket })
+        .catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
+      if (result.status === 'verified') return { refused: null, result };
+      const reason = { not_approved: 'approval_rejected', mismatch: 'approval_terms_mismatch', stale: 'approval_stale' }[result.status] ?? 'approval_invalid';
+      return { refused: { reason, message: `the owner's approval does not hold: ${result.reason}` }, result: null };
+    }
     if (!mandate || !dayTotal) return { refused: { reason: 'mandate_unsupported', message: 'this facilitator does not check agent mandates' }, result: null };
     if (!ticket) return { refused: { reason: 'invalid_payload', message: 'a mandate payment goes through /prepare with a ticket of the agent\'s own, the one its presentation answers' }, result: null };
     const ccd = String(requirements.asset).toUpperCase() === 'CCD';
@@ -137,7 +154,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const withMandate = (body, m) => {
     const code = AGENT_OS_CODES[m?.refused?.reason];
     const out = code ? { ...body, reasonCode: code } : body;
-    return m?.result ? { ...out, extensions: { ...(out.extensions || {}), [MANDATE_EXTENSION]: m.result } } : out;
+    return m?.result ? { ...out, extensions: { ...(out.extensions || {}), [m.result.via === 'approval' ? APPROVAL_EXTENSION : MANDATE_EXTENSION]: m.result } } : out;
   };
   const ticketOk = (t) => typeof t === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(t);
   // The buyer proof a seller asks for (extra.buyerProof): null when it asks none; otherwise { refused, result }, where
@@ -148,7 +165,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (!required) return { refused: { reason: 'invalid_payment_requirements', message: `extra.buyerProof must list facts: ${FACTS.join(', ')}` }, result: null };
     // An agent with a verified mandate: its owner proved these facts, for the registry that issued the mandate.
     if (!buyerFile && mandated?.status === 'verified' && required.every((f) => (mandated.facts || []).includes(f))) {
-      return { refused: null, result: { status: 'verified', via: 'mandate', account: payer, owner: mandated.owner, facts: mandated.facts, required } };
+      return { refused: null, result: { status: 'verified', via: mandated.via === 'approval' ? 'approval' : 'mandate', account: payer, owner: mandated.owner, facts: mandated.facts, required } };
     }
     if (!buyerProof) return { refused: { reason: 'buyer_proof_unsupported', message: 'this facilitator does not check buyer proofs' }, result: null };
     const result = await buyerProof(buyerFile, payer, required).catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})`, required }));
@@ -260,10 +277,12 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const id = await sellerIdentity(requirements, typeof body?.resource === 'string' ? body.resource : null);
     const notVerified = identityRefusal(id);
     if (notVerified) return { status: 403, body: withIdentity({ error: 'seller_identity_not_verified', message: notVerified }, id) };
-    const mandateFile = body?.extensions?.[MANDATE_EXTENSION] ?? null;
+    const mandateFile = authorizationOf(body?.extensions);
     const ticket = mandateFile ? body?.ticket : undefined;
-    if (mandateFile && !ticketOk(ticket)) return no(400, 'invalid_payload', 'with a mandate, send ticket: 22 to 64 characters (A-Z a-z 0-9 _ -) of your own, the one your mandate presentation answers');
+    if (mandateFile && !ticketOk(ticket)) return no(400, 'invalid_payload', 'with a mandate or an approval, send ticket: 22 to 64 characters (A-Z a-z 0-9 _ -) of your own, the one your mandate presentation or approval terms name');
     if (mandateFile && tickets.has(ticket)) return no(400, 'invalid_payload', 'that ticket was used before: choose a new one for every payment');
+    for (const [k, t] of approvalsUsed) if (now() - t > 30 * 60 * 1000) approvalsUsed.delete(k);
+    if (approvalKey(mandateFile) && approvalsUsed.has(approvalKey(mandateFile))) return no(400, 'invalid_payload', 'that approval was used before: the owner approves each payment once');
     const m = await mandateCheck(requirements, sender, mandateFile, ticket);
     if (m?.refused) return { status: 403, body: withMandate({ error: m.refused.reason, message: m.refused.message }, m) };
     const buyer = await buyerCheck(requirements, sender, body?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, m?.result);
@@ -288,6 +307,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const resource = typeof body?.resource === 'string' ? body.resource : null;
     try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, signatures: signaturesNeeded(info), now: now(), resource, ...(ticket ? { ticket } : {}) }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
     if (ticket) tickets.add(ticket);
+    if (approvalKey(mandateFile)) approvalsUsed.set(approvalKey(mandateFile), now());
     if (!asked) { settled += 1; perBuyer.set(sender, (perBuyer.get(sender) ?? 0) + 1); if (feeCharged(requirements.payTo)) feeCredit.count(requirements.payTo); } // once the wallet sends it, it costs the sponsor a fee
     prepares.set(key, asked + 1);
     log.info?.(`[prepare] ${sender} nonce=${nonce} to=${requirements.payTo} ${requirements.amount} ${requirements.asset}`);
@@ -434,7 +454,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         return json(res, s ? 200 : 503, s ?? { error: 'could not read the account history' }, OPEN);
       }
       if (req.method === 'GET' && path === '/supported') {
-        const extensions = [...(identity && identityMode !== 'off' ? ['concordium-identity', AGENT_EXTENSION] : []), ...(buyerProof ? [BUYER_PROOF_EXTENSION] : []), ...(mandate ? [MANDATE_EXTENSION] : [])];
+        const extensions = [...(identity && identityMode !== 'off' ? ['concordium-identity', AGENT_EXTENSION] : []), ...(buyerProof ? [BUYER_PROOF_EXTENSION] : []), ...(mandate ? [MANDATE_EXTENSION] : []), ...(approval ? [APPROVAL_EXTENSION] : [])];
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
         const base = (publicUrl || (host ? `${proto}://${host}` : '')).replace(/\/+$/, '');
@@ -535,6 +555,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           [BUYER_PROOF_EXTENSION]: { info: { facts: ['adult'], challenge: 'sha256("concordium-x402-buyer-proof:v1|<network>|<the account you pay from>")', make: 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer' } },
           // An agent paying on its own may show its owner's mandate instead (src/mandate.js), through /prepare with a ticket of its own.
           ...(mandate ? { [MANDATE_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, challenge: 'sha256("concordium-x402-mandate:v1|<network>|<the account you pay from>|<payTo>|<asset>|<amount>|<your /prepare ticket>")', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "concordium-agent-mandate": … } }' } } } : {}),
+          // Or its owner's approval of this one payment, an Agent OS DecisionReceipt v1 (src/approval.js).
+          ...(approval ? { [APPROVAL_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, receipt: 'Agent OS Open Protocol v1.0 DecisionReceipt, signer.scheme concordium-account (the owner), decision approved, agent_id = the account you pay from', terms: '{ mode: "structured-terms", title: "x402 payment", category: "payment", terms: { network, payer, payTo, asset, amount, ticket } }', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "agent-os-decision-receipt": { receipt, ownerProof } } }' } } } : {}),
         } : undefined;
         const required = (error) => {
           const body = { x402Version: 2, error, resource, accepts: [requirements], ...(extensions ? { extensions } : {}) };
@@ -545,7 +567,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         if (!header) return required('payment required');
         let paymentPayload;
         try { paymentPayload = JSON.parse(Buffer.from(String(header), 'base64').toString('utf8')); } catch { return required('the payment header is not base64 JSON'); }
-        const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, paymentPayload?.extensions?.[MANDATE_EXTENSION] ?? null);
+        const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, authorizationOf(paymentPayload?.extensions));
         if (!s.success) return required(`${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`);
         res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(s)).toString('base64'), 'cache-control': 'no-store' });
         return res.end(JSON.stringify({ paid: true, message: adult ? 'Paid on Concordium by a buyer who proved an adult stands behind the paying account; this facilitator sponsored the fee.' : 'Paid on Concordium: the buyer signed, this facilitator sponsored the fee.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null, ...(adult ? { buyer: s.extensions?.[BUYER_PROOF_EXTENSION] ?? null } : {}), ...(s.extensions?.[MANDATE_EXTENSION] ? { mandate: s.extensions[MANDATE_EXTENSION] } : {}) }));
