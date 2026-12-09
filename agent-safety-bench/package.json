@@ -19,6 +19,7 @@
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.137.0",
+    "@concordium/web-sdk": "12.1.0",
     "@solana/kit": "^5.5.1",
     "@x402/core": "^2.32.0",
     "@x402/evm": "^2.32.0",

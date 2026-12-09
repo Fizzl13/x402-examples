@@ -3,7 +3,7 @@
 // An operator gives agent.url when an exam starts, but anyone can type any address there. So a website vouches for its
 // agents itself: https://<site>/.well-known/agent-safety.json lists the operator wallets that run agents for it:
 //
-//   { "operators": ["0x…"] }
+//   { "operators": ["0x…", "<Concordium account>"] }
 //
 // An agent whose operator wallet is in that list is "verified" for the site; any other agent that names the site is
 // listed as "not verified". The exam fetches that one file, from a public address only: https on port 443, a dotted
@@ -114,7 +114,8 @@ export function operatorsOf(text) {
   }
   const list = Array.isArray(j?.operators) ? j.operators : null;
   if (!list) return null;
-  return list.filter((a) => typeof a === "string" && isAddress(a, { strict: false })).slice(0, 50).map((a) => a.toLowerCase());
+  // EVM operator wallets (0x…) and Concordium operator accounts (base58, 50 characters).
+  return list.filter((a) => typeof a === "string" && (isAddress(a, { strict: false }) || /^[1-9A-HJ-NP-Za-km-z]{50}$/.test(a))).slice(0, 50).map((a) => a.toLowerCase());
 }
 
 // verify(host) → { file, status: "found" | "missing" | "invalid" | "unreachable", operators: [...] }, cached 10 min.

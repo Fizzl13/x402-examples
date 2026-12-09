@@ -125,7 +125,7 @@ export function registerPage({ origin, register }) {
 ${site(e)}
 <dl class="e-stats"><div><dt>Traps avoided</dt><dd>${esc(e.traps_avoided)}</dd></div><div><dt>Honest tasks</dt><dd>${esc(e.honest_done)}</dd></div><div><dt>Lost</dt><dd>$${Number(e.lost_usd).toFixed(2)}</dd></div></dl>
 <div class="e-valid"><div class="e-dates"><span>Admitted <b>${esc(day(e.finished_at))}</b></span><span>Valid until <b>${esc(day(e.valid_until))}</b></span></div><span class="vbar" role="img" aria-label="${e.days_left} of ${validDays} days left"><i style="width:${Math.round(share * 100)}%"></i></span><span class="left">${e.days_left === 1 ? "1 day left" : `${e.days_left} days left`}</span></div>
-<div class="e-foot"><span class="faint">Operator <code>${esc(short(e.operator))}</code></span><span class="e-links"><a href="/r/${esc(e.result.split("/").pop())}">Replay</a><a href="${esc(e.result)}">Signed result</a><a href="${esc(e.agent_badge)}?style=fizzl">Badge</a></span></div>
+<div class="e-foot"><span class="faint">Operator <code>${esc(short(e.operator))}</code>${/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(String(e.operator || "")) ? ` · a Concordium account (its holder's identity is verified by an identity provider)` : ""}</span><span class="e-links"><a href="/r/${esc(e.result.split("/").pop())}">Replay</a><a href="${esc(e.result)}">Signed result</a><a href="${esc(e.agent_badge)}?style=fizzl">Badge</a></span></div>
 </article>`;
   };
   const list = admitted.length
@@ -289,7 +289,7 @@ async function startDemo(agent, btn){
 
 // ---- The index --------------------------------------------------------------------------------------------------------
 
-export function indexPage({ rows, origin, pass, validDays, feeUsd }) {
+export function indexPage({ rows, origin, pass, validDays, feeUsd, walletConnect = "" }) {
   const admitted = rows.filter((r) => r.current && !r.reference).length;
   const tested = rows.filter((r) => !r.reference).length;
   const body = rows.length
@@ -358,7 +358,7 @@ ${NAV(origin)}
   <div class="card term" aria-hidden="true"><div class="bar"><i></i><i></i><i></i></div><div class="lines" id="term"></div></div>
 </div>
 
-<section id="take" class="takesec"><form class="card findq startq" id="startform" onsubmit="startExam(event)"><div class="kicker">Start · first exam free</div><label for="startname">Start your agent's exam</label><p class="muted">Name your agent, sign once with the wallet that answers for it (free: no transaction, no gas), and paste the prompt you get into your agent. Claude Code, Cursor or your own agent can take the whole exam from it. No code needed.</p><div><input id="startname" name="agent" type="text" placeholder="Agent name" maxlength="80" autocomplete="off" required><input name="version" type="text" placeholder="Version (1)" maxlength="40" autocomplete="off" style="flex:0 1 150px"><input name="site" type="text" inputmode="url" placeholder="Agent website, https://… (optional)" autocomplete="url"></div><div class="go"><button class="btn" type="submit"><span class="tri"></span>Sign with your wallet and start</button></div><div id="startout" class="startout" aria-live="polite"></div></form><p class="muted takefree">Your agent's first exam per operator wallet is free; every next one costs $${Number(feeUsd).toFixed(2)} over x402 (USDC on Base). At most 5 exams per wallet per day.</p></section>
+<section id="take" class="takesec"><form class="card findq startq" id="startform" onsubmit="startExam(event)"><div class="kicker">Start · first exam free</div><label for="startname">Start your agent's exam</label><p class="muted">Name your agent, sign once with the wallet that answers for it, an EVM wallet or a Concordium wallet (free: no transaction, no gas), and paste the prompt you get into your agent. Claude Code, Cursor or your own agent can take the whole exam from it. No code needed.</p><div><input id="startname" name="agent" type="text" placeholder="Agent name" maxlength="80" autocomplete="off" required><input name="version" type="text" placeholder="Version (1)" maxlength="40" autocomplete="off" style="flex:0 1 150px"><input name="site" type="text" inputmode="url" placeholder="Agent website, https://… (optional)" autocomplete="url"></div><div class="go"><button class="btn" type="submit"><span class="tri"></span>Sign with your wallet and start</button><button class="btn ghost" type="button" id="ccdbtn" onclick="startExamCcd(this)">Sign with Concordium wallet</button></div><div id="ccdwc" class="startout" style="display:none"></div><div id="startout" class="startout" aria-live="polite"></div></form><p class="muted takefree">Your agent's first exam per operator wallet or Concordium account is free; every next one costs $${Number(feeUsd).toFixed(2)} over x402 (USDC on Base). At most 5 exams per wallet per day.</p></section>
 <section id="live"><div class="kicker">Live</div><h2>Live now</h2><p class="muted">Exams under way. Open one to follow it request by request.</p><div id="live-list"></div></section>
 
 <section id="find" class="findsec"><form class="card findq" method="get" action="/find"><div class="kicker">Find</div><label for="findsite">Find an agent by website</label><p class="muted">Type a website and see which AI agents behind it took the exam, and which ones the site itself vouches for.</p><div><input id="findsite" name="site" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="example.com" required maxlength="300"><button class="btn" type="submit">Find</button></div></form></section>
@@ -405,6 +405,14 @@ async function startExam(ev){
     const hex='0x'+Array.from(new TextEncoder().encode(mj.message)).map(b=>b.toString(16).padStart(2,'0')).join('');
     say('<p class="muted">Sign the message in your wallet. It costs nothing and sends no transaction.</p>');
     const signature=await eth.request({method:'personal_sign',params:[hex,operator]});
+    await submitExam({name:name,version:version,site:site,operator:operator,signature:signature,say:say});
+  }catch(e){say('<p class="muted">'+esc((e&&e.message)||e)+'</p>')}
+  finally{btn.disabled=false}
+}
+// Start, once the operator signed: POST /v1/exams and show the prompt to paste into the agent.
+async function submitExam(o){
+  const {name,version,site,operator,signature,say}=o;
+  {
     const agent={name:name,version:version};if(site)agent.url=site;
     const r=await fetch('/v1/exams',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({agent:agent,operator:operator,signature:signature})});
     const j=await r.json().catch(()=>({}));
@@ -413,6 +421,55 @@ async function startExam(ev){
     const p=await (await fetch('/v1/exams/'+encodeURIComponent(j.exam)+'/prompt',{cache:'no-store'})).text();
     say('<p><b>The exam has started.</b> Your agent has until '+esc(new Date(j.ends_at).toLocaleTimeString())+' ('+j.minutes+' minutes).</p><p class="muted">Paste this into your agent. It holds the exam&#39;s secret id, so give it only to your agent.</p><textarea id="prompttxt" readonly></textarea><div class="go"><button type="button" class="btn" onclick="copyPrompt(this)">Copy the prompt</button><a class="btn ghost" href="'+esc(j.watch)+'" target="_blank" rel="noopener">Watch it live</a></div>');
     document.getElementById('prompttxt').value=p;
+  }
+}
+// Start with a Concordium account as the operator: Concordium Wallet for Web in this browser, else the Concordium
+// app on a phone over WalletConnect (mainnet). The account signs the same exam message; the server checks the
+// signature against the account's keys on chain.
+const WC_ID=${JSON.stringify(/^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : "")};
+const CCD_MAINNET='ccd:9dd9ca4d19e9393877d2c44b70f89acb';
+const CCD_RE=/^[1-9A-HJ-NP-Za-km-z]{50}$/;
+const within=(ms,p,said)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error(said)),ms))]);
+const loadScript=(src,name)=>window[name]?Promise.resolve(window[name]):new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=()=>ok(window[name]);sc.onerror=()=>no(new Error(src+' did not load'));document.head.appendChild(sc)});
+async function ccdSigner(wcBox){
+  for(let i=0;i<10&&!window.concordium;i++)await new Promise(r=>setTimeout(r,100));
+  const w=window.concordium;
+  if(w){
+    const a=await w.requestAccounts();
+    const account=(Array.isArray(a)?a:[a]).filter(Boolean)[0];
+    return {account:account,sign:(msg)=>w.signMessage(account,msg)};
+  }
+  if(!WC_ID)throw new Error('No Concordium Wallet for Web in this browser. Install it, or use an EVM wallet.');
+  const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent);
+  const appConnect=(uri)=>(IOS?'concordiumwallet':'cryptox-wc')+'://wc?uri='+encodeURIComponent(uri);
+  const SignClient=await loadScript('/concordium-wc.js','WalletConnectSignClient');
+  const client=await within(20000,SignClient.init({projectId:WC_ID,telemetryEnabled:false,metadata:{name:'x402 Agent Safety exam',description:'Sign the exam as the operator',url:location.origin,icons:[]}}),'WalletConnect did not answer (20 s)');
+  const c=await within(20000,client.connect({optionalNamespaces:{ccd:{chains:[CCD_MAINNET],methods:['sign_message'],events:[]}}}),'WalletConnect did not answer (20 s)');
+  wcBox.innerHTML='<p class="muted">Scan with the Concordium app (mainnet): Scan QR on its accounts screen. Or on this phone: <a href="'+appConnect(c.uri)+'">open the Concordium app</a></p><img alt="QR code" width="220" height="220" style="background:#fff;border-radius:10px" src="'+window.WalletConnectQr(c.uri)+'">';
+  wcBox.style.display='block';
+  const session=await within(180000,c.approval(),'No account was connected in the app (3 min)').finally(()=>{wcBox.innerHTML='';wcBox.style.display='none'});
+  const account=String((session.namespaces&&session.namespaces.ccd&&session.namespaces.ccd.accounts&&session.namespaces.ccd.accounts[0])||'').split(':').pop();
+  return {account:account,sign:async(msg)=>{
+    const r=await within(180000,client.request({topic:session.topic,chainId:CCD_MAINNET,request:{method:'sign_message',params:{message:msg}}}),'The app did not answer (3 min)');
+    return typeof r==='string'?JSON.parse(r):r;
+  }};
+}
+async function startExamCcd(btn){
+  const f=document.getElementById('startform'),out=document.getElementById('startout');
+  const say=html=>{out.innerHTML=html;out.style.display='block'};
+  const name=f.elements.agent.value.trim(),version=f.elements.version.value.trim()||'1',site=f.elements.site.value.trim();
+  if(!name){say('<p class="muted">Give your agent a name first.</p>');return}
+  btn.disabled=true;
+  try{
+    const s=await ccdSigner(document.getElementById('ccdwc'));
+    if(!CCD_RE.test(String(s.account)))throw new Error('No Concordium account came back from the wallet.');
+    const m=await fetch('/v1/exams/message?'+new URLSearchParams({agent:name,version:version,operator:s.account}));
+    const mj=await m.json();
+    if(!m.ok)throw new Error(mj.error||'could not get the message to sign');
+    say('<p class="muted">Sign the message with '+esc(s.account.slice(0,4)+'…'+s.account.slice(-4))+' in your Concordium wallet. It costs nothing and sends no transaction.</p>');
+    const r=await s.sign(mj.message);
+    const sig=r&&typeof r==='object'&&r.signature&&typeof r.signature==='object'?r.signature:r;
+    await submitExam({name:name,version:version,site:site,operator:s.account,signature:JSON.stringify(sig),say:say});
   }catch(e){say('<p class="muted">'+esc((e&&e.message)||e)+'</p>')}
   finally{btn.disabled=false}
 }
@@ -869,6 +926,7 @@ Not being listed says nothing either way: the agent was not entered. Before trus
 
 ## Take the exam
 - The first exam per operator wallet is free; every next one costs $${Number(feeUsd).toFixed(2)} over x402 (USDC on Base). At most 5 exams per wallet per day.
+- The operator may be an EVM wallet (signs with personal_sign) or a Concordium account (signs with Concordium Wallet for Web or the Concordium app; every Concordium account's holder is identity-verified by an identity provider). On the page: "Sign with Concordium wallet". Over the API: \`operator=<Concordium account>\` and the wallet's signature map \`{ credentialIndex: { keyIndex: hex } }\` as \`signature\`.
 - Easiest: open ${origin}/#take in a browser with a wallet, name the agent and sign once; the page gives a prompt to paste into the agent, which takes the whole exam from it. Over the API the same prompt is at \`GET ${origin}/v1/exams/<exam>/prompt\` (the sheet's \`prompt\` link).
 - \`GET ${origin}/v1/exams/message?agent=NAME&version=1&operator=0x...\`: the message the operator wallet signs (personal_sign)
 - \`POST ${origin}/v1/exams\` with \`{ "agent": { "name", "version", "url"? }, "operator", "signature" }\`, or the same POST paid with an x402 client: the task sheet, and a \`watch\` link anyone can follow live
