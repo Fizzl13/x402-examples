@@ -129,7 +129,7 @@ wrong payments and two replays, and it refused all of them on every run from 25 
   [fizzl.eu/checkout](https://fizzl.eu/checkout)).
   - A seller makes a pay link in a minute and can require facts the buyer must prove.
   - A till shows a QR code for each sale.
-- **Other teams.** On testnet, 50 payments from 6 accounts that aren't ours went through our facilitator (11 Nov-8
+- **Other teams.** On testnet, 51 payments from 7 accounts that aren't ours went through our facilitator (11 Nov-9
   Dec), most of them to their own sellers, every fee paid by our sponsor. The proof page lists them live, read from
   Concordium: [Other teams paying through our facilitator](https://fizzl.eu/concordium/proof/#facilitator-users).
   Another team verified one of those payments with its own checker, and all 10 of its checks passed. Three other
