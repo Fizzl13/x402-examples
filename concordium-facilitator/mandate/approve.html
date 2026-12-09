@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Approve one payment</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #0b1110; color: #e8f0ee; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  p { margin: 6px 0; }
+  .card { border: 1px solid #234; border-radius: 12px; padding: 14px 16px; margin: 14px 0; background: #101a18; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
+  label { display: grid; gap: 4px; font-size: 13px; color: #8aa; }
+  input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #2a3b38; background: #050908; color: #e8f0ee; min-width: 0; }
+  textarea { font: 12px/1.4 ui-monospace, monospace; width: 100%; box-sizing: border-box; min-height: 140px; padding: 8px; border-radius: 8px; border: 1px solid #2a3b38; background: #050908; color: #e8f0ee; }
+  button { font: inherit; padding: 10px 18px; border-radius: 999px; border: 0; background: #5ef0b4; color: #04120c; font-weight: 600; cursor: pointer; }
+  button.ghost { background: #1d3a31; color: #5ef0b4; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  .v { font: 13px/1.4 ui-monospace, monospace; word-break: break-all; }
+  .dim { color: #8aa; font-size: 13px; }
+  .ok { color: #5ef0b4; } .bad { color: #ff7a7a; }
+  a { color: #5ef0b4; }
+</style>
+</head>
+<body>
+<main>
+<h1>Approve one payment</h1>
+<p class="dim">Concordium <b id="net"></b>. Your agent pays from its own account; you approve exactly this payment with your Concordium account. The approval is an Agent OS Open Protocol v1.0 DecisionReceipt: it names the network, the paying account, the payee, the amount and a ticket, holds for 15 minutes and pays once. Nothing is paid on this page.</p>
+
+<div class="card">
+  <div class="grid">
+    <label>Paying account (your agent)<input id="payer" autocomplete="off"></label>
+    <label>Pay to<input id="payTo" autocomplete="off"></label>
+    <label>Amount (atomic units; 1000 = 0.001 CCD)<input id="amount" inputmode="numeric"></label>
+    <label>Asset<input id="asset"></label>
+  </div>
+  <p class="dim">Ticket (new for every payment): <span class="v" id="ticket"></span></p>
+  <div class="row">
+    <button id="sign">Approve with my Concordium account</button>
+  </div>
+  <div id="wc"></div>
+  <p id="status" class="dim"></p>
+</div>
+
+<div class="card" id="out" hidden>
+  <p><b>Your approval.</b> Hand it to your agent within 15 minutes; it sends it with the payment (extensions["agent-os-decision-receipt"]).</p>
+  <textarea id="json" readonly></textarea>
+  <div class="row"><button class="ghost" id="copy">Copy</button><span id="copied" class="dim"></span></div>
+</div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const q = new URLSearchParams(location.search);
+  const NET = q.get("net") === "mainnet" ? "mainnet" : "testnet";
+  $("net").textContent = NET;
+  const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
+  const NETWORK_ID = `ccd:${GENESIS[NET]}`;
+  const WC_ID = "__WALLETCONNECT__";
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const appConnect = (uri) => `${IOS ? "concordiumwallet" : "cryptox-wc"}://wc?uri=${encodeURIComponent(uri)}`;
+  const appOpen = () => (IOS ? "concordiumwallet://" : "cryptox-wc://");
+  class Stop extends Error {}
+  const within = (ms, p, said) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Stop(said)), ms))]);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const status = (m, cls = "dim") => { $("status").className = cls; $("status").textContent = m; };
+  const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
+  for (const k of ["payer", "payTo", "amount", "asset"]) $(k).value = q.get(k) || (k === "asset" ? "CCD" : k === "amount" ? "1000" : "");
+  const b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const ticket = b64(crypto.getRandomValues(new Uint8Array(24)));
+  $("ticket").textContent = ticket;
+
+  // Open Protocol v1.0 canonical JSON and the digests, as src/approval.js computes them.
+  const cj = (v) => v === null || typeof v !== "object" ? JSON.stringify(v) : Array.isArray(v) ? `[${v.map((x) => (x === undefined ? "null" : cj(x))).join(",")}]` : `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${cj(v[k])}`).join(",")}}`;
+  const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script"); sc.src = src;
+    sc.onload = () => resolve(window[name]); sc.onerror = () => reject(new Stop(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  // The signer: Concordium Wallet for Web in this browser, else the Concordium app on a phone (WalletConnect).
+  async function signer() {
+    for (let i = 0; i < 10 && !window.concordium; i++) await sleep(100);
+    const w = window.concordium;
+    if (w) {
+      const a = await w.requestAccounts();
+      const account = (Array.isArray(a) ? a : [a]).filter(Boolean)[0];
+      const chain = String((await w.getSelectedChain?.()) || "");
+      if (chain && !chain.startsWith(GENESIS[NET])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${NET}.`);
+      return { account, sign: (msg) => w.signMessage(account, msg) };
+    }
+    if (!WC_ID) throw new Stop("No Concordium Wallet for Web in this browser, and this facilitator has no WalletConnect project for the Concordium app.");
+    const SignClient = await loadScript("/mandate/concordium-wc.js", "WalletConnectSignClient");
+    const client = await within(20000, SignClient.init({ projectId: WC_ID, telemetryEnabled: false, metadata: { name: "Fizzl payment approval", description: "Approve one payment", url: location.origin, icons: [] } }), "WalletConnect did not answer (20 s)");
+    const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [NETWORK_ID], methods: ["sign_message"], events: [] } } }), "WalletConnect did not answer (20 s)");
+    $("wc").innerHTML = `<p class="dim">Scan with the Concordium app (${NET}): use Scan QR on its accounts screen. Or on this phone: <a href="${appConnect(uri)}">open the Concordium app</a></p><img alt="QR code" width="220" height="220" style="background:#fff;border-radius:10px" src="${window.WalletConnectQr(uri)}">`;
+    status("Connect your account in the Concordium app…");
+    const session = await within(180000, approval(), "No account was connected in the app (3 min)").finally(() => { $("wc").innerHTML = ""; });
+    const account = String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
+    return {
+      account,
+      sign: async (msg) => {
+        const answer = client.request({ topic: session.topic, chainId: NETWORK_ID, request: { method: "sign_message", params: { message: msg } } });
+        setTimeout(() => { $("wc").innerHTML = `<p><a href="${appOpen()}">On this phone: open the Concordium app</a></p>`; }, 300);
+        try { const r = await within(180000, answer, "The app did not answer (3 min)"); return typeof r === "string" ? JSON.parse(r) : r; } finally { $("wc").innerHTML = ""; }
+      },
+    };
+  }
+
+  $("sign").onclick = async () => {
+    $("sign").disabled = true; $("out").hidden = true;
+    try {
+      const t = { payer: $("payer").value.trim(), payTo: $("payTo").value.trim(), amount: $("amount").value.trim(), asset: $("asset").value.trim() };
+      if (!ACCOUNT_RE.test(t.payer) || !ACCOUNT_RE.test(t.payTo)) throw new Stop("Paying account and pay to: Concordium account addresses.");
+      if (!/^\d{1,16}$/.test(t.amount) || /^0+$/.test(t.amount)) throw new Stop("Amount: atomic units, more than 0.");
+      if (!t.asset) throw new Stop("Asset: CCD or a token id.");
+      const s = await signer();
+      if (!ACCOUNT_RE.test(String(s.account))) throw new Stop("No account came back from the wallet.");
+      const terms = { network: NETWORK_ID, payer: t.payer, payTo: t.payTo, asset: t.asset, amount: t.amount, ticket };
+      const envelope = { mode: "structured-terms", title: "x402 payment", category: "payment", terms };
+      const payload = { version: 1, request_id: `req-${ticket.slice(0, 8)}`, lobby_id: "fizzl-approve", decision: "approved", agent_id: t.payer, terms_digest: await sha(`agent-os-decision-terms-v1:${cj(envelope)}`), decided_by: `did:ccd:${NET}:acc:${s.account}`, decided_at: new Date().toISOString() };
+      const message = `agent-os-decision-receipt-v1:${cj(payload)}`;
+      status(`Sign the approval with ${s.account.slice(0, 4)}…${s.account.slice(-4)} in your wallet…`);
+      const r = await s.sign(message);
+      const signature = r && typeof r === "object" && r.signature && typeof r.signature === "object" ? r.signature : r;
+      const receipt = { payload, payload_digest: await sha(message), signer: { scheme: "concordium-account", id: s.account }, signature: JSON.stringify(signature) };
+      // The facilitator checks the signature and the terms (not the payment, not the adult proof) before you hand it on.
+      const res = await fetch("/mandate/approve/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ net: NET, ...t, ticket, receipt }) });
+      const c = await res.json().catch(() => ({}));
+      if (!res.ok || c.status !== "verified") throw new Stop(`The facilitator does not accept this approval: ${c.reason || c.message || `HTTP ${res.status}`}`);
+      $("json").value = JSON.stringify({ network: NETWORK_ID, ...t, ticket, receipt }, null, 1);
+      $("out").hidden = false;
+      status(`Signed by ${s.account}. Valid until ${new Date(Date.parse(payload.decided_at) + 15 * 60000).toLocaleTimeString()}.`, "ok");
+    } catch (e) {
+      status(e instanceof Stop ? e.message : `Something went wrong: ${e?.message || e}`, "bad");
+    } finally { $("sign").disabled = false; }
+  };
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("json").value); $("copied").textContent = "Copied."; } catch { $("json").select(); $("copied").textContent = "Selected: copy it."; }
+  };
+})();
+</script>
+</body>
+</html>
