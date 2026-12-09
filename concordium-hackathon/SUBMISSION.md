@@ -145,7 +145,9 @@ wrong payments and two replays, and it refused all of them on every run from 25 
   limits from our `/supported`, checks each payment against our public transaction feed, since
   [v2.5.0](https://github.com/ronnikc/agent-os-protocol/releases/tag/v2.5.0) reads our refusal codes to fall back when
   a sponsorship cap is reached, and in [v2.6.0](https://github.com/ronnikc/agent-os-protocol/releases/tag/v2.6.0)
-  (9 Dec) its `doctor --online` probes our `/supported` too.
+  (9 Dec) its `doctor --online` probes our `/supported` too; since
+  [v2.7.0](https://github.com/ronnikc/agent-os-protocol/releases/tag/v2.7.0) (9 Dec) its facilitator router tries our
+  mainnet facilitator first, with fallback on our refusal codes.
 - **Graded from outside.** StunList graded 851 x402 sellers on public, machine-readable checks (llms.txt, an MCP
   server, an agent discovery document and more): x402 Doctor scored A+ (100), in its top 10; 29.7% of the sellers were
   agent-ready. Source: [StunList State of Agent Readiness, Dec 2026](https://stunlist.com/reports/state-of-agent-readiness-2026-12).
