@@ -568,7 +568,7 @@ Doctor's free MCP server next to Concordium's Agent Registry MCP, in Claude Code
   wallet-server)
 - Seller guide: https://fizzl.eu/guides/concordium-badge-x402/
 - Give an agent a mandate and pull it back (owner's page, Concordium Wallet for Web or the Concordium app): https://ccd-facilitator.fizzl.eu/mandate (testnet; `?net=mainnet` for mainnet)
-- Demo video (2:57, with Fizzl Checkout, ccd-agent-kit and A2A): https://www.youtube.com/watch?v=tCSYHHsO_Bk
+- Demo video (2:57, with Fizzl Checkout, ccd-agent-kit and A2A): https://www.youtube.com/watch?v=VezhYkovgu4
 
 ## Appendix
 

@@ -136,5 +136,5 @@ All transactions, including testnet: [APPENDIX.md, Evidence](APPENDIX.md#evidenc
   - the path to production;
   - where each piece of code is.
 - **[TRY-IT.md](TRY-IT.md):** five sellers with a badge, four of them fake, and an agent with and without the check.
-- **Video:** https://www.youtube.com/watch?v=tCSYHHsO_Bk (3 min).
+- **Video:** https://www.youtube.com/watch?v=VezhYkovgu4 (3 min).
 - **Project site:** https://fizzl.eu/concordium/
