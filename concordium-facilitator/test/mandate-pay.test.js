@@ -115,11 +115,14 @@ test('kill switch: revoked between /prepare and /settle, the seller is not paid'
     const hash = await w.node.walletSends(p.transaction);
     w.status.value = 'revoked';
     const st = await s.call('/settle', x402(r, { submittedTransaction: { hash, ticket } }, { [MANDATE_EXTENSION]: file }));
-    assert.deepEqual([st.success, st.errorReason], [false, 'mandate_revoked'], JSON.stringify(st));
+    assert.deepEqual([st.success, st.errorReason, st.reasonCode], [false, 'mandate_revoked', 'MANDATE_REVOKED'], JSON.stringify(st));
     // And a new payment is refused before anything is signed.
     const t2 = ticketNew();
     const p2 = await s.call('/prepare', { paymentRequirements: r, sender: agent.address, ticket: t2, extensions: { [MANDATE_EXTENSION]: await present(t2) } });
-    assert.deepEqual([p2.status, p2.error], [403, 'mandate_revoked']);
+    assert.deepEqual([p2.status, p2.error, p2.reasonCode], [403, 'mandate_revoked', 'MANDATE_REVOKED']);
+    // /verify says the same (Agent OS Open Protocol v1.0 refusal code next to ours).
+    const v = await s.call('/verify', x402(r, { submittedTransaction: { hash, ticket } }, { [MANDATE_EXTENSION]: file }));
+    assert.deepEqual([v.isValid, v.invalidReason, v.reasonCode], [false, 'mandate_revoked', 'MANDATE_REVOKED'], JSON.stringify(v));
     assert.equal(p2.transaction, undefined, 'nothing signed');
   } finally { await s.close(); }
 });
@@ -134,14 +137,14 @@ test("today's payments count: the facilitator's own count must be covered by the
     // An agent that counts too little: its proof covers 0.15, the facilitator counts 0.33.
     const ticket = ticketNew();
     const p = await s.call('/prepare', { paymentRequirements: r, sender: agent.address, ticket, extensions: { [MANDATE_EXTENSION]: await present(ticket, { spent: 100000n }) } });
-    assert.deepEqual([p.status, p.error], [403, 'mandate_invalid']);
+    assert.deepEqual([p.status, p.error, p.reasonCode], [403, 'mandate_over_cap', 'SPEND_CAP_EXCEEDED']);
     assert.match(p.message, /today's payments/);
     // The count can't be read: refused, not waved through.
     const broken = await serve({ ...w, dayTotal: async () => { throw new Error('wallet proxy 503'); } });
     try {
       const t = ticketNew();
       const b = await broken.call('/prepare', { paymentRequirements: r, sender: agent.address, ticket: t, extensions: { [MANDATE_EXTENSION]: await present(t) } });
-      assert.deepEqual([b.status, b.error], [403, 'mandate_unchecked']);
+      assert.deepEqual([b.status, b.error, b.reasonCode], [403, 'mandate_unchecked', undefined], 'no Agent OS code where the meaning differs');
     } finally { await broken.close(); }
   } finally { await s.close(); }
 });
@@ -162,11 +165,12 @@ test('a mandate stands in for the buyer proof (adult owner); asked but missing, 
     assert.deepEqual(st.extensions['concordium-buyer-proof'].facts, ['adult', 'eu-residence']);
     // A seller that asks a mandate, and none comes.
     const none = await s.call('/prepare', { paymentRequirements: req({ mandate: true }), sender: agent.address });
-    assert.deepEqual([none.status, none.error], [403, 'mandate_required']);
+    assert.deepEqual([none.status, none.error, none.reasonCode], [403, 'mandate_required', 'APPROVAL_REQUIRED']);
     // A presentation for another ticket than the one /prepare is asked with.
     const t1 = ticketNew(), t2 = ticketNew();
     const wrong = await s.call('/prepare', { paymentRequirements: req({ mandate: true }), sender: agent.address, ticket: t2, extensions: { [MANDATE_EXTENSION]: await present(t1) } });
     assert.match(wrong.message, /not presented for this payment/);
+    assert.deepEqual([wrong.error, wrong.reasonCode], ['mandate_invalid', undefined]);
     // No ticket of its own.
     const noTicket = await s.call('/prepare', { paymentRequirements: req({ mandate: true }), sender: agent.address, extensions: { [MANDATE_EXTENSION]: file } });
     assert.equal(noTicket.status, 400);

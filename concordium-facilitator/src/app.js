@@ -19,6 +19,8 @@ import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
 import { clientOf, createRouteLimits, tooMany } from './limits.js';
 
 const MAX_BODY = 64 * 1024;
+// Our mandate refusals -> Agent OS Open Protocol v1.0 refusal codes (see withMandate in createApp).
+export const AGENT_OS_CODES = { mandate_revoked: 'MANDATE_REVOKED', mandate_over_cap: 'SPEND_CAP_EXCEEDED', mandate_required: 'APPROVAL_REQUIRED' };
 // The concordium-identity extension's JSON Schema, served at GET /schema/concordium-identity.json.
 const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.schema.json', import.meta.url));
 
@@ -126,10 +128,17 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const result = await mandate(mandateFile, { payer, payTo: requirements.payTo, asset: requirements.asset, amount: String(requirements.amount), ref: ticket, dayTotal: total })
       .catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
     if (result.status === 'verified') return { refused: null, result: { ...result, day_total: total } };
-    const reason = { revoked: 'mandate_revoked', expired: 'mandate_expired' }[result.status] ?? 'mandate_invalid';
+    const reason = { revoked: 'mandate_revoked', expired: 'mandate_expired', over_cap: 'mandate_over_cap' }[result.status] ?? 'mandate_invalid';
     return { refused: { reason, message: `the agent's mandate does not hold: ${result.reason}` }, result };
   }
-  const withMandate = (body, m) => (m?.result ? { ...body, extensions: { ...(body.extensions || {}), [MANDATE_EXTENSION]: m.result } } : body);
+  // Next to our own reason, the matching refusal code of Agent OS Open Protocol v1.0 (spec/v1/decision-receipt-v1.md,
+  // section 4; Agent OS v3.0.0, 9 Dec 2026) as reasonCode, so an agent runtime that speaks it knows why without parsing
+  // our words. Only where the meaning is the same; other refusals carry no reasonCode.
+  const withMandate = (body, m) => {
+    const code = AGENT_OS_CODES[m?.refused?.reason];
+    const out = code ? { ...body, reasonCode: code } : body;
+    return m?.result ? { ...out, extensions: { ...(out.extensions || {}), [MANDATE_EXTENSION]: m.result } } : out;
+  };
   const ticketOk = (t) => typeof t === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(t);
   // The buyer proof a seller asks for (extra.buyerProof): null when it asks none; otherwise { refused, result }, where
   // refused is null when the paying account's proof shows every fact asked, else { reason, message }.

@@ -85,6 +85,11 @@ most per day, the asset, the paying account and optionally a passed exam.fizzl.e
   agent; a payment prepared before is not accepted at settlement.
 - A seller can ask for it (`extra.mandate: true`); a verified mandate also covers a seller's `extra.buyerProof` when
   the owner's proven facts do. `MANDATE=off` turns it off.
+- A refusal says why in `errorReason` (`/settle`), `invalidReason` (`/verify`) or `error` (`/prepare`):
+  `mandate_required`, `mandate_revoked`, `mandate_expired`, `mandate_over_cap` (the proof does not cover this amount
+  or today's total), `mandate_invalid`, `mandate_unchecked` or `mandate_unsupported`. Where the meaning is the same,
+  `reasonCode` adds the refusal code of the Agent OS Open Protocol v1.0 (`spec/v1/decision-receipt-v1.md`):
+  `MANDATE_REVOKED`, `SPEND_CAP_EXCEEDED` (for `mandate_over_cap`) and `APPROVAL_REQUIRED` (for `mandate_required`).
 - The owner does all of it on `GET /mandate`; `scripts/mandate-e2e.mjs` runs that page in Chromium with a stand-in wallet and chain.
 - `scripts/mandate-pay.mjs`: one real testnet payment by an agent with its mandate, then one over its limit, which
   the agent refuses itself.

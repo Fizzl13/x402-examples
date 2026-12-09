@@ -178,7 +178,8 @@ export async function registryWithNode(node, index, subindex) {
 
 // The seller's (or facilitator's) check of an agent's mandate for one payment. Read-only.
 // mandateOf(file, { payer, payTo, asset, amount, ref, dayTotal }) →
-//   { status: 'verified', owner, registry, holder, exam, facts } or { status: 'invalid' | 'revoked' | 'expired', reason }.
+//   { status: 'verified', owner, registry, holder, exam, facts } or { status: 'invalid' | 'revoked' | 'expired' | 'over_cap', reason }
+//   (over_cap: the presentation does not prove a limit that covers this payment or today's total with it).
 // `dayTotal` is what this check itself counts for the payer today (this payment included): the agent's proof must
 // cover at least that.
 export function createMandateCheck({ network, node, verify = (vp) => verifyMandateWithNode(node, NETWORK_NAME[network], vp), registry = (i, s) => registryWithNode(node, i, s), isIssuer = (i, s, a) => issuerWithNode(node, i, s, a), ownerProof, exam = null }) {
@@ -223,9 +224,11 @@ export function createMandateCheck({ network, node, verify = (vp) => verifyManda
     if (revealed.asset !== asset) return bad(`the mandate is for ${revealed.asset ?? 'another asset'}, not ${asset}`);
     if (revealed.payer !== String(payer).slice(0, PAYER_CHARS)) return bad('the mandate is for another paying account');
     const perPayment = atLeast('maxPerPayment');
-    if (perPayment === undefined || perPayment < BigInt(amount)) return bad('the mandate does not cover this amount');
+    if (perPayment === undefined) return bad('the mandate proves no limit per payment');
+    if (perPayment < BigInt(amount)) return bad('the mandate does not cover this amount', 'over_cap');
     const perDay = atLeast('maxPerDay');
-    if (perDay === undefined || perDay < BigInt(dayTotal)) return bad("the mandate does not cover today's payments with this one");
+    if (perDay === undefined) return bad('the mandate proves no daily limit');
+    if (perDay < BigInt(dayTotal)) return bad("the mandate does not cover today's payments with this one", 'over_cap');
 
     // The owner: an identity-verified adult behind the registry's issuer account (the account that made the registry,
     // or the issuer the sponsor made it for: the contract itself says so).
