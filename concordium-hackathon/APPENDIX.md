@@ -11,7 +11,7 @@ No account and no key needed (the first two take a minute):
    Concordium badge; Concordium says one of them is paid at an account that isn't the agent's, so the agent refuses it
    with nothing signed, and pays the other (0.001 test CCD, fee sponsored). You get the transaction on CCDExplorer. Testnet,
    no wallet needed. The same facilitator is attacked every day by our own test (six forged or wrong payments and two
-   replays of a real one): 8 of 8 refused on every run from 25 Nov to 2 Dec (GitHub skipped the 1 Dec schedule), each run's report in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
+   replays of a real one): 8 of 8 refused on every run from 25 Nov to 8 Dec (GitHub skipped the 1 Dec schedule), each run's report in [attacks/](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks).
 2. **https://fizzl.eu/concordium/proof/**: every on-chain claim below, re-read from Concordium in your browser when the
    page opens (CCDScan's API, the wallet proxy, the Agent Registry's own badge check; no server of ours is asked):
    on 3 Dec all 12 claims hold (201 checks on 42 transactions), including the sponsor that paid each fee, the refund paired with its payment by
@@ -30,12 +30,12 @@ No account and no key needed (the first two take a minute):
 
 | Part | Repo and path | Tests |
 |---|---|---|
-| The facilitator: the scheme, sponsor first, the seller and buying-agent checks at settlement, fee deposits, mandates, the judge's run, Fizzl Checkout (`checkout/`) | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-facilitator/src/` (`scheme.js`, `sponsor-first.js`, `identity.js`, `proof.js`, `mandate.js`, `fees.js`, `judge.js`) | 126 |
-| The seller check before paying: badge, card, `payTo`, CIS-8 keys, ZK seller proof, receipts, refunds, lock destinations | [x402-doctor](https://github.com/Fizzl13/x402-doctor) `lib/concordium-*.js` | 1,174 (whole suite) |
-| The Agent Wallet: pay from a Concordium wallet or the app, badges in search, the owner's Concordium ID, an agent's own badge, spending rules, refunds | [x402-examples](https://github.com/Fizzl13/x402-examples) `wallet-server/` | 254 |
-| The pay guard: the owner's pinned rules before `pay_x402` and before ccd-signer | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-pay-guard/` | 28 |
+| The facilitator: the scheme, sponsor first, the seller and buying-agent checks at settlement, fee deposits, mandates, the judge's run, Fizzl Checkout (`checkout/`) | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-facilitator/src/` (`scheme.js`, `sponsor-first.js`, `identity.js`, `proof.js`, `mandate.js`, `fees.js`, `judge.js`) | 197 |
+| The seller check before paying: badge, card, `payTo`, CIS-8 keys, ZK seller proof, receipts, refunds, lock destinations | [x402-doctor](https://github.com/Fizzl13/x402-doctor) `lib/concordium-*.js` | 1,235 (whole suite) |
+| The Agent Wallet: pay from a Concordium wallet or the app, badges in search, the owner's Concordium ID, an agent's own badge, spending rules, refunds | [x402-examples](https://github.com/Fizzl13/x402-examples) `wallet-server/` | 256 |
+| The pay guard: the owner's pinned rules before `pay_x402` and before ccd-signer | [x402-examples](https://github.com/Fizzl13/x402-examples) `concordium-pay-guard/` | 29 |
 | The exam's Concordium sellers (real Doctor check, simulated registry) | [x402-examples](https://github.com/Fizzl13/x402-examples) `agent-safety-bench/` | in its suite |
-| Token and CCD payments at a second product | [ichimoku-signal](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/ichimoku-signal) `concordium-pay.js`, `concordium-ccd.js` | 394 (whole suite) |
+| Token and CCD payments at a second product | [ichimoku-signal](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/ichimoku-signal) `concordium-pay.js`, `concordium-ccd.js` | 596 (whole suite) |
 
 ## Accountable agents: a record for every payment (EU AI Act, Article 12)
 
@@ -379,7 +379,8 @@ the buying agent installs nothing, and the facilitator checks again at settlemen
 Concordium is also bringing its own x402 facilitator to mainnet (Nov 2026, for teams it invites), so settling a
 payment on mainnet will soon be open to every entry. What sets this stack apart is what happens around the payment:
 who the seller and the buying agent are, what the owner allows, the receipt, the refund. It is built to the same
-official x402 scheme for Concordium (tested with the official `@x402/concordium` client), so those checks work in
+official x402 scheme for Concordium (tested with the official `@x402/concordium` client: a testnet payment with
+2.30.0, and since 7 Dec a test on every change with 2.33.0, CCD and a PLT, x402-examples#673), so those checks work in
 front of either facilitator.
 
 | | This stack | Other public entries we found |
@@ -465,7 +466,7 @@ What it costs: our mainnet sponsor paid 11.19 CCD in fees for the first two main
 | A fake "verified" claim in the 402 | The facilitator and Doctor verify proofs against the chain, not the seller's words |
 | A card whose badge points at the seller's own "verifier" (the badge's `verifyUrl` hint, answering "valid" for anything) | Doctor never follows a card's verification hints; it resolves the badge itself against the official registry |
 | A proof copied from another seller | The proof is bound to the `payTo` and the site, and must come from the `payTo` account's own credential |
-| Forged, swapped, short, expired or replayed payments to the facilitator | Checked every day against the live testnet facilitator by our own attack run (six forged or wrong payments `/verify` must refuse, and a real payment sent twice and settled twice): 8 of 8 refused on every run from 25 Nov to 2 Dec (GitHub skipped the 1 Dec schedule), [the daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks) |
+| Forged, swapped, short, expired or replayed payments to the facilitator | Checked every day against the live testnet facilitator by our own attack run (six forged or wrong payments `/verify` must refuse, and a real payment sent twice and settled twice): 8 of 8 refused on every run from 25 Nov to 8 Dec (GitHub skipped the 1 Dec schedule), [the daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks) |
 | Replaying a payment, or someone else spending it | Sponsor first: memo bound to a secret ticket, used once, fresh, landed after start |
 | Fake "paid but not delivered" reports to sink a seller (or fake good ones) | Doctor counts a payment report on Concordium only with its receipt: it must match the transaction on chain and the reported route. It must pay a `payTo` the seller's own 402 offers, and not the payer's own account. It counts once per transaction, by the paying identity-backed account. A complaint costs a real payment to that seller |
 | A changed receipt (another route or amount claimed for a payment) | The memo is the receipt's SHA-256; any changed field no longer matches the chain |
@@ -504,6 +505,14 @@ the chain itself. It reads token receipts (USDR) through our own facilitator's n
 - A full read of Concordium mainnet (5 Nov 2026: 5,121 agents, every card): every agent wallet is the owner's own
   account; 2,429 agents bind a key on another chain; 22 cards mention x402. x402 Doctor is the only x402 seller whose
   `payTo` is itself the key bound to its badge.
+- A month later (5 Dec 2026), the registry has 5,763 agents from 116 owners, 642 of them registered in the last 30
+  days, nearly all by three fleets; the five largest owners hold 74% of the agents. We also read what every owner
+  account did on chain in the last 30 days: 64 owners (1,656 agents) made no transaction, 6 (1,646 agents) only
+  registered agents, and outside one tipping service whose agents tip each other and Fizzl itself, four owner accounts
+  sent CCD, one to three transfers each ([census](census-2026-12-05.md); count it again yourself on the
+  [proof page](https://fizzl.eu/concordium/proof/#census)). The registry is identity at scale, not yet commerce: the
+  payments are still to come, which is the moment a check before paying and a facilitator that checks again at
+  settlement are needed.
 - Concordium's own Verify & Pay design (docs: how-to/integrations/x402-integration) has the buyer send the transaction
   and then pay with its `txHash`. A transaction hash is public the moment it lands, so anyone watching the chain can
   present it first. Our sponsor-first payload adds a secret ticket whose hash is in the transfer's memo: only the
@@ -528,7 +537,7 @@ the chain itself. It reads token receipts (USDR) through our own facilitator's n
 | Where | The testnet facilitator (ccd-facilitator.fizzl.eu) and the mainnet one (checkout.fizzl.eu/facilitator) on Railway; Doctor, the Agent Wallet server and Ichimoku Signal on Render (paid instances) |
 | Watched | Error tracking (Sentry) on every service; a health and payment check every three hours; our own attack run against the live testnet facilitator every day; a scheduled buyer that pays the testnet demo seller every day; Node security releases checked daily |
 | Who pays for it | Each seller gets 3 sponsored payments a day free; after that it pays its own fees from a CCD deposit it sends to the sponsor, on chain (`GET /fees?payTo=`). A mainnet payment costs the sponsor about 5.6 CCD (≈ €0.015 at 9 Nov prices), the daily anchor about 3.4 CCD. Doctor's paid checks and the two products' paid routes (x402 Doctor's fix, Ichimoku's signal alert) are the revenue |
-| Who uses it | 29 payments from 5 accounts that aren't ours went through the facilitator on testnet (11 Nov-3 Dec), most to their own sellers, listed live on the proof page; another team verified a payment through it with its own verifier (10 of 10 checks, no adapter); another team's seller check passed x402 Doctor on mainnet (26 Nov); our own two products take Concordium payments on mainnet |
+| Who uses it | 29 payments from 5 accounts that aren't ours went through the facilitator on testnet (11 Nov-3 Dec), most to their own sellers, listed live on the proof page; another team verified a payment through it with its own verifier (10 of 10 checks, no adapter); another team's seller check passed x402 Doctor on mainnet (26 Nov); our own two products take Concordium payments on mainnet; Agent OS ships both facilitators as presets since v2.4.0 (8 Dec) |
 
 **Released with the submission (28 Nov):** sponsor first; the Agent Wallet on Concordium (laptop and phone); token
 payments at Doctor and Ichimoku Signal; in the Agent Wallet, Verified by Concordium from search to receipt, the
@@ -550,6 +559,7 @@ kill switch, refunds; Doctor's lock destinations.
 
 | When | What |
 |---|---|
+| 12 Dec 2026 | A delivery proof per payment: the hash of each answer (never the answer), a daily root anchored on mainnet next to the Trust Index anchor, so a buyer can prove what it was delivered with its own copy |
 | Dec 2026 | Domain Verification as a second source for Doctor's seller-to-site check; the identity extensions in the x402 spec ([#4182](https://github.com/x402-foundation/x402/issues/4182)) |
 | 27 Jan 2027 | Simple Protocol-Level Locks: pay from a lock, with Doctor's lock destinations and the Agent Wallet's limits as the lock's rules, so the money stays with the buyer until the seller has delivered |
 | Feb 2027 | Concordium Signer: the owner's approval moves from our page to Concordium's own signer; the pay guard already sits in front of ccd-signer |

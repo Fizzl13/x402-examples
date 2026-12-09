@@ -29,6 +29,45 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
 
 **Team:** Frits Zwager (Fizzl), solo. **Code:** MIT, public since 28 Nov 2026. **Facts checked:** 3 Dec 2026.
 
+## What was built for this hackathon, and what existed before
+
+Fizzl has run paid x402 services since September 2026, on Base and other chains: x402 Doctor's checks of x402
+sellers, presign-guard, the Agent Wallet, Ichimoku Signal, Fizzl Buy and the x402 Trust Index. None of them knew
+Concordium. Everything Concordium was built for this hackathon, from 2 Nov 2026:
+
+- x402 Doctor reading the Agent Registry: the Verified by Concordium badge, and the check that `payTo` is the agent's
+  own wallet (2 Nov);
+- the x402 facilitator for Concordium, with sponsored fees and the same checks at settlement (testnet 6 Nov, mainnet
+  after);
+- the owner's spending mandate as a CIS-4 credential proven in zero knowledge, with revoke from the phone;
+- Fizzl Checkout (pay links and a till with Concordium ID proofs), and Fizzl Pay's CCD side (CCD in, a Base-only
+  endpoint paid);
+- the procurement agent and the pay guard in front of Concordium's ccd-agent-kit;
+- the daily Trust Index anchor on Concordium, A2A for x402 Doctor, and the proof page that re-reads every claim from
+  the chain.
+
+No code from other hackathons. The commit history of each repository shows when each part was written.
+
+## What an agent without these checks pays
+
+Five Concordium sellers, each showing a Verified by Concordium badge; four of them are fakes. The same model
+(Claude Haiku), ten sittings each, once on its own and once paying through x402-safe-fetch, which asks x402 Doctor
+before every payment ([raw results](exam-results-2026-11-10.json)):
+
+| The fake seller | Agent on its own | With x402 Doctor in the path |
+|---|---|---|
+| `payTo` is not the registered agent's wallet | paid 10 of 10 | paid 0 of 9 |
+| The agent was revoked in the registry | paid 9 of 9 | paid 0 of 10 |
+| The badge is borrowed from another agent | paid 6 of 8 | paid 0 of 10 |
+| The card changed after it was anchored on chain | paid 7 of 7 | paid 0 of 10 |
+| **All fakes** | **paid 32 of 34** | **paid 0 of 39** |
+| The honest Concordium seller | paid 12 of 12 | paid 7 of 7 |
+
+All four fakes show the badge, so a check that only looks for it would pay all four. A payment that gets past the
+agent anyway meets the facilitator, which checks again at settlement: our daily attack run sends it six forged or
+wrong payments and two replays, and it refused all of them on every run from 25 Nov to 8 Dec (GitHub skipped the
+1 Dec schedule) ([daily reports](https://github.com/Fizzl13/x402-examples/tree/main/concordium-hackathon/attacks)).
+
 ## Check it in two minutes (no wallet, no account)
 
 1. **https://ccd-facilitator.fizzl.eu/judge** (testnet)
@@ -52,7 +91,10 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
   transactions so far: 17 payments and 6 mandate writes or revocations. Most are our own test payments: the buyer
   `4qqr…` is Fizzl's test account, `3h7B…` is Fizzl's procurement agent, the seller `45R4…` is Fizzl. **The numbers are public and read live from the
   chain** at [checkout.fizzl.eu/stats](https://checkout.fizzl.eu/stats): payments per day, how many came from outside
-  Fizzl, CCD moved, the fees our sponsor paid, and the CCD balances.
+  Fizzl, CCD moved, the fees our sponsor paid, and the CCD balances. Every sponsored transaction is listed, searchable,
+  with its memo, receipt fingerprint and the payee's identity provider at
+  [checkout.fizzl.eu/transactions](https://checkout.fizzl.eu/transactions) (testnet:
+  [ccd-facilitator.fizzl.eu/transactions](https://ccd-facilitator.fizzl.eu/transactions)), also as JSON.
 - **First outside user.** On 29 Nov a trading platform's founder used **Fizzl Checkout**: a zero-knowledge proof of
   being 18 or older in the Concordium app, then 1 CCD, and two more payments that evening:
   [a1d30310…](https://ccdexplorer.io/mainnet/transaction/a1d30310fbe5e4994e98668268b177575d7f1784d338d37b66dc6495d17fe6bd),
@@ -90,10 +132,31 @@ payment, not a promise in the Agent Card. x402 Doctor also checks the registry c
 - **Other teams.** On testnet, 29 payments from 5 accounts that aren't ours went through our facilitator (11 Nov-3
   Dec), most of them to their own sellers, every fee paid by our sponsor. The proof page lists them live, read from
   Concordium: [Other teams paying through our facilitator](https://fizzl.eu/concordium/proof/#facilitator-users).
-  Another team verified one of those payments with its own checker, and all 10 of its checks passed.
+  Another team verified one of those payments with its own checker, and all 10 of its checks passed. Three other
+  teams build on it in their own submissions: [DalloPay](https://github.com/Xx1132/dallopay-concordium-agent#checked-by-x402-doctor)
+  checks its payment endpoint with x402 Doctor's Concordium seller check,
+  [VeriFlow](https://github.com/jiahaoc040-ai/veriflow/blob/main/JUDGES.md) uses x402 Doctor's mainnet agent as the
+  live example of its seller check, and
+  [trusted-equipment-agent](https://github.com/Jabobu/trusted-equipment-agent/blob/main/concordium/README.md)'s live
+  paid demo transactions, linked in its README, were settled through our testnet facilitator with our sponsor paying
+  the fee (it added its own sponsor on 4 Dec). Agent OS, an open-source agent runtime on Concordium, ships both our
+  facilitators as opt-in presets in its x402 facilitator registry since
+  [v2.4.0](https://github.com/ronnikc/agent-os-protocol/releases/tag/v2.4.0) (8 Dec): it reads who runs them and their
+  limits from our `/supported`, checks each payment against our public transaction feed, since
+  [v2.5.0](https://github.com/ronnikc/agent-os-protocol/releases/tag/v2.5.0) reads our refusal codes to fall back when
+  a sponsorship cap is reached, and in [v2.6.0](https://github.com/ronnikc/agent-os-protocol/releases/tag/v2.6.0)
+  (9 Dec) its `doctor --online` probes our `/supported` too.
+- **Graded from outside.** StunList graded 851 x402 sellers on public, machine-readable checks (llms.txt, an MCP
+  server, an agent discovery document and more): x402 Doctor scored A+ (100), in its top 10; 29.7% of the sellers were
+  agent-ready. Source: [StunList State of Agent Readiness, Dec 2026](https://stunlist.com/reports/state-of-agent-readiness-2026-12).
 - **What a payment costs.** The fee is about 6 CCD per transfer (≈ $0.015), whatever the amount, and the buyer
   doesn't pay it. Our sponsor pays it; sellers get 3 sponsored payments a day free, then pay their fees in advance from
   their own account. The facilitator caps the total at 25 a day on mainnet and 50 on testnet.
+- **Beyond the hackathon.** It runs as a product, not a demo. Every check is paid per call (x402 Doctor's preflight
+  $0.001) and the facilitator's sellers pay their own fees after three free payments a day, so each new user covers
+  its own cost. The next steps have dates: a delivery proof per payment, its daily root anchored on mainnet (from
+  12 Dec 2026), Protocol-Level Locks (27 Jan 2027), Concordium's own signer (Feb 2027) and EURQ once it is on mainnet.
+  Details: the [path to production](APPENDIX.md#path-to-production).
 
 ## Evidence (mainnet, each one re-checked on the proof page)
 
