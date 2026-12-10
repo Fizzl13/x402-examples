@@ -19,6 +19,17 @@ test('the shipped card of agent #1516 hashes to the metadata_hash on chain', () 
   assert.equal(card.url, 'https://concordium-preview-mainnet-production.up.railway.app/a/5jPVocboGQncDbpE/agent-card.json');
 });
 
+test('the new card of agent #1518 loads, hashes as listed and names its badge', () => {
+  const bytes = loadBadgeCards().get('fy2YzocvUqxSOm1M');
+  assert.ok(bytes, 'card loaded');
+  assert.equal(sha(bytes), BADGE_CARDS.fy2YzocvUqxSOm1M);
+  const card = JSON.parse(bytes);
+  assert.equal(card.url, 'https://concordium-preview-mainnet-production.up.railway.app/a/fy2YzocvUqxSOm1M/agent-card.json');
+  const ext = card.capabilities.extensions.find((e) => e.uri.endsWith('/concordium-badge/v1'));
+  assert.equal(ext.params.tokenAddress, 'ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:JyP9YNv3eNJiJc4c5MhyF');
+  assert.equal(ext.params.owner.account, 'ccd:4221332d34e1694168c2a0c0b3fd0f27:3acKWtGJQuFqoDgt16ghwvrcEVSQygj67fynVWaAKbmnEHaWeZ');
+});
+
 test('a file whose hash differs from the one on chain is never served', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cards-'));
   fs.writeFileSync(path.join(dir, 'AAAAAAAAAAAAAAAA.json'), '{"changed":true}');
@@ -42,7 +53,10 @@ test('GET /a/<id>/agent-card.json serves the exact bytes; unknown ids stay 404',
     assert.equal(got.status, 200);
     assert.equal(sha(Buffer.from(await got.arrayBuffer())), BADGE_CARDS['5jPVocboGQncDbpE']);
     assert.equal(got.headers.get('access-control-allow-origin'), '*');
-    const missing = await fetch(`${base}/a/fy2YzocvUqxSOm1M/agent-card.json`);
+    const second = await fetch(`${base}/a/fy2YzocvUqxSOm1M/agent-card.json`);
+    assert.equal(second.status, 200);
+    assert.equal(sha(Buffer.from(await second.arrayBuffer())), BADGE_CARDS.fy2YzocvUqxSOm1M);
+    const missing = await fetch(`${base}/a/AAAAAAAAAAAAAAAA/agent-card.json`);
     assert.equal(missing.status, 404);
   } finally { await new Promise((r) => srv.close(r)); }
 });
