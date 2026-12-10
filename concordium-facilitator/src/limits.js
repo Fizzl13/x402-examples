@@ -51,6 +51,7 @@ export const ROUTE_LIMITS = {
   'GET /transactions': 60,
   'GET /transactions.json': 60,
   'GET /transactions/:tx': 60,
+  'GET /delivery/:tx': 60,
   'POST /checkout/new': 10,
   'GET /checkout/request': 30,
   'GET /checkout/payments': 30,

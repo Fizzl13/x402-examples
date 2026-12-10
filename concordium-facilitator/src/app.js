@@ -46,7 +46,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, approval = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, badgeCards = null, refund = null, operator = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, approval = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, badgeCards = null, refund = null, operator = null, stats = null, delivery = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -354,7 +354,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const server = http.createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     // Per-client limits on the routes that make this service work (src/limits.js); null turns them off.
-    const wait = limits ? limits(req, /^\/transactions\/[^/]+$/.test(path) ? '/transactions/:tx' : path) : null;
+    const wait = limits ? limits(req, /^\/transactions\/[^/]+$/.test(path) ? '/transactions/:tx' : /^\/delivery\/[^/]+$/.test(path) ? '/delivery/:tx' : path) : null;
     if (wait) return tooMany(res, wait, req);
     try {
       // The overview also at /facilitator, for a host whose root is another page (checkout.fizzl.eu shows Checkout).
@@ -424,7 +424,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           // 2026) finds it here without knowing our names. `items` stays as it was.
           const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
           const base = (publicUrl || (host ? `${req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https'}://${host}` : '')).replace(/\/+$/, '');
-          const transactions = ans.items.map((r) => ({ txHash: r.tx, payTo: r.to, payer: r.from, timestamp: r.time, network, asset: r.asset, amount: r.amount, ok: r.ok, kind: r.kind, memo: r.memo, receipt: r.receipt, ...(base ? { url: `${base}/transactions/${r.tx}` } : {}) }));
+          // delivery (src/delivery.js): where the proof of what was delivered for that payment is, for payments into a
+          // seller whose answers are recorded (Fizzl Pay); absent for all others.
+          const transactions = ans.items.map((r) => ({ txHash: r.tx, payTo: r.to, payer: r.from, timestamp: r.time, network, asset: r.asset, amount: r.amount, ok: r.ok, kind: r.kind, memo: r.memo, receipt: r.receipt, ...(base ? { url: `${base}/transactions/${r.tx}` } : {}), ...(base && delivery?.recorded(r) ? { delivery: `${base}/delivery/${r.tx}` } : {}) }));
           return json(res, 200, { ...ans, transactions }, OPEN);
         }
         res.writeHead(ans ? 200 : 503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
@@ -443,6 +445,11 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         res.writeHead(row ? 200 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(transactionPage(network, row, { identity: id, notFound: row ? null : hash }));
       }
+      // What was delivered for one payment (src/delivery.js): Fizzl Pay's proof, for a payment this facilitator settled.
+      if (delivery && req.method === 'GET' && /^\/delivery\/[^/]+$/.test(path)) {
+        const out = await delivery.get(decodeURIComponent(path.slice('/delivery/'.length)).slice(0, 80));
+        return json(res, out.status, out.body, OPEN);
+      }
       if (req.method === 'GET' && path === '/payments') {
         const onChain = history ? await history.get().catch(() => null) : null;
         return json(res, onChain ? 200 : 503, onChain ?? { error: 'payment history unavailable' }, OPEN);
@@ -460,7 +467,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
         const base = (publicUrl || (host ? `${proto}://${host}` : '')).replace(/\/+$/, '');
         const extra = { feePayer: sponsor, ...(sponsorFirst && base ? { prepare: `${base}/prepare` } : {}) };
-        return json(res, 200, { kinds: [{ x402Version: 2, scheme: 'exact', network, extra }], extensions, signers: { [network]: [sponsor] }, ...(operator ? { operator: operatorBlock(base) } : {}) }, OPEN);
+        return json(res, 200, { kinds: [{ x402Version: 2, scheme: 'exact', network, extra }], extensions, signers: { [network]: [sponsor] }, ...(operator ? { operator: operatorBlock(base) } : {}), ...(delivery ? { delivery: delivery.info(base) } : {}) }, OPEN);
       }
       if (req.method === 'POST' && path === '/receipt') {
         const out = await receiptCheck(await readBody(req));

@@ -35,6 +35,9 @@
 //                     into REFUND_ACCOUNT (an account kept for this; its key, hex, lives only here) that could not deliver
 //                     asks, with "authorization: Bearer <REFUND_SECRET>" (24+ characters), to send a CCD payment back.
 //                     REFUND_MAX_CCD (default 50) per refund, REFUND_PER_DAY (default 10). Unset: no refunds sent here
+//   DELIVERY_PROOFS   GET /delivery/:tx (src/delivery.js): the proof service it asks (default on mainnet
+//                     https://buy.fizzl.eu/v1/delivery-proof, none on testnet), or off
+//   DELIVERY_PAY_TO   the accounts whose payments have delivery records (default on mainnet: Fizzl Pay's CCD account)
 //   PORT              HTTP port (default 10000)
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createApp } from './src/app.js';
@@ -50,6 +53,7 @@ import { createApprovalCheck } from './src/approval.js';
 import { withMandatePage } from './mandate/routes.js';
 import { withCheckout } from './checkout/routes.js';
 import { refundConfig } from './src/refund-send.js';
+import { createDeliveryLookup, deliveryConfig } from './src/delivery.js';
 import { createStats, statsAccounts } from './src/stats.js';
 import { readFileSync } from 'node:fs';
 import { loadBadgeCards } from './src/badge-cards.js';
@@ -122,6 +126,10 @@ const app = createApp({
     contact: env.OPERATOR_CONTACT?.trim() || 'frits@fizzl.eu',
     termsUrl: /^https:\/\//.test(env.OPERATOR_TERMS_URL?.trim() ?? '') ? env.OPERATOR_TERMS_URL.trim() : 'https://fizzl.eu/terms/',
   },
+  // GET /delivery/:tx, a delivery link in /transactions.json and delivery in /supported (src/delivery.js): Fizzl Pay's
+  // proof of what it delivered for a CCD payment settled here. DELIVERY_PROOFS (default on mainnet: buy.fizzl.eu's
+  // proof service; off), DELIVERY_PAY_TO (default on mainnet: Fizzl Pay's CCD account 3h5F…).
+  delivery: (() => { const c = deliveryConfig(env, network); return c ? createDeliveryLookup(c) : null; })(),
   // The demo seller: paid at DEMO_PAY_TO (testnet agent #993's wallet), its card pinned in the Agent Registry.
   demo: env.DEMO_PAY_TO?.trim() !== 'off' && network.endsWith('0c0b3fd0f27') ? {
     payTo: env.DEMO_PAY_TO?.trim() || '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3',
