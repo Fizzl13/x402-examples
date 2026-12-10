@@ -98,15 +98,19 @@ import { createRanker } from "./src/jev-rank.js";
 import { createAnswerChecker } from "./src/jev-answer.js";
 import { createRuleChecker } from "./src/jev-rule.js";
 import { createOnramp } from "./src/onramp.js";
+import { backgroundJobsOn } from "./src/background-jobs.js";
 
 const env = process.env;
+// BACKGROUND_JOBS=off (src/background-jobs.js): no hourly job, IndexNow or Telegram webhook setup in this copy.
+const jobsOn = backgroundJobsOn(env);
+if (!jobsOn) console.log("[jobs] BACKGROUND_JOBS=off: no hourly job (charges, reminders, catalog alerts, monitors, digest), IndexNow or Telegram webhook setup in this copy");
 const store = env.WALLET_REDIS_URL ? await redisStore(env.WALLET_REDIS_URL.trim()) : (console.warn("[store] WALLET_REDIS_URL not set: state lives in memory and is lost on restart"), memoryStore());
 
 let telegram = null;
 if (env.TELEGRAM_BOT_TOKEN) {
   const webhookSecret = env.TELEGRAM_WEBHOOK_SECRET || createHash("sha256").update(`aw-webhook:${env.TELEGRAM_BOT_TOKEN}`).digest("hex").slice(0, 48);
   telegram = createTelegram({ token: env.TELEGRAM_BOT_TOKEN.trim(), publicUrl: env.PUBLIC_URL, webhookSecret, dashboardUrl: env.PUBLIC_URL });
-  telegram.setup().then((ok) => console.log(ok ? `[telegram] webhook set (@${telegram.username})` : "[telegram] PUBLIC_URL not set: messages go out, but button taps can't come back"), (err) => console.warn(`[telegram] ${err.message}`));
+  if (jobsOn) telegram.setup().then((ok) => console.log(ok ? `[telegram] webhook set (@${telegram.username})` : "[telegram] PUBLIC_URL not set: messages go out, but button taps can't come back"), (err) => console.warn(`[telegram] ${err.message}`));
 }
 
 // Automatic Pro payments: the subscription contract, and a small wallet that sends the monthly
@@ -212,7 +216,7 @@ const port = Number(env.PORT ?? 3000);
 app.listen(port, () => {
   console.log(`[wallet-server] on :${port}${telegram ? " · telegram on" : ""}`);
   // Tell Bing (and so ChatGPT search and Copilot) about the public pages; on Render only (src/indexnow.cjs).
-  indexNow.scheduleIndexNow({ host: "wallet.fizzl.eu", urls: SITEMAP_PATHS.map((p) => `https://wallet.fizzl.eu${p}`) });
+  if (jobsOn) indexNow.scheduleIndexNow({ host: "wallet.fizzl.eu", urls: SITEMAP_PATHS.map((p) => `https://wallet.fizzl.eu${p}`) });
 });
 
 // Every hour: take automatic payments that are due, send Pro reminders (and refund reminders to you) on Telegram, look for new sellers in the catalog, check the sellers' watched x402 endpoints, and on Monday morning send you the weekly summary.
@@ -224,5 +228,7 @@ const hourly = async () => {
   try { const n = await accounts.checkMonitors(); if (n) console.log(`[monitor] checked ${n} endpoint(s)`); } catch (err) { console.warn(`[monitor] ${err.message}`); }
   try { await accounts.weeklyDigest({ summary: stats.enabled ? () => stats.summary(7) : null }); } catch (err) { console.warn(`[digest] ${err.message}`); }
 };
-setTimeout(hourly, 60_000).unref();
-setInterval(hourly, 3_600_000).unref();
+if (jobsOn) {
+  setTimeout(hourly, 60_000).unref();
+  setInterval(hourly, 3_600_000).unref();
+}
