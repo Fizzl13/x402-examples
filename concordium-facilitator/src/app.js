@@ -2,6 +2,7 @@
 // It sponsors only payments to the sellers in `sellers` (when given) and at most `dailyLimit` settlements a day, so a
 // stranger can't spend the sponsor's CCD on fees by paying themselves.
 import { createJudge, judgePage } from './judge.js';
+import { BADGE_CARD_PATH } from './badge-cards.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment } from './scheme.js';
@@ -45,7 +46,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
-export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, approval = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, refund = null, operator = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
+export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, approval = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, badgeCards = null, refund = null, operator = null, stats = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
@@ -506,6 +507,12 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         }
         if (refused) return json(res, 200, { success: false, errorReason: refused, ...(refusalMessage(refused) ? { errorMessage: refusalMessage(refused) } : {}), network: requirements?.network ?? network, transaction: '' });
         return json(res, 200, await settleOne(requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile));
+      }
+      // The testnet own-badge cards of 26 Nov (src/badge-cards.js): exactly the bytes whose hash is on chain.
+      const cardId = badgeCards && req.method === 'GET' ? BADGE_CARD_PATH.exec(path)?.[1] : null;
+      if (cardId && badgeCards.has(cardId)) {
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache', 'x-robots-tag': 'noindex', ...OPEN });
+        return res.end(badgeCards.get(cardId));
       }
       if (demo?.proof && req.method === 'GET' && path === PROOF_PATH) {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...OPEN });

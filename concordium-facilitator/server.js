@@ -52,6 +52,7 @@ import { withCheckout } from './checkout/routes.js';
 import { refundConfig } from './src/refund-send.js';
 import { createStats, statsAccounts } from './src/stats.js';
 import { readFileSync } from 'node:fs';
+import { loadBadgeCards } from './src/badge-cards.js';
 
 const env = process.env;
 const network = env.CONCORDIUM_NETWORK?.trim() || 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -70,6 +71,7 @@ const STATS_NAMED = statsAccounts(env.STATS_ACCOUNTS ?? (network.endsWith('acb')
 const STATS_OWN = (env.STATS_OWN_ACCOUNTS ?? (network.endsWith('acb') ? '4qqrSf3Ca8SnbsxGDQSVritpBULxGPPRzB6bVFB3KNzLkeoVoq,45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J,3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G,3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' : '3acKWtGJQuFqoDgt16ghwvrcEVSQygj67fynVWaAKbmnEHaWeZ')).split(',').map((s) => s.trim()).filter(Boolean);
 const STATS_AGENTS = statsAccounts(env.STATS_AGENTS ?? (network.endsWith('acb') ? 'procurement agent=3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G' : ''));
 const app = createApp({
+  badgeCards: loadBadgeCards(),
   network, sponsor, node,
   sponsorSigner: buildBasicAccountSigner(key),
   sellers: (env.SELLERS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
