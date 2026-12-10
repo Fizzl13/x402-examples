@@ -99,6 +99,7 @@ test('the facilitator: /supported names it, /transactions.json links it, GET /de
     assert.deepEqual([p.tx, p.profile, p.root, p.record.tx], [TX, 'fizzl-fzdl-v1', 'f'.repeat(64), TX]);
     assert.equal((await fetch(`${base}/delivery/${'12'.repeat(32)}`)).status, 404);
     assert.equal((await fetch(`${base}/delivery/nothex`)).status, 400);
+    assert.equal((await fetch(`${base}/delivery/%E0%A4%A`)).status, 400, 'a broken escape is a bad request, not an error');
   } finally { server.close(); }
 });
 

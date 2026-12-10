@@ -447,7 +447,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       }
       // What was delivered for one payment (src/delivery.js): Fizzl Pay's proof, for a payment this facilitator settled.
       if (delivery && req.method === 'GET' && /^\/delivery\/[^/]+$/.test(path)) {
-        const out = await delivery.get(decodeURIComponent(path.slice('/delivery/'.length)).slice(0, 80));
+        const out = await delivery.get(path.slice('/delivery/'.length).slice(0, 80)); // a hash needs no decoding
         return json(res, out.status, out.body, OPEN);
       }
       if (req.method === 'GET' && path === '/payments') {
