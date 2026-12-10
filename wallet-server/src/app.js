@@ -39,6 +39,7 @@ const LLMS = fileURLToPath(new URL("../public/llms.txt", import.meta.url));
 // The public pages, for the sitemap and IndexNow (server.js).
 export const SITEMAP_PATHS = ["/", "/skill.md", "/llms.txt", "/privacy", "/terms", "/compare/coinbase", "/connector", "/grok", "/pass"];
 const COUNTER = fileURLToPath(new URL("../public/s.js", import.meta.url));
+const COUNT_OFF = fileURLToPath(new URL("../public/count-off.html", import.meta.url)); // turn the website counter off (or on) for this browser
 const AGENTKEY = fileURLToPath(new URL("../public/agentkey.js", import.meta.url)); // makes an agent wallet in the browser
 // The owner's Stats tab and outreach to sellers: not in the public page, sent only to the signed-in owner.
 const OWNER_HTML = fileURLToPath(new URL("../owner/owner.html", import.meta.url));
@@ -852,6 +853,8 @@ export function createApp({ agentBadges = null, concordiumId = null, sellerBadge
     counter ??= readFileSync(COUNTER, "utf8");
     res.set({ "cache-control": "public, max-age=3600", "access-control-allow-origin": "*" }).type("application/javascript").send(counter);
   });
+  // Turn the counter off (or on again) for this browser: a cookie fizzl_count=no on .fizzl.eu that s.js reads.
+  app.get("/count-off", (_req, res) => res.set({ "cache-control": "public, max-age=3600", "x-robots-tag": "noindex", "content-security-policy": CSP }).type("html").sendFile(COUNT_OFF));
   app.use("/fonts", express.static(FONTS, { maxAge: "365d", immutable: true, fallthrough: false }));
   app.use("/icons", express.static(ICONS, { maxAge: "30d", fallthrough: false }));
   app.use("/app", express.static(APP, { maxAge: "30d", fallthrough: false }));

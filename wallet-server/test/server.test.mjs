@@ -2134,6 +2134,15 @@ test("website counter, sign-up source and the owner's Stats tab: from website vi
     const pre = await fetch(`${base}/api/public/usage/site`, { method: "OPTIONS", headers: { origin: "https://lab.fizzl.eu" } });
     assert.equal(pre.headers.get("access-control-allow-origin"), "https://lab.fizzl.eu");
     assert.match(await (await fetch(`${base}/s.js`)).text(), /doNotTrack/);
+    // A browser can turn the counter off: s.js checks the cookie that /count-off sets on .fizzl.eu.
+    assert.match(await (await fetch(`${base}/s.js`)).text(), /fizzl_count=no/);
+    const off = await fetch(`${base}/count-off`);
+    assert.equal(off.status, 200);
+    assert.match(off.headers.get("content-type"), /html/);
+    assert.equal(off.headers.get("x-robots-tag"), "noindex");
+    const offHtml = await off.text();
+    assert.match(offHtml, /fizzl_count=/);
+    assert.match(offHtml, /domain=\.fizzl\.eu/);
 
     // A visitor comes from fizzl.eu, signs up, adds an agent and buys; another signs up directly.
     await fetch(`${base}/?ref=fizzl.eu`, { headers: { "user-agent": "Mozilla/5.0 Chrome/120 Safari/537" } });
