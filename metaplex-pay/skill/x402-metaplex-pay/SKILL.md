@@ -44,5 +44,6 @@ Doctor preflight) and return a reason string to refuse.
 
 ## Seller side
 
-The seller's facilitator must accept smart-wallet payments: Fizzl's facilitator does, and so does `@x402/svm` 2.33+
-with `enableSmartWalletVerification: true`. The default `@x402/svm` settings refuse it.
+The seller's facilitator must accept smart-wallet payments. Fizzl's facilitator, PayAI and x402.org do (devnet check,
+14 Dec 2026); GoPlausible and the default `@x402/svm` settings refuse it (`enableSmartWalletVerification: true` fixes
+the latter).

@@ -82,15 +82,20 @@ There is also an [agent skill](skill/x402-metaplex-pay/SKILL.md) that tells a co
 ## Which sellers accept it
 
 The seller's facilitator has to accept a payment wrapped in Core `ExecuteV1`. Tested on devnet (14 Dec 2026) with
-the same payment:
+the same payment (public facilitators: verify only, nothing settled):
 
 | Facilitator | Result |
 |---|---|
 | Fizzl's facilitator ([x402 Doctor](https://x402-doctor.fizzl.eu/facilitator), serves mainnet) | verified and settled: [64bM4NY6…T4GJ](https://explorer.solana.com/tx/64bM4NY68KJ41Ac6LVpKAQYMPAFXQg5AQrL7CPKvj5TQoZw4KDkVLnS7fVuCLejjsCuSLKLReZTDcV4hV9ovT4GJ?cluster=devnet) |
-| Official `@x402/svm` 2.34 with `enableSmartWalletVerification: true` | verified (Metaplex Core is on its default list) |
-| Official `@x402/svm` 2.34, default settings | refused (`invalid_exact_svm_payload_unknown_instruction`) |
+| PayAI (facilitator.payai.network), devnet, verify only | verified |
+| x402.org (Coinbase's reference facilitator), devnet, verify only | verified |
+| GoPlausible, devnet, verify only | refused (`invalid_exact_svm_payload_unknown_instruction`) |
+| Official `@x402/svm` 2.34 library with `enableSmartWalletVerification: true` | verified (Metaplex Core is on its default list) |
+| Official `@x402/svm` 2.34 library, default settings | refused (`invalid_exact_svm_payload_unknown_instruction`) |
 
-So a seller on another facilitator can accept Metaplex agents by turning smart-wallet verification on. On mainnet,
+A plain-wallet payment of the same price was verified by all three hosted facilitators, so the refusal is about the
+Core Execute wrapper. A seller whose facilitator refuses can switch smart-wallet verification on (with `@x402/svm`) or
+use a facilitator that accepts it. Mainnet was not part of this check. On mainnet,
 a Core agent paid Ichimoku Signal through Fizzl's facilitator on 12 Dec 2026:
 [2q8Jq8aU…FJABys](https://solscan.io/tx/2q8Jq8aUX6Eo7HUsjMzYyxvXZckmRuDXvP9KUZmZpXnEoqivzE7JHxHxPCQnLghCCG3FpRVsLFGNvMR87BFJABys).
 
