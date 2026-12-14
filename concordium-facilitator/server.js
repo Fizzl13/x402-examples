@@ -21,6 +21,8 @@
 //                     signed by the owner's Concordium account, extension agent-os-decision-receipt; src/approval.js) | off
 //   SPONSOR_FIRST     on (default: POST /prepare signs the transfer as sponsor first, for wallets that send a sponsored
 //                     transaction themselves; see src/sponsor-first.js) | off
+//   CANONICAL_URL     optional: this service's own https address; browsers on its *.up.railway.app name go there
+//   SECURITY_HEADERS  'off' drops the security headers (on by default)
 //   PUBLIC_URL        optional: this service's https URL, named in /supported as kinds[].extra.prepare
 //   OPERATOR_NAME, OPERATOR_CONTACT, OPERATOR_TERMS_URL  optional: who runs this facilitator, in /supported's `operator`
 //                     block (defaults: Fizzl, frits@fizzl.eu, fizzl.eu/terms); OPERATOR=off leaves the block out
@@ -53,6 +55,7 @@ import { refundConfig } from './src/refund-send.js';
 import { createStats, statsAccounts } from './src/stats.js';
 import { readFileSync } from 'node:fs';
 import { loadBadgeCards } from './src/badge-cards.js';
+import { withWebGuard } from './src/web-guard.js';
 
 const env = process.env;
 const network = env.CONCORDIUM_NETWORK?.trim() || 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -157,4 +160,8 @@ if (env.CHECKOUT?.trim() !== 'off' && (env.CHECKOUT_SECRET?.trim().length ?? 0) 
     ...(env.WALLET_PROXY?.trim() ? { proxy: env.WALLET_PROXY.trim().replace(/\/+$/, '') } : {}),
   });
 }
+// Security headers on every response, and browsers on the platform's default address (*.up.railway.app) sent to
+// CANONICAL_URL (e.g. https://checkout.fizzl.eu); programs and the pinned agent cards keep working there
+// (src/web-guard.js). Last, so it covers /mandate and Checkout too. SECURITY_HEADERS=off drops the headers.
+withWebGuard(app, { canonical: env.CANONICAL_URL?.trim() || null, headers: env.SECURITY_HEADERS?.trim() !== 'off' });
 app.listen(Number(env.PORT || 10000), () => console.log(`[facilitator] ${network}, sponsor ${sponsor}, port ${env.PORT || 10000}`));
