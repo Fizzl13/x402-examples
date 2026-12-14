@@ -333,9 +333,9 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     };
     return {
       async connect() {
-        const SignClient = await loadScript("/app/concordium-wc.js", "WalletConnectSignClient");
         const away = "WalletConnect can't be reached right now, so the Concordium app can't be asked. Try again in a minute.";
-        client = await within(20000, SignClient.init({ projectId, telemetryEnabled: false, metadata: { name: "Fizzl Agent Wallet", description: "Approve what your AI agent pays", url: location.origin, icons: [`${location.origin}/app/icon-192.png`] } }), away);
+        // The page's one sign client (also used for Base and Solana over WalletConnect).
+        client = await within(20000, window.FizzlWalletConnect.client(projectId, loadScript), away);
         client.on("session_request_sent", (e) => { requestId = e?.id ?? null; });
         const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [chainId], methods: ["request_verifiable_presentation", "sign_and_send_sponsored_transaction"], events: [] } } }), away);
         show(`<p>Scan this with the Concordium wallet app${net === "testnet" ? " (testnet)" : ""}: use Scan QR on its accounts screen, not the phone's camera (that may open another wallet). Or open the app on this phone:</p><div class="row" style="margin-top:6px"><a class="btn pri" href="${esc(appConnect(uri))}">Open the Concordium app</a></div><img class="qr" src="${esc(window.WalletConnectQr(uri))}" alt="QR code to scan with the Concordium wallet app" width="180" height="180">`);

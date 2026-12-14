@@ -127,3 +127,16 @@ test("wc-wallet pairing and links: escaped, and only links a wallet app could op
   assert.equal(W.safeLink("https://metamask.app.link"), "https://metamask.app.link");
   assert.equal(W.safeLink("trust://"), "trust://");
 });
+
+test("wc-wallet: one sign client per page, also for the Concordium app's flow; a failed start can be tried again", async () => {
+  let inits = 0, fail = true;
+  const made = { session: { getAll: () => [] } };
+  const W = load();
+  const loadScript = async () => ({ init: async () => { inits++; if (fail) throw new Error("relay down"); return made; } });
+  await assert.rejects(W.client("p", loadScript), /relay down/);
+  fail = false;
+  const [a, b] = await Promise.all([W.client("p", loadScript), W.client("p", loadScript)]);
+  assert.equal(a, made);
+  assert.equal(b, made);
+  assert.equal(inits, 2, "the failed start, then one client for both");
+});

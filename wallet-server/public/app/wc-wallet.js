@@ -56,6 +56,7 @@
   const rejected = (e) => e?.code === 4001 || e?.code === 5000 || /reject|denied|declined|cancel/i.test(String(e?.message));
   const within = (ms, promise, said) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error(said)), ms))]);
 
+  // One sign client per page, shared with the Concordium app's flow: two would share one storage and relay socket.
   let clientPromise = null;
   async function client(projectId, loadScript) {
     if (!clientPromise) {
@@ -152,5 +153,5 @@
       },
     };
   }
-  root.FizzlWalletConnect = { BASE, SOLANA, connect, forget, evm, solana, withSignature, b58decode, safeLink, pairing };
+  root.FizzlWalletConnect = { BASE, SOLANA, client, connect, forget, evm, solana, withSignature, b58decode, safeLink, pairing };
 })(typeof window !== "undefined" ? window : globalThis);
