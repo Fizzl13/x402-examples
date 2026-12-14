@@ -125,3 +125,43 @@ test('/judge shows a result before the button is pressed: the chain first, then 
   assert.equal(lastRunHtml(null), '');
   assert.ok(!lastRunHtml({ source: 'chain', at: '2026-11-29T11:00:00Z', borrowed: { outcome: '<img src=x onerror=1>' }, paid: null }).includes('<img'), 'escaped');
 });
+
+// GET /judge never waits for the registry or the chain once it has a value: after ten minutes the old value is served
+// at once and one refresh runs behind it (10 Dec 2026: a first visitor after a quiet spell waited 15-20 s).
+test('/judge after the ten minutes: the old view is served at once and refreshed once in the background', async () => {
+  let t = Date.parse('2026-12-10T15:00:00Z');
+  let reads = 0;
+  let release = null;
+  const slow = { check: async ({ payTo }) => { reads += 1; if (release) await new Promise((ok) => { const r = release; release = () => { r(); ok(); }; }); return { agent: { outcome: payTo === WALLET ? 'verified-wallet' : 'mismatch', tokenId: 993, status: 'Active', agentWallet: WALLET } }; } };
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ transactions: [] }) });
+  const { j } = judgeWith({ identity: slow, fetchImpl, now: () => t });
+  const base = 'https://ccd-facilitator.fizzl.eu';
+  const first = await j.lastRun(base);
+  assert.equal(first.borrowed.outcome, 'mismatch');
+  assert.equal(reads, 2, 'the first view reads the registry for both sellers');
+  t += 11 * 60 * 1000; // stale now; the next registry reads hang until released
+  release = () => {};
+  const started = Date.now();
+  const stale = await j.lastRun(base);
+  assert.ok(Date.now() - started < 500, 'served without waiting for the registry');
+  assert.equal(stale.at, first.at, 'the old view');
+  await j.lastRun(base);
+  assert.equal(reads, 4, 'one refresh per value, not one per visitor');
+  release();
+  await new Promise((ok) => setTimeout(ok, 20));
+  const fresh = await j.lastRun(base);
+  assert.notEqual(fresh.at, first.at, 'the refreshed view is served once it is in');
+});
+
+test('/judge first view after a start waits at most the read timeout when the registry hangs', async () => {
+  const hang = { check: () => new Promise(() => {}) };
+  const fetchImpl = () => new Promise(() => {});
+  const { j } = judgeWith({ identity: hang, fetchImpl, readTimeoutMs: 50 });
+  const started = Date.now();
+  const v = await j.lastRun('https://ccd-facilitator.fizzl.eu');
+  assert.ok(Date.now() - started < 1000, 'bounded by the read timeout');
+  assert.equal(v.source, 'chain');
+  assert.equal(v.borrowed, null);
+  assert.equal(v.paid, null);
+  assert.equal(v.real, null);
+});

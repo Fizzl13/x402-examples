@@ -12,6 +12,10 @@ import fs from 'node:fs';
 // id -> the metadata_hash on chain (testnet CIS-8004 <12802,0>).
 export const BADGE_CARDS = {
   '5jPVocboGQncDbpE': 'c7d8f13ea3745366511c3a669c4cc14e6fc380eb0db1a986eae99af23feca398', // agent #1516
+  // agent #1518 (the free route): its 26 Nov card can't be rebuilt (the name typed then is unknown), so this is a new
+  // card from the same registry tools (name "Fizzl preview agent (free route)"), at the same URL. It checks once the
+  // owner (3acK…aWeZ) pins this hash with setAgentURI; until then the chain still holds 0d5a2848….
+  'fy2YzocvUqxSOm1M': '9b298bb003f4b12d3ef9a96b149919b62e5a787313c84198209d39f198d4aed0', // agent #1518
 };
 
 export function loadBadgeCards(dir = new URL('../badge-cards/', import.meta.url), list = BADGE_CARDS) {

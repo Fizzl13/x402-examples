@@ -1,10 +1,12 @@
 /* Fizzl visitor counter (fizzl.eu and its subdomains). Counts a page view (with the name of the site whose
-   link brought you, e.g. x.com) and clicks to the Agent Wallet or a Fizzl service: no cookies, no storage,
-   no IP address, nothing about you. Respects Do Not
-   Track and Global Privacy Control. Details: https://wallet.fizzl.eu/privacy */
+   link brought you, e.g. x.com) and clicks to the Agent Wallet or a Fizzl service: sets no cookies, no storage,
+   no IP address, nothing about you. Respects Do Not Track and Global Privacy Control, and counts nothing in a
+   browser that turned counting off at https://wallet.fizzl.eu/count-off (the cookie fizzl_count=no on .fizzl.eu).
+   Details: https://wallet.fizzl.eu/privacy */
 (function () {
   try {
     if (navigator.doNotTrack === "1" || window.doNotTrack === "1" || navigator.globalPrivacyControl) return;
+    if (/(?:^|;\s*)fizzl_count=no(?:;|$)/.test(document.cookie)) return; // this browser turned counting off (/count-off)
     var END = "https://wallet.fizzl.eu/api/public/usage/site";
     var TARGETS = /^(wallet|ichimoku-signal|presign-guard|x402-doctor|plaintext)\.fizzl\.eu$/;
     var send = function (o) {
