@@ -107,6 +107,8 @@ await limits.pay({ wallet, amount: "0.02", seller }); // or in code
 - `limits.x402Payment({ wallet, option })` builds an x402 payment through the program, for a facilitator that allows it as a smart-wallet program (Fizzl's facilitator does with `SOLANA_FACILITATOR_EXTRA_PROGRAMS`).
 - Owners set up a policy with `initPolicyInstruction` (or on [/limits](https://x402-doctor.fizzl.eu/limits) to read it back), after delegating execution to the program (Metaplex agent tools).
 
+Other readers: [Agent OS Protocol 4.5.0](https://agent-os-protocol.com/news/v4.5.0.html) decodes the same policies, builds the same v2 roots and proofs, and pre-checks a payment against them. Its helpers and the ones in `limits.js` agree byte for byte (268/268 offline), and a devnet payment built with Agent OS's pay data went through the program (`node limits.mjs agentos` in x402-doctor).
+
 Devnet only: the program goes to mainnet after an outside audit. Tested on devnet on 14 Dec 2026 with a real `SolanaAgentKit` (`scripts/devnet-limits.mjs`): policy 0.02 a payment, 0.04 a day, two sellers. Paid 0.02 to each seller ([4ZVee7w6…](https://explorer.solana.com/tx/4ZVee7w6YQPyYH1xcEwonnZn4G9uj1kyoxHBWB5rQuqfNM4p2uwhXeSQ31qHVWrh9dwqwuujeGmBZabrSZ6M36vd?cluster=devnet), [5qZZAy1K…](https://explorer.solana.com/tx/5qZZAy1KK28E2B8XyfLoGUn1kT9e4TT2X2e25YrkhKfpqDSHYMhWYamHgMpvP3QynCPfkMsD73eUserfetAbV2eU?cluster=devnet)). 0.03, one more payment after the day limit, and a stranger's key were refused, both here and by the program itself when sent past the local check.
 
 ## Costs and coverage
