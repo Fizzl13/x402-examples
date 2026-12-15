@@ -14,13 +14,16 @@
 // lead to the root, and that root is the one on chain for that day.
 //
 // Config: DELIVERY_PROOFS = the proof service (default on mainnet: https://buy.fizzl.eu/v1/delivery-proof; "off" turns
-// it off), DELIVERY_PAY_TO = the accounts whose payments have records (default on mainnet: Fizzl Pay's CCD account).
+// it off), DELIVERY_PAY_TO = the accounts whose payments have records (default on mainnet: Fizzl Pay's CCD account),
+// DELIVERY_SINCE = when Fizzl Pay started keeping records (ISO time; default on mainnet: the go-live, 17 Dec 2026
+// 08:00 UTC). Payments before it have no record, so their rows get no delivery link (it would only answer 404).
 
 export const DELIVERY_PROFILE = 'fizzl-fzdl-v1';
 const TX_RE = /^[0-9a-f]{64}$/;
 const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
 const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
 const FIZZL_PAY_CCD = '3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG';
+const MAINNET_SINCE = '2026-12-17T08:00:00.000Z';
 
 export function deliveryConfig(env, network) {
   const raw = String(env.DELIVERY_PROOFS ?? '').trim();
@@ -29,11 +32,14 @@ export function deliveryConfig(env, network) {
   const proofUrl = raw || (mainnet ? 'https://buy.fizzl.eu/v1/delivery-proof' : '');
   if (!/^https:\/\/[^\s?#]+$/.test(proofUrl)) return null;
   const payTo = String(env.DELIVERY_PAY_TO ?? (mainnet ? FIZZL_PAY_CCD : '')).split(',').map((s) => s.trim()).filter((a) => ACCOUNT_RE.test(a));
-  return payTo.length ? { proofUrl, payTo } : null;
+  if (!payTo.length) return null;
+  const sinceRaw = String(env.DELIVERY_SINCE ?? '').trim() || (mainnet ? MAINNET_SINCE : '');
+  const sinceMs = sinceRaw ? Date.parse(sinceRaw) : NaN;
+  return Number.isFinite(sinceMs) ? { proofUrl, payTo, since: new Date(sinceMs).toISOString() } : { proofUrl, payTo };
 }
 
 // { recorded(row) -> bool, get(tx) -> { status, body }, info(base) -> the /supported block }
-export function createDeliveryLookup({ proofUrl, payTo, fetchImpl = globalThis.fetch, now = () => Date.now(), timeoutMs = 8000, hitMs = 10 * 60_000, missMs = 60_000, maxEntries = 500 } = {}) {
+export function createDeliveryLookup({ proofUrl, payTo, since = null, fetchImpl = globalThis.fetch, now = () => Date.now(), timeoutMs = 8000, hitMs = 10 * 60_000, missMs = 60_000, maxEntries = 500 } = {}) {
   const sellers = new Set(payTo);
   const cache = new Map(); // tx -> { at, ttl, status, body }
   const remember = (tx, v) => {
@@ -43,7 +49,10 @@ export function createDeliveryLookup({ proofUrl, payTo, fetchImpl = globalThis.f
     return v;
   };
 
-  const recorded = (row) => Boolean(row && row.ok !== false && sellers.has(row.to) && TX_RE.test(String(row.tx ?? '')));
+  const sinceMs = since ? Date.parse(since) : NaN;
+  // Records exist only from `since` on: an older payment (or one without a time) gets no link.
+  const inTime = (row) => !Number.isFinite(sinceMs) || Date.parse(String(row.time ?? '')) >= sinceMs;
+  const recorded = (row) => Boolean(row && row.ok !== false && sellers.has(row.to) && TX_RE.test(String(row.tx ?? '')) && inTime(row));
 
   async function get(rawTx) {
     const tx = String(rawTx ?? '').toLowerCase();
@@ -72,6 +81,7 @@ export function createDeliveryLookup({ proofUrl, payTo, fetchImpl = globalThis.f
     transactionsField: 'delivery',
     profile: DELIVERY_PROFILE,
     payTo: [...sellers],
+    ...(Number.isFinite(sinceMs) ? { since: new Date(sinceMs).toISOString() } : {}),
     leaf: 'sha256(0x00 || utf8(JSON.stringify([key, record])))',
     node: 'sha256(0x01 || left || right), records sorted by key, an odd node moves up; path step s = side of the sibling',
     bodyHash: 'record.body_sha256 = sha256 of the answer field: the string itself, or JSON.stringify(answer)',

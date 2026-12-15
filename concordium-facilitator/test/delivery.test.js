@@ -10,7 +10,9 @@ const proof = (tx = TX, extra = {}) => ({ key: `fzp:${'1'.repeat(64)}`, record: 
 const answer = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body });
 
 test('config: on by default on mainnet for Fizzl Pay, off on testnet and when asked', () => {
-  assert.deepEqual(deliveryConfig({}, MAINNET), { proofUrl: 'https://buy.fizzl.eu/v1/delivery-proof', payTo: [PAY] });
+  assert.deepEqual(deliveryConfig({}, MAINNET), { proofUrl: 'https://buy.fizzl.eu/v1/delivery-proof', payTo: [PAY], since: '2026-12-17T08:00:00.000Z' });
+  assert.equal(deliveryConfig({ DELIVERY_SINCE: '2026-12-18T00:00:00Z' }, MAINNET).since, '2026-12-18T00:00:00.000Z');
+  assert.equal(deliveryConfig({ DELIVERY_SINCE: 'not a time' }, MAINNET).since, undefined);
   assert.equal(deliveryConfig({}, TESTNET), null);
   assert.equal(deliveryConfig({ DELIVERY_PROOFS: 'off' }, MAINNET), null);
   assert.equal(deliveryConfig({ DELIVERY_PROOFS: 'http://insecure.test/p' }, MAINNET), null);
@@ -23,6 +25,16 @@ test('only settled payments into a recording seller get a delivery link', () => 
   assert.equal(d.recorded({ tx: TX, to: PAY, ok: false }), false);
   assert.equal(d.recorded({ tx: TX, to: '4'.repeat(50), ok: true }), false);
   assert.equal(d.recorded({ tx: 'short', to: PAY, ok: true }), false);
+});
+
+test('payments before records started get no delivery link (it would only answer 404)', () => {
+  const d = createDeliveryLookup({ proofUrl: 'https://p.test/x', payTo: [PAY], since: '2026-12-17T08:00:00Z' });
+  assert.equal(d.recorded({ tx: TX, to: PAY, ok: true, time: '2026-12-07T02:25:34.000Z' }), false);
+  assert.equal(d.recorded({ tx: TX, to: PAY, ok: true, time: '2026-12-17T07:59:59.000Z' }), false);
+  assert.equal(d.recorded({ tx: TX, to: PAY, ok: true, time: '2026-12-17T08:00:00.000Z' }), true);
+  assert.equal(d.recorded({ tx: TX, to: PAY, ok: true, time: '2026-12-18T10:00:00.000Z' }), true);
+  assert.equal(d.recorded({ tx: TX, to: PAY, ok: true }), false); // no time: unknown, no link
+  assert.equal(d.info('https://f.test').since, '2026-12-17T08:00:00.000Z');
 });
 
 test('a proof is passed on only when it is for this payment; misses are cached briefly, hits longer', async () => {
