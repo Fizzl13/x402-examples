@@ -22,7 +22,13 @@ const RECENT_TTL_S = 90 * 86_400;
 
 const dayKey = (account, t) => `${account}:${new Date(t).toISOString().slice(0, 10)}`;
 
-export function createSwapRequests({ accounts, store, usage, csp, swapHtml, presignUrl, internalKey, baseRpc = "https://mainnet.base.org", fetch: fetchImpl = globalThis.fetch, now = () => Date.now(), statusWaitMs = STATUS_WAIT_MS, engine = null, rpc = null, signers }) {
+export function createSwapRequests({ accounts, store, usage, csp, swapHtml, presignUrl, internalKey, baseRpc = "https://mainnet.base.org", fetch: fetchImpl = globalThis.fetch, now = () => Date.now(), statusWaitMs = STATUS_WAIT_MS, engine = null, rpc = null, signers, walletConnectProjectId = null }) {
+  // With a WalletConnect project id the swap page can also send with a wallet app (QR code or link): its sign client
+  // talks to WalletConnect's relay and verify service, as on the approve page.
+  const wcId = /^[0-9a-f]{32}$/.test(String(walletConnectProjectId ?? "")) ? walletConnectProjectId : null;
+  const swapCsp = !wcId ? csp : csp.replace(/script-src ([^;]*)/, "script-src $1 'unsafe-eval' 'wasm-unsafe-eval'")
+    .replace(/connect-src ([^;]*)/, "connect-src $1 wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org https://verify.walletconnect.com")
+    .replace(/frame-ancestors/, "frame-src https://verify.walletconnect.org https://verify.walletconnect.com; frame-ancestors");
   const router = express.Router();
   const read = rpc ?? rpcClient(baseRpc, fetchImpl);
   const presign = presignClient({ url: presignUrl, key: internalKey, fetch: fetchImpl });
@@ -52,7 +58,8 @@ export function createSwapRequests({ accounts, store, usage, csp, swapHtml, pres
       swap_id: r.id, status, agent: r.agentName, reason: r.reason, ...r.view, usd: Math.round(r.usd * 100) / 100,
       checks: r.txs.map((t) => ({ kind: t.kind, verdict: t.verdict, reasons: t.reasons, bound: true, valid_until: new Date(t.validUntil).toISOString() })),
       ...(open ? { txs: r.txs.map((t) => ({ kind: t.kind, tx: t.tx, sent: r.sent?.[t.kind] ?? null })), expires_at: new Date(r.expiresAt).toISOString() } : {}),
-      sent: r.sent ?? {}, ...(r.note ? { note: r.note } : {}),
+      sent: r.sent ?? {}, confirmed: r.confirmed ?? {}, ...(r.note ? { note: r.note } : {}),
+      ...(wcId && open && !origin ? { walletConnect: wcId } : {}), // the page only, not the agent
       ...(origin ? { approve_url: `${origin}/swap/${r.id}` } : {}),
     };
   }
@@ -148,7 +155,7 @@ export function createSwapRequests({ accounts, store, usage, csp, swapHtml, pres
   }
 
   // ---------- the owner's page ----------
-  router.get("/swap/:id", (_req, res) => res.set({ "content-security-policy": csp, "cache-control": "no-store", "referrer-policy": "no-referrer" }).type("html").send(swapHtml));
+  router.get("/swap/:id", (_req, res) => res.set({ "content-security-policy": swapCsp, "cache-control": "no-store", "referrer-policy": "no-referrer" }).type("html").send(swapHtml));
   router.get("/connector/swaps/:id", async (req, res) => {
     let r = await getReq(req.params.id);
     if (!r) return res.status(404).json({ message: "This swap request doesn't exist or has expired." });
