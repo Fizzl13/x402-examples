@@ -14,7 +14,7 @@ export const BORROWED_PAY_TO = '3dt3UMPzRASZndjmKpSWgCP2HhmoxZrgs8FDPtZjNHZzj13h
 
 const EXPLORER = (tx) => `https://ccdexplorer.io/testnet/transaction/${tx}`;
 
-export function createJudge({ network, node, identity, buyer, signer, sponsor, demo, settle, dailyLimit = 50, perVisitorPerHour = 5, now = () => Date.now(), fetchImpl = globalThis.fetch, proxy = WALLET_PROXY[network] }) {
+export function createJudge({ network, node, identity, buyer, signer, sponsor, demo, settle, dailyLimit = 50, perVisitorPerHour = 5, now = () => Date.now(), fetchImpl = globalThis.fetch, proxy = WALLET_PROXY[network], readTimeoutMs = 4000 }) {
   if (!network?.endsWith('0c0b3fd0f27')) throw new Error('the judge run is testnet only');
   if (!buyer || !signer || !demo?.payTo || !identity || typeof settle !== 'function') throw new Error('the judge run needs a buyer, its signer, the demo seller, identity checks and settle');
   let day = '';
@@ -22,7 +22,6 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
   const visitors = new Map(); // visitor -> [times]
   const borrowedPayTo = demo.borrowedPayTo || BORROWED_PAY_TO;
   let last = null; // the last completed run on this server: { at, steps }
-  let shown = null; // what GET /judge shows when no run happened here yet, cached 10 minutes: { at, value }
 
   function allowed(visitor) {
     const t = now();
@@ -63,31 +62,51 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
   // What GET /judge shows before anyone presses the button, so a reader who can't (a fetch, a model, no JavaScript)
   // still sees a result: the last run on this server; else Concordium's live answer about the borrowed-badge seller
   // (read-only, nothing paid) and the buyer's latest sponsored payment to the real seller, read from the chain.
-  // Why seller 2 is the real one, read from Concordium's Agent Registry (cached 10 minutes): the agent behind the badge,
-  // its status and its registered wallet, which is the account seller 2 asks to be paid at.
-  let realShown = null;
-  async function realSeller(base) {
-    if (realShown && now() - realShown.at < 10 * 60 * 1000) return realShown.value;
-    const r = await identity.check({ resourceUrl: `${base}/demo/paid`, payTo: demo.payTo }).catch(() => null);
-    const a = r?.agent;
-    const value = a ? { outcome: a.outcome, tokenId: a.tokenId ?? null, status: a.status ?? null, agentWallet: a.agentWallet ?? null, payTo: demo.payTo, at: new Date(now()).toISOString() } : null;
-    realShown = { at: now(), value };
-    return value;
+  // Why seller 2 is the real one, read from Concordium's Agent Registry: the agent behind the badge, its status and its
+  // registered wallet, which is the account seller 2 asks to be paid at.
+  // Both reads are kept 10 minutes. After that the page is still served at once from the last value while one refresh
+  // runs in the background (a visitor never waits for the registry or the chain once a value exists); only the very
+  // first read after a start waits, and then at most readTimeoutMs (4 s) per read.
+  const READ_TIMEOUT_MS = readTimeoutMs;
+  const FRESH_MS = 10 * 60 * 1000;
+  const within = (promise, ms = READ_TIMEOUT_MS) => {
+    let timer;
+    return Promise.race([Promise.resolve(promise).catch(() => null), new Promise((ok) => { timer = setTimeout(() => ok(null), ms); })]).finally(() => clearTimeout(timer));
+  };
+  // A value kept for FRESH_MS, refreshed by at most one read at a time; a stale value is returned while it refreshes.
+  function kept(read) {
+    let held = null; // { at, value }
+    let pending = null;
+    const refresh = (base) => {
+      if (!pending) pending = Promise.resolve().then(() => read(base)).then((value) => { held = { at: now(), value }; return value; }, () => held?.value ?? null).finally(() => { pending = null; });
+      return pending;
+    };
+    return async (base) => {
+      if (held && now() - held.at < FRESH_MS) return held.value;
+      if (held) { refresh(base); return held.value; }
+      return refresh(base);
+    };
   }
+  const realSeller = kept(async (base) => {
+    const r = await within(identity.check({ resourceUrl: `${base}/demo/paid`, payTo: demo.payTo }));
+    const a = r?.agent;
+    return a ? { outcome: a.outcome, tokenId: a.tokenId ?? null, status: a.status ?? null, agentWallet: a.agentWallet ?? null, payTo: demo.payTo, at: new Date(now()).toISOString() } : null;
+  });
+  const chainView = kept(async (base) => {
+    const [fake, paid] = await Promise.all([
+      within(identity.check({ resourceUrl: `${base}/demo/borrowed`, payTo: borrowedPayTo })),
+      within((async () => {
+        const r = await fetchImpl(`${proxy}/v0/accTransactions/${encodeURIComponent(buyer)}?limit=30&order=descending`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+        const t = r.ok ? ((await r.json()).transactions || []).map((x) => sponsoredPayment(x, sponsor)).find((p) => p?.ok && p.to === demo.payTo) : null;
+        return t ? { transaction: t.tx, explorer: EXPLORER(t.tx), at: t.time, amount: `${t.amount} ${t.asset}`, fee_ccd: t.fee_ccd } : null;
+      })()), // the chain's answer is optional here
+    ]);
+    return { source: 'chain', at: new Date(now()).toISOString(), borrowed: fake?.agent ? { outcome: fake.agent.outcome, reason: fake.agent.reason ?? null, tokenId: fake.agent.tokenId ?? null } : null, paid };
+  });
   async function lastRun(base) {
     const real = await realSeller(base);
     if (last) return { source: 'run', at: last.at, steps: last.steps, real };
-    if (shown && now() - shown.at < 10 * 60 * 1000) return { ...shown.value, real };
-    const fake = await identity.check({ resourceUrl: `${base}/demo/borrowed`, payTo: borrowedPayTo }).catch(() => null);
-    let paid = null;
-    try {
-      const r = await fetchImpl(`${proxy}/v0/accTransactions/${encodeURIComponent(buyer)}?limit=30&order=descending`, { signal: AbortSignal.timeout(8000) });
-      const t = r.ok ? ((await r.json()).transactions || []).map((x) => sponsoredPayment(x, sponsor)).find((p) => p?.ok && p.to === demo.payTo) : null;
-      if (t) paid = { transaction: t.tx, explorer: EXPLORER(t.tx), at: t.time, amount: `${t.amount} ${t.asset}`, fee_ccd: t.fee_ccd };
-    } catch { /* the chain's answer is optional here */ }
-    const value = { source: 'chain', at: new Date(now()).toISOString(), borrowed: fake?.agent ? { outcome: fake.agent.outcome, reason: fake.agent.reason ?? null, tokenId: fake.agent.tokenId ?? null } : null, paid };
-    shown = { at: now(), value };
-    return { ...value, real };
+    return { ...(await chainView(base)), real };
   }
 
   return { run, lastRun, borrowedPayTo };

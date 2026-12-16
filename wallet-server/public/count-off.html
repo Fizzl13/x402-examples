@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Fizzl: don't count my visits</title>
+<style>
+@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:400;src:url("/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:500;src:url("/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:700;src:url("/fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-sans-condensed-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-display:swap;font-weight:700;src:url("/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-display:swap;font-weight:400;src:url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root { --bg: #020708; --mint: #61f5c3; --text: #f4f8f7; --soft: #d1dbd9; --dim: #82918f; --line: rgba(97,245,195,.28); color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--soft); font: 400 16px/1.65 "IBM Plex Sans", Arial, sans-serif; }
+main { width: min(620px, calc(100% - 32px)); margin: 0 auto; padding: 56px 0 64px; }
+h1 { font: 700 clamp(30px, 6vw, 44px)/1.05 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -1.5px; text-transform: uppercase; color: var(--text); margin: 0 0 16px; }
+a { color: var(--mint); }
+.state { margin: 24px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); }
+.buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+button { padding: 10px 18px; border: 1px solid var(--mint); border-radius: 999px; background: transparent; color: var(--mint); font: 600 14px/1 "IBM Plex Sans", Arial, sans-serif; cursor: pointer; }
+button:hover, button:focus-visible { background: var(--mint); color: #02100c; }
+.note { color: var(--dim); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Don't count my visits</h1>
+  <p>The Fizzl websites (fizzl.eu, ai, lab, projects, cv and atlas.fizzl.eu) count page views anonymously. Here you can turn that off for this browser, for example on your own devices.</p>
+  <p class="state" id="state" aria-live="polite">Checking this browser&hellip;</p>
+  <div class="buttons">
+    <button type="button" id="off">Don't count this browser</button>
+    <button type="button" id="on">Count it again</button>
+  </div>
+  <p class="note">This sets one cookie, <code>fizzl_count=no</code> on .fizzl.eu, for 5 years, and only on this browser: do it once on each device and browser. Clearing your cookies turns counting back on. Do Not Track or Global Privacy Control in your browser also stops all counting. More: <a href="/privacy#website">privacy statement</a>.</p>
+</main>
+<script>
+(function () {
+  var NAME = "fizzl_count", YEARS5 = 157680000;
+  var domain = /(^|\.)fizzl\.eu$/.test(location.hostname) ? "; domain=.fizzl.eu" : "";
+  var off = function () { return /(?:^|;\s*)fizzl_count=no(?:;|$)/.test(document.cookie); };
+  var show = function () {
+    document.getElementById("state").textContent = off()
+      ? "This browser is not counted on the Fizzl websites."
+      : "This browser is counted (anonymously) on the Fizzl websites.";
+  };
+  document.getElementById("off").addEventListener("click", function () {
+    document.cookie = NAME + "=no; max-age=" + YEARS5 + "; path=/; SameSite=Lax; Secure" + domain;
+    show();
+  });
+  document.getElementById("on").addEventListener("click", function () {
+    document.cookie = NAME + "=; max-age=0; path=/; SameSite=Lax; Secure" + domain;
+    show();
+  });
+  show();
+})();
+</script>
+</body>
+</html>

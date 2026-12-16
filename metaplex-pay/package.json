@@ -1,0 +1,66 @@
+{
+  "name": "x402-metaplex-pay",
+  "version": "0.1.0",
+  "description": "A Metaplex Core agent pays x402 APIs from its own wallet: Core Execute around one USDC transfer, signed by the owner or a delegated executive, within per-payment, per-day and seller limits. Library, fetch wrapper and MCP server.",
+  "mcpName": "io.github.Fizzl13/x402-metaplex-pay",
+  "type": "module",
+  "bin": {
+    "x402-metaplex-pay": "./mcp.js"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./mcp": "./mcp.js"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "mcp.js",
+    "skill",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@solana/kit": "^8.6.0"
+  },
+  "devDependencies": {
+    "@metaplex-foundation/mpl-agent-registry": "0.2.6",
+    "@metaplex-foundation/mpl-core": "1.10.0",
+    "@metaplex-foundation/mpl-toolbox": "0.12.0",
+    "@metaplex-foundation/umi": "1.6.0",
+    "@metaplex-foundation/umi-bundle-defaults": "1.6.0"
+  },
+  "keywords": [
+    "metaplex",
+    "metaplex-core",
+    "solana",
+    "x402",
+    "agents",
+    "ai-agents",
+    "payments",
+    "usdc",
+    "mcp",
+    "agent-wallet",
+    "spending-limits",
+    "executive",
+    "core-execute"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fizzl13/x402-examples.git",
+    "directory": "metaplex-pay"
+  },
+  "homepage": "https://github.com/Fizzl13/x402-examples/tree/main/metaplex-pay#readme",
+  "license": "MIT"
+}

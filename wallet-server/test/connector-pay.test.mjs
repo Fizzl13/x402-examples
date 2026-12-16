@@ -607,3 +607,29 @@ test("sellerReceipt: only x-…-receipt and x-…-receipt-url headers holding a 
   assert.equal(sellerReceipt(new Headers({ "content-type": "text/plain" })), null);
   assert.equal(sellerReceipt(undefined), null);
 });
+
+test("connector payments: with a WalletConnect project id the page offers any wallet app for Base, only while it can be signed", async () => {
+  const WC = "0123456789abcdef0123456789abcdef";
+  for (const [given, want] of [[WC, WC], ["not-an-id", undefined], [null, undefined]]) {
+    const s = await seller();
+    const { base, server } = await boot({ connector: { walletConnectProjectId: given } });
+    try {
+      const owner = privateKeyToAccount(generatePrivateKey());
+      const client = await connect(base, await signIn(base, owner));
+      const a = (await call(client, "pay_x402", { url: `${s.url}/weather?city=Amsterdam` })).structuredContent;
+      assert.equal(JSON.stringify(a).includes("0123456789abcdef"), false, "the agent never gets it");
+      const v = await (await fetch(`${base}/connector/payments/${a.payment_id}`)).json();
+      assert.equal(v.walletConnect, want);
+      const csp = (await fetch(`${base}/approve/${a.payment_id}`)).headers.get("content-security-policy");
+      if (want) assert.match(csp, /connect-src [^;]*wss:\/\/relay\.walletconnect\.org/);
+      else assert.doesNotMatch(csp, /walletconnect/);
+      if (want) {
+        await fetch(`${base}/connector/payments/${a.payment_id}/deny`, json({}));
+        const after = await (await fetch(`${base}/connector/payments/${a.payment_id}`)).json();
+        assert.equal(after.status, "denied");
+        assert.equal(after.walletConnect, undefined, "not once it's decided");
+      }
+      await client.close();
+    } finally { server.close(); s.server.close(); }
+  }
+});
