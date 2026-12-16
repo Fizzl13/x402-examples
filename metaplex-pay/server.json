@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Fizzl13/x402-metaplex-pay",
+  "title": "x402 Metaplex Pay",
+  "description": "A Metaplex Core agent pays x402 APIs in USDC from its own wallet, signed by owner or executive, within limits.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/Fizzl13/x402-examples",
+    "source": "github",
+    "subfolder": "metaplex-pay"
+  },
+  "websiteUrl": "https://ichimoku-signal.fizzl.eu/metaplex-agent",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "x402-metaplex-pay",
+      "version": "0.1.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "METAPLEX_AGENT_ASSET", "description": "The agent's Metaplex Core asset address; it pays from that asset's wallet (the asset signer)", "isRequired": true },
+        { "name": "METAPLEX_SIGNER_KEY_FILE", "description": "Path to the Solana keypair file of the agent's owner, or of an executive the owner delegated execution to", "isRequired": true },
+        { "name": "METAPLEX_SIGNER", "description": "owner (default) or executive" },
+        { "name": "MAX_PER_PAYMENT", "description": "Most USDC per payment (default 0.10)" },
+        { "name": "MAX_PER_DAY", "description": "Most USDC per UTC day (default 1.00)" },
+        { "name": "SELLERS", "description": "Optional: only pay these payTo addresses (comma-separated)" },
+        { "name": "HOSTS", "description": "Optional: only pay URLs on these hosts (comma-separated)" },
+        { "name": "SOLANA_NETWORK", "description": "mainnet (default) or devnet" },
+        { "name": "SOLANA_RPC_URL", "description": "Optional Solana RPC URL" },
+        { "name": "LEDGER_FILE", "description": "Optional: where the day total is kept (default ~/.fizzl/metaplex-pay-<asset>.json)" }
+      ]
+    }
+  ]
+}
