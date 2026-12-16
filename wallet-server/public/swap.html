@@ -71,6 +71,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
   <p id="msg" class="msg" role="status"></p>
 </main>
 <footer><div class="wrap">Fizzl Agent Wallet · never holds keys or funds · <a href="/terms">terms</a> · <a href="/privacy">privacy</a> · © 2026 Fizzl</div></footer>
+<script src="/app/wc-wallet.js?v=1"></script>
 <script>
 (() => {
   // A swap an agent asked for: the owner's own wallet sends it. The transactions on this page are exactly the ones
@@ -86,7 +87,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     return { status: r.status, ...j };
   };
   const hex = (n) => `0x${BigInt(n).toString(16)}`;
-  let view = null, poll = null, timer = null;
+  let view = null, poll = null, timer = null, busy = false;
 
   const TITLES = { waiting: "Swap?", approving: "Approving…", swapping: "Swapping…", done: "Swapped", failed: "Not swapped", changed: "Stopped: changed", denied: "Declined", expired: "Price expired" };
 
@@ -111,16 +112,20 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     if (v.status === "waiting" || v.status === "approving") {
       const left = () => Math.max(0, Math.round((Date.parse(v.expires_at) - Date.now()) / 1000));
       const needsApprove = v.txs.some((t) => t.kind === "approve" && !t.sent);
+      // WalletConnect: any wallet app, from a QR code or a link on this phone (when the server has a project id).
+      const wc = !!v.walletConnect && !!window.FizzlWalletConnect;
+      const wcButton = wc ? `<button class="btn${window.ethereum ? "" : " pri"}" id="wcGo" type="button">WalletConnect</button>` : "";
       const buttons = window.ethereum
-        ? `<button class="btn pri" id="go" type="button">${needsApprove ? "1. Approve, 2. swap, with my wallet" : "Swap with my wallet"}</button>`
-        : `<a class="btn pri" href="https://metamask.app.link/dapp/${esc(location.host + location.pathname)}">Open in MetaMask</a><a class="btn" href="https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(location.href)}">Open in Coinbase Wallet</a>`;
+        ? `<button class="btn pri" id="go" type="button">${needsApprove ? "1. Approve, 2. swap, with my wallet" : "Swap with my wallet"}</button>${wcButton}`
+        : `${wcButton}<a class="btn${wc ? "" : " pri"}" href="https://metamask.app.link/dapp/${esc(location.host + location.pathname)}">Open in MetaMask</a><a class="btn" href="https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(location.href)}">Open in Coinbase Wallet</a>`;
       $("body").innerHTML = card + `<p>Nothing happens until your wallet sends it. ${needsApprove ? "First an approval of exactly this amount for Uniswap's router (never unlimited), then the swap: two transactions in your wallet." : "One transaction in your wallet."} Check the amounts in your wallet before you confirm.</p>
         ${orange ? '<p class="warn">presign-guard says orange: read the reasons above before you send it.</p>' : ""}
         <div class="row">${buttons}${v.status === "waiting" ? '<button class="btn" id="refresh" type="button">New price</button><button class="btn" id="deny" type="button">No</button>' : ""}</div>
-        <p class="note" id="left"></p>`;
-      const tick = () => { const s = left(); $("left").textContent = s > 0 ? `This price holds ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} more.` : "This price expired: get a new one."; if ($("go")) $("go").disabled = s <= 0 && v.status === "waiting"; };
+        <div id="wcBox" style="margin-top:14px"></div><p class="note" id="left"></p>`;
+      const tick = () => { const s = left(); $("left").textContent = s > 0 ? `This price holds ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} more.` : "This price expired: get a new one."; for (const b of [$("go"), $("wcGo")]) if (b && !busy) b.disabled = s <= 0 && v.status === "waiting"; };
       tick(); timer = setInterval(tick, 1000);
-      if ($("go")) $("go").onclick = go;
+      if ($("go")) $("go").onclick = () => go(window.ethereum);
+      if ($("wcGo")) $("wcGo").onclick = viaWalletConnect;
       if ($("refresh")) $("refresh").onclick = refresh;
       if ($("deny")) $("deny").onclick = deny;
       if (v.status === "approving") poll = setTimeout(load, 3000);
@@ -133,6 +138,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
   }
 
   async function load() {
+    if (busy) { clearTimeout(poll); poll = setTimeout(load, 3000); return; } // don't redraw under a wallet that's asking
     const v = await api("GET", `/connector/swaps/${encodeURIComponent(id)}`).catch(() => null);
     if (!v || v.status === 404 || !v.agent) { $("title").textContent = "Not found"; $("body").innerHTML = `<p>${esc(v?.message || "This swap request doesn't exist or has expired.")}</p>`; return; }
     render(v);
@@ -144,8 +150,30 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     if (!r.agent) throw new Error(r.message || "The server didn't take the transaction.");
     return r;
   }
-  async function go() {
-    const eth = window.ethereum;
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script");
+    sc.src = src;
+    sc.onload = () => resolve(window[name]);
+    sc.onerror = () => reject(new Error(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  // A wallet app over WalletConnect: paired (or the live session), then the same sending as a wallet in the browser.
+  async function viaWalletConnect() {
+    busy = true;
+    for (const b of document.querySelectorAll("button")) b.disabled = true;
+    let eth = null;
+    try {
+      msg("Connect a wallet app with WalletConnect…");
+      const { client, session } = await window.FizzlWalletConnect.connect({ projectId: view.walletConnect, kind: "evm", loadScript, box: $("wcBox") });
+      eth = window.FizzlWalletConnect.evm(client, session, $("wcBox"));
+      msg("");
+    } catch (e) {
+      msg(e?.code === 4001 ? "" : `WalletConnect: ${e?.message || e}`, "warn");
+    } finally { busy = false; for (const b of document.querySelectorAll("button")) b.disabled = false; }
+    if (eth) await go(eth);
+  }
+  async function go(eth) {
+    busy = true;
     for (const b of document.querySelectorAll("button")) b.disabled = true;
     try {
       const accounts = await eth.request({ method: "eth_requestAccounts" });
@@ -172,11 +200,21 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     } catch (e) {
       msg(e?.code === 4001 ? "You didn't confirm. Nothing more was sent; you can still send it or say no." : `Your wallet said: ${e?.message || e}`, "warn");
       load();
-    } finally { for (const b of document.querySelectorAll("button")) b.disabled = false; }
+    } finally { busy = false; for (const b of document.querySelectorAll("button")) b.disabled = false; }
   }
-  // Wait until the wallet's own node has the approval in a block (so the swap can spend it).
+  // Wait until the wallet's own node has the approval in a block (so the swap can spend it). A wallet app over
+  // WalletConnect has no node to ask: then the server's own reading of Base says when the approval is in.
   async function waitReceipt(eth, hash) {
     if (!hash) return;
+    if (eth.viaWalletConnect) {
+      for (let i = 0; i < 60; i++) {
+        await new Promise((ok) => setTimeout(ok, 3000));
+        const v = await api("GET", `/connector/swaps/${encodeURIComponent(id)}`).catch(() => null);
+        if (v?.confirmed?.approve === true) return;
+        if (v?.confirmed?.approve === false || v?.status === "failed" || v?.status === "changed") throw new Error(v?.note || "The approval failed on Base. Nothing was swapped.");
+      }
+      throw new Error("The approval isn't confirmed yet. Reload this page in a minute and send the swap.");
+    }
     for (let i = 0; i < 90; i++) {
       const r = await eth.request({ method: "eth_getTransactionReceipt", params: [hash] }).catch(() => null);
       if (r) { if (r.status !== "0x1") throw new Error("The approval failed on Base. Nothing was swapped."); return; }

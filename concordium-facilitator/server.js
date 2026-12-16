@@ -21,6 +21,8 @@
 //                     signed by the owner's Concordium account, extension agent-os-decision-receipt; src/approval.js) | off
 //   SPONSOR_FIRST     on (default: POST /prepare signs the transfer as sponsor first, for wallets that send a sponsored
 //                     transaction themselves; see src/sponsor-first.js) | off
+//   CANONICAL_URL     optional: this service's own https address; browsers on its *.up.railway.app name go there
+//   SECURITY_HEADERS  'off' drops the security headers (on by default)
 //   PUBLIC_URL        optional: this service's https URL, named in /supported as kinds[].extra.prepare
 //   OPERATOR_NAME, OPERATOR_CONTACT, OPERATOR_TERMS_URL  optional: who runs this facilitator, in /supported's `operator`
 //                     block (defaults: Fizzl, frits@fizzl.eu, fizzl.eu/terms); OPERATOR=off leaves the block out
@@ -35,6 +37,9 @@
 //                     into REFUND_ACCOUNT (an account kept for this; its key, hex, lives only here) that could not deliver
 //                     asks, with "authorization: Bearer <REFUND_SECRET>" (24+ characters), to send a CCD payment back.
 //                     REFUND_MAX_CCD (default 50) per refund, REFUND_PER_DAY (default 10). Unset: no refunds sent here
+//   DELIVERY_PROOFS   GET /delivery/:tx (src/delivery.js): the proof service it asks (default on mainnet
+//                     https://buy.fizzl.eu/v1/delivery-proof, none on testnet), or off
+//   DELIVERY_PAY_TO   the accounts whose payments have delivery records (default on mainnet: Fizzl Pay's CCD account)
 //   PORT              HTTP port (default 10000)
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createApp } from './src/app.js';
@@ -50,9 +55,11 @@ import { createApprovalCheck } from './src/approval.js';
 import { withMandatePage } from './mandate/routes.js';
 import { withCheckout } from './checkout/routes.js';
 import { refundConfig } from './src/refund-send.js';
+import { createDeliveryLookup, deliveryConfig } from './src/delivery.js';
 import { createStats, statsAccounts } from './src/stats.js';
 import { readFileSync } from 'node:fs';
 import { loadBadgeCards } from './src/badge-cards.js';
+import { withWebGuard } from './src/web-guard.js';
 
 const env = process.env;
 const network = env.CONCORDIUM_NETWORK?.trim() || 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -122,6 +129,10 @@ const app = createApp({
     contact: env.OPERATOR_CONTACT?.trim() || 'frits@fizzl.eu',
     termsUrl: /^https:\/\//.test(env.OPERATOR_TERMS_URL?.trim() ?? '') ? env.OPERATOR_TERMS_URL.trim() : 'https://fizzl.eu/terms/',
   },
+  // GET /delivery/:tx, a delivery link in /transactions.json and delivery in /supported (src/delivery.js): Fizzl Pay's
+  // proof of what it delivered for a CCD payment settled here. DELIVERY_PROOFS (default on mainnet: buy.fizzl.eu's
+  // proof service; off), DELIVERY_PAY_TO (default on mainnet: Fizzl Pay's CCD account 3h5F…).
+  delivery: (() => { const c = deliveryConfig(env, network); return c ? createDeliveryLookup(c) : null; })(),
   // The demo seller: paid at DEMO_PAY_TO (testnet agent #993's wallet), its card pinned in the Agent Registry.
   demo: env.DEMO_PAY_TO?.trim() !== 'off' && network.endsWith('0c0b3fd0f27') ? {
     payTo: env.DEMO_PAY_TO?.trim() || '3HFbRLEGSVUsebprTBmTvpdbTkHg4ncutEYWf4EEaQfgQae9v3',
@@ -157,4 +168,8 @@ if (env.CHECKOUT?.trim() !== 'off' && (env.CHECKOUT_SECRET?.trim().length ?? 0) 
     ...(env.WALLET_PROXY?.trim() ? { proxy: env.WALLET_PROXY.trim().replace(/\/+$/, '') } : {}),
   });
 }
+// Security headers on every response, and browsers on the platform's default address (*.up.railway.app) sent to
+// CANONICAL_URL (e.g. https://checkout.fizzl.eu); programs and the pinned agent cards keep working there
+// (src/web-guard.js). Last, so it covers /mandate and Checkout too. SECURITY_HEADERS=off drops the headers.
+withWebGuard(app, { canonical: env.CANONICAL_URL?.trim() || null, headers: env.SECURITY_HEADERS?.trim() !== 'off' });
 app.listen(Number(env.PORT || 10000), () => console.log(`[facilitator] ${network}, sponsor ${sponsor}, port ${env.PORT || 10000}`));

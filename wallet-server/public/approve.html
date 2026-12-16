@@ -62,6 +62,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
   <p id="msg" class="msg" role="status"></p>
 </main>
 <footer><div class="wrap">Fizzl Agent Wallet · never holds keys or funds · <a href="/terms">terms</a> · <a href="/privacy">privacy</a> · © 2026 Fizzl</div></footer>
+<script src="/app/wc-wallet.js?v=1"></script>
 <script>
 (() => {
   const id = location.pathname.split("/").pop();
@@ -124,18 +125,21 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       const left = Math.max(0, Math.round((v.expiresAt - Date.now()) / 60000));
       const here = encodeURIComponent(location.href);
       const both = ways.length > 1;
+      // WalletConnect: any wallet app, from a QR code or a link on this phone (when the server has a project id).
+      const wc = !!v.walletConnect && !!window.FizzlWalletConnect;
+      const wcBase = wc ? `<button class="btn${window.ethereum ? "" : " pri"}" id="wcBase" type="button">WalletConnect</button>` : "";
       const baseButtons = window.ethereum
-        ? `<button class="btn pri" id="sign" type="button">Sign with my wallet</button>`
-        : `<a class="btn pri" href="https://metamask.app.link/dapp/${esc(location.host + location.pathname)}">Open in MetaMask</a><a class="btn" href="https://go.cb-w.com/dapp?cb_url=${here}">Open in Coinbase Wallet</a>`;
+        ? `<button class="btn pri" id="sign" type="button">Sign with my wallet</button>${wcBase}`
+        : `${wcBase}<a class="btn${wc ? "" : " pri"}" href="https://metamask.app.link/dapp/${esc(location.host + location.pathname)}">Open in MetaMask</a><a class="btn" href="https://go.cb-w.com/dapp?cb_url=${here}">Open in Coinbase Wallet</a>`;
       const baseBlock = !o.base ? "" : `<div class="opt">${both ? `<p><b>USDC on Base</b>, $${esc(o.base.price)}, signed in an Ethereum wallet</p>` : ""}
-        ${window.ethereum ? "" : '<p class="note">No Ethereum wallet in this browser. On a phone, open this page in your wallet app.</p>'}<div class="row">${baseButtons}</div>
+        ${window.ethereum ? "" : `<p class="note">No Ethereum wallet in this browser. ${wc ? "Use WalletConnect with a wallet app, or open" : "On a phone, open"} this page in your wallet app.</p>`}<div class="row">${baseButtons}</div><div id="wcBaseBox" style="margin-top:14px"></div>
         ${o.base.escrow ? "" : `<p class="note">MetaMask may warn "High-risk approval: the spender ${esc(short(o.base.payTo))} is untrusted EOA". It says that about almost every x402 payment, because sellers are paid to their own wallet. This signature is not an approval: it sends exactly $${esc(o.base.price)} once to that address, for a few minutes, and can't take more. Check that address and amount in the wallet's message before you sign.</p>`}</div>`;
       const sw = solWallets[0];
       const here2 = encodeURIComponent(location.href), ref = encodeURIComponent(location.origin);
       const solBlock = !o.solana ? "" : `<div class="opt">${both ? `<p><b>USDC on Solana</b>, $${esc(o.solana.price)}, signed in a Solana wallet</p>` : ""}
-        ${sw ? "" : '<p class="note">No Solana wallet in this browser. On a phone, open this page in Phantom or Solflare.</p>'}
+        ${sw ? "" : `<p class="note">No Solana wallet in this browser. ${wc ? "Use WalletConnect with a wallet app, or open" : "On a phone, open"} this page in Phantom or Solflare.</p>`}
         <div class="row">${sw ? `<button class="btn${o.base ? "" : " pri"}" id="solana" type="button">Sign with ${esc(sw.name || "Solana wallet")}</button>`
-          : `<a class="btn${o.base ? "" : " pri"}" href="https://phantom.app/ul/browse/${here2}?ref=${ref}">Open in Phantom</a><a class="btn" href="https://solflare.com/ul/v1/browse/${here2}?ref=${ref}">Open in Solflare</a>`}</div></div>`;
+          : `<a class="btn${o.base || wc ? "" : " pri"}" href="https://phantom.app/ul/browse/${here2}?ref=${ref}">Open in Phantom</a><a class="btn" href="https://solflare.com/ul/v1/browse/${here2}?ref=${ref}">Open in Solflare</a>`}${wc ? `<button class="btn${o.base || sw ? "" : " pri"}" id="wcSol" type="button">WalletConnect</button>` : ""}</div><div id="wcSolBox" style="margin-top:14px"></div></div>`;
       const x = v.xaman;
       const secs = x ? Math.max(0, Math.round((x.until - Date.now()) / 1000)) : 0;
       const xamanBlock = !o.xrpl ? "" : x
@@ -150,9 +154,11 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       $("body").innerHTML = card + `<p>Nothing is paid until you sign. Your signature allows exactly this amount to exactly this seller, for a few minutes, and nothing else. Fizzl never holds a key.</p>
         ${v.warning ? `<p class="bad">⚠️ ${esc(v.warning)}</p>` : ""}${v.note ? `<p class="warn">${esc(v.note)}</p>` : ""}${baseBlock}${solBlock}${xamanBlock}${ccdBlock}
         <div class="row" style="margin-top:14px"><button class="btn" id="deny" type="button">No</button></div><p class="note">Valid for ${left} more minute${left === 1 ? "" : "s"}.</p>`;
-      if ($("sign")) $("sign").onclick = sign;
+      if ($("sign")) $("sign").onclick = () => sign(window.ethereum);
+      if ($("wcBase")) $("wcBase").onclick = () => viaWalletConnect("evm", "wcBaseBox", sign);
       if ($("xaman")) $("xaman").onclick = xaman;
-      if ($("solana")) $("solana").onclick = signSolana;
+      if ($("solana")) $("solana").onclick = () => signSolana(solWallets[0]);
+      if ($("wcSol")) $("wcSol").onclick = () => viaWalletConnect("solana", "wcSolBox", signSolana);
       if ($("concordium")) $("concordium").onclick = () => payConcordium(false);
       if ($("concordiumPhone")) $("concordiumPhone").onclick = () => payConcordium(true);
       $("deny").onclick = deny;
@@ -185,8 +191,22 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     render(v);
   }
 
-  async function sign() {
-    const eth = window.ethereum;
+  // A wallet app over WalletConnect: paired (or the live session), then the same signing as a wallet in the browser.
+  async function viaWalletConnect(kind, boxId, then) {
+    for (const b of document.querySelectorAll("button")) b.disabled = true;
+    let wallet = null;
+    try {
+      msg(kind === "evm" ? "Connect a wallet app with WalletConnect…" : "Connect a Solana wallet app with WalletConnect…");
+      const { client, session } = await window.FizzlWalletConnect.connect({ projectId: view.walletConnect, kind, loadScript, box: $(boxId) });
+      wallet = kind === "evm" ? window.FizzlWalletConnect.evm(client, session, $(boxId)) : window.FizzlWalletConnect.solana(client, session, $(boxId));
+      msg("");
+    } catch (e) {
+      msg(e?.code === 4001 ? "" : `WalletConnect: ${e?.message || e}`, "warn");
+    } finally { for (const b of document.querySelectorAll("button")) b.disabled = false; }
+    if (wallet) await then(wallet);
+  }
+
+  async function sign(eth) {
     for (const b of document.querySelectorAll("button")) b.disabled = true;
     try {
       const accounts = await eth.request({ method: "eth_requestAccounts" });
@@ -210,8 +230,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     } finally { for (const b of document.querySelectorAll("button")) b.disabled = false; }
   }
 
-  async function signSolana() {
-    const w = solWallets[0];
+  async function signSolana(w) {
     for (const b of document.querySelectorAll("button")) b.disabled = true;
     try {
       const { accounts } = await w.features["standard:connect"].connect();
@@ -314,9 +333,9 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
     };
     return {
       async connect() {
-        const SignClient = await loadScript("/app/concordium-wc.js", "WalletConnectSignClient");
         const away = "WalletConnect can't be reached right now, so the Concordium app can't be asked. Try again in a minute.";
-        client = await within(20000, SignClient.init({ projectId, telemetryEnabled: false, metadata: { name: "Fizzl Agent Wallet", description: "Approve what your AI agent pays", url: location.origin, icons: [`${location.origin}/app/icon-192.png`] } }), away);
+        // The page's one sign client (also used for Base and Solana over WalletConnect).
+        client = await within(20000, window.FizzlWalletConnect.client(projectId, loadScript), away);
         client.on("session_request_sent", (e) => { requestId = e?.id ?? null; });
         const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [chainId], methods: ["request_verifiable_presentation", "sign_and_send_sponsored_transaction"], events: [] } } }), away);
         show(`<p>Scan this with the Concordium wallet app${net === "testnet" ? " (testnet)" : ""}: use Scan QR on its accounts screen, not the phone's camera (that may open another wallet). Or open the app on this phone:</p><div class="row" style="margin-top:6px"><a class="btn pri" href="${esc(appConnect(uri))}">Open the Concordium app</a></div><img class="qr" src="${esc(window.WalletConnectQr(uri))}" alt="QR code to scan with the Concordium wallet app" width="180" height="180">`);
