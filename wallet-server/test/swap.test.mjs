@@ -162,3 +162,42 @@ test("swap request: off by default, limits, then the owner's page sends it and a
     assert.equal((await s.status({ ...ctx, agent: { id: "other", name: "x" } }, r2.swap_id)).error, "No such swap request (they are kept an hour).");
   } finally { server.close(); }
 });
+
+test("swap page with a WalletConnect project id: the relay in its CSP, the id for the page only, and when the approval is in", async () => {
+  const WC = "0123456789abcdef0123456789abcdef";
+  const store = memoryStore().global;
+  const accounts = { swapSettings: async () => ({ on: true }), payer: async () => OWNER, tellOwner: async () => {} };
+  const chain = {};
+  const rpc = fakeBase({ chain });
+  const csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
+  const make = (walletConnectProjectId) => createSwapRequests({ accounts, store, usage: { record() {} }, csp, swapHtml: "<html></html>", engine: createSwaps({ rpc, presign: fakePresign(), signers: [signer.address] }), rpc, statusWaitMs: 0, walletConnectProjectId });
+  for (const [given, want] of [[WC, WC], ["nope", undefined]]) {
+    const s = make(given);
+    const ctx = { account: "acc1", agent: { id: "ag1", name: "Agent" }, origin: "https://wallet.example" };
+    const r = await s.request(ctx, { from_token: "USDC", to_token: "ETH", amount: "40" });
+    assert.equal(r.walletConnect, undefined, "the agent never gets it");
+    const app = express();
+    app.use(s.router);
+    const server = app.listen(0);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const pageCsp = (await fetch(`${base}/swap/${r.swap_id}`)).headers.get("content-security-policy");
+      if (want) {
+        assert.match(pageCsp, /connect-src 'self' wss:\/\/relay\.walletconnect\.org/);
+        assert.match(pageCsp, /frame-src https:\/\/verify\.walletconnect\.org[^;]*; frame-ancestors 'none'/);
+        assert.match(pageCsp, /script-src [^;]*'wasm-unsafe-eval'/);
+      } else assert.equal(pageCsp, csp);
+      const page = await (await fetch(`${base}/connector/swaps/${r.swap_id}`)).json();
+      assert.equal(page.walletConnect, want);
+      assert.deepEqual(page.confirmed, {});
+      // The wallet app sends the approval; the page learns from the server when Base has it.
+      const approve = page.txs.find((t) => t.kind === "approve").tx;
+      const h = `0x${(want ? "e5" : "f6").repeat(32)}`;
+      chain[h] = { tx: { chainId: "0x2105", from: approve.from, to: approve.to, value: "0x0", input: approve.data } };
+      assert.equal((await (await fetch(`${base}/connector/swaps/${r.swap_id}/sent`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "approve", hash: h }) })).json()).status, "approving");
+      assert.equal((await (await fetch(`${base}/connector/swaps/${r.swap_id}`)).json()).confirmed.approve, undefined, "not in a block yet");
+      chain[h].receipt = { status: "0x1" };
+      assert.equal((await (await fetch(`${base}/connector/swaps/${r.swap_id}`)).json()).confirmed.approve, true);
+    } finally { server.close(); }
+  }
+});

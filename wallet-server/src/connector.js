@@ -120,7 +120,7 @@ export function createConnector({ accounts, auth, catalog = null, store, usage, 
   const payments = createPayments({ accounts, store, usage, csp, approveHtml, presignUrl, doctorUrl, baseRpc, xaman, xrplRpc, solanaRpc, fetch: fetchImpl, sellerFetch, lookup, allowPrivate, statusWaitMs, paidTimeoutMs, retryPauseMs, walletProxy, version, now, refusals, cardBuy, walletConnectProjectId });
   router.use(payments.router);
   // Swaps (src/connector-swap.js): only with presign-guard's internal key, so every swap is checked and bound.
-  const swaps = createSwapRequests({ accounts, store, usage, csp, swapHtml: swapHtml ?? "", presignUrl, internalKey, baseRpc, fetch: fetchImpl, now, statusWaitMs, engine: swapEngine, rpc: swapRpc, signers: swapSigners });
+  const swaps = createSwapRequests({ accounts, store, usage, csp, swapHtml: swapHtml ?? "", presignUrl, internalKey, baseRpc, fetch: fetchImpl, now, statusWaitMs, engine: swapEngine, rpc: swapRpc, signers: swapSigners, walletConnectProjectId });
   router.use(swaps.router);
   const origin = (req) => (publicUrl ? new URL(publicUrl).origin : `${req.protocol}://${req.get("host")}`);
   const metadataUrl = (req) => `${origin(req)}/.well-known/oauth-protected-resource/mcp`;
