@@ -97,12 +97,13 @@ ol li { margin-bottom: 6px; }
   <div class="table"><table>
     <thead><tr><th>Pay with</th><th>Sign in</th><th>On a phone</th></tr></thead>
     <tbody>
-      <tr><td>USDC on Base</td><td>MetaMask, Coinbase Wallet, Rabby, Trust or another Ethereum wallet (a passkey smart wallet doesn't work yet)</td><td>"Open in MetaMask" or "Open in Coinbase Wallet" on the page</td></tr>
-      <tr><td>USDC on Solana</td><td>Phantom, Solflare or Backpack; no SOL needed, the seller pays the fee</td><td>"Open in Phantom" or "Open in Solflare"</td></tr>
+      <tr><td>USDC on Base</td><td>MetaMask, Coinbase Wallet, Rabby, Trust or another Ethereum wallet (a passkey smart wallet doesn't work yet)</td><td>"Open in MetaMask" or "Open in Coinbase Wallet" on the page, or "WalletConnect": scan the QR code with any wallet app, or open one on the same phone</td></tr>
+      <tr><td>USDC on Solana</td><td>Phantom, Solflare or Backpack; no SOL needed, the seller pays the fee</td><td>"Open in Phantom" or "Open in Solflare", or "WalletConnect" with a Solana wallet app such as Solflare, Trust or Backpack</td></tr>
       <tr><td>RLUSD on the XRP Ledger</td><td>Xaman</td><td>"Open Xaman"; after your first payment, requests go straight to the Xaman app</td></tr>
     </tbody>
   </table></div>
   <p>The page shows only the ways the API takes. Your signature allows exactly that amount to exactly that seller, for a few minutes, and nothing else. At most $5 a payment; a request waits 15 minutes for you; an app can ask at most 30 times an hour.</p>
+  <p>With WalletConnect the wallet app on your phone signs, and the page passes the signature on; the same checks run as with a wallet in the browser. The connection stays until you disconnect it in the wallet app or tap "Use another wallet", so the next payment doesn't need a new scan. Swaps work the same way.</p>
 
   <h2>Disconnect</h2>
   <p>Each connected app is an agent on your dashboard, named after the app ("ChatGPT connector", "Claude connector"). Remove it there and its access ends at once.</p>
