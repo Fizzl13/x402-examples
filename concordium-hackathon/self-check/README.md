@@ -44,7 +44,11 @@ Things that are not on the chain:
 - the Agent Cards behind their pinned hashes;
 - Concordium's live badge check, and the CIS-8 key lookup (the proof page does both);
 - the zero-knowledge presentation, which stays off chain;
-- payments that were refused before signing, which never reached the chain.
+- payments that were refused before signing, which never reached the chain;
+- what a paid answer contained. For a Fizzl Pay payment, check the delivery itself at
+  [fizzl.eu/concordium/delivery/](https://fizzl.eu/concordium/delivery/): paste the reply, and your browser hashes the
+  answer, fetches its proof (`GET https://buy.fizzl.eu/v1/delivery-proof?tx=<your CCD payment tx>`, or the facilitator's
+  `/delivery/<tx>`), walks the Merkle path and finds that day's `FZDL/1` root on Concordium mainnet.
 
 ## Run by GitHub
 

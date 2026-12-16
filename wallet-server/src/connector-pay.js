@@ -479,6 +479,8 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     status: r.status, agent: r.agentName, seller: new URL(r.url).host, url: r.url, method: r.method, reason: r.reason,
     price: r.price, ...VIA[via(r)](r), from: r.from, pick: !!r.pick, screened: r.screened, record: r.record,
     options: { base: r.offer ? { price: usd(r.offer.amount), payTo: r.offer.payTo, ...(r.offer.escrow ? { escrow: r.offer.escrow } : {}) } : null, solana: r.sol ? { price: r.sol.price, payTo: r.sol.payTo } : null, xrpl: r.xrpl ? { price: r.xrpl.price, payTo: r.xrpl.payTo, seconds: signWindow(r.xrpl).seconds } : null, concordium: r.ccd ? { price: r.ccd.price, payTo: r.ccd.payTo, asset: r.ccd.asset, assets: [r.ccd.asset, ...(r.ccdMore ?? []).map((o) => o.asset)], amount: r.ccd.amount, network: r.ccd.networkName, testnet: r.ccd.testnet, feePayer: r.ccd.feePayer, facts: r.ccd.facts, walletConnect: wcId } : null },
+    // Any wallet app over WalletConnect, for Base and Solana (the page's QR code and link).
+    ...(wcId && OPEN.has(r.status) && (r.offer || r.sol) ? { walletConnect: wcId } : {}),
     xaman: r.xaman && OPEN.has(r.status) ? { url: r.xaman.url, qr: r.xaman.qr, pushed: r.xaman.pushed, until: r.xaman.until } : null,
     paidWith: r.paidWith ?? null, note: r.note ?? null, expiresAt: r.expiresAt, error: r.error ?? null, warning: r.previous && OPEN.has(r.status) ? again(r.previous) : null,
     result: r.result ? { httpStatus: r.result.httpStatus, settlement: r.result.settlement ?? null, receipt: !!r.result.purchaseId, injection: !!r.result.check?.injection, delivered: r.result.check?.delivered ?? null } : null,
