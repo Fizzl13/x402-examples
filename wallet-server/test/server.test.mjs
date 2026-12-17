@@ -340,6 +340,12 @@ test("pause all, pause one agent; rules are validated; a forged verdict is not t
   try {
     await owner("POST", "/api/pause", { paused: true });
     assert.equal((await agent("POST", "/v1/reserve", { method: "sendTransaction", request: txRequest(1) })).body.status, "paused");
+    // The attempt leaves a trace in the activity log, once per agent per 10 minutes however often it retries.
+    assert.equal((await agent("POST", "/v1/reserve", { method: "sendTransaction", request: txRequest(1) })).body.status, "paused");
+    const pausedEvents = (await owner("GET", "/api/state")).body.events.filter((e) => e.type === "paused_attempt");
+    assert.equal(pausedEvents.length, 1);
+    assert.equal(pausedEvents[0].summary, "all agents are paused");
+    assert.equal(pausedEvents[0].method, "sendTransaction");
     await owner("POST", "/api/pause", { paused: false });
     const bad = await owner("PUT", "/api/policy", { policy: { tokens: { DOGE: { perTx: 1 } } } });
     assert.equal(bad.status, 400);
@@ -495,7 +501,7 @@ test("receipts: what was bought, verdict, approval, result and outcome, per paym
     assert.match(csv.headers.get("content-type"), /^text\/csv/);
     assert.match(csv.headers.get("content-disposition"), /^attachment; filename="fizzl-receipts-\d{4}-\d{2}-\d{2}\.csv"$/);
     const rows = (await csv.text()).replace(/^\ufeff/, "").trim().split("\r\n");
-    assert.equal(rows[0], "date_utc,agent,what,url,usdc,amounts,chain_id,to,status,approved_by,verdict,http_status,error,receipt_id");
+    assert.equal(rows[0], "date_utc,agent,what,url,usdc,amounts,chain_id,to,status,approved_by,approval_reason,verdict,http_status,error,receipt_id");
     assert.equal(rows.length, 4);
     assert.match(rows[1], /,doomed,/);
     assert.match(rows[1], /,failed,/);
