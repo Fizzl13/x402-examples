@@ -150,7 +150,9 @@ every fact asked. Otherwise `/verify` answers `isValid: false` and `/settle` `su
 (none sent) or `buyer_proof_invalid` (and why), and nothing is submitted. When the checks cannot finish because the
 Concordium node does not answer, the proof is neither valid nor invalid: the answer is `buyer_proof_verifier_unavailable`
 (x402#4767), `/prepare` answers it with `503` and `Retry-After: 30`, the demo seller does the same, and again nothing is
-signed or submitted. The buyer keeps its proof and tries again. A verified proof rides along in the answers as
+signed or submitted. The buyer keeps its proof and tries again. On testnet, `/demo/adult-verifier-down` is a twin of `/demo/adult`
+whose verifier never reaches the node, so the outage answer can be checked live: a valid proof with a signed payment
+gets the `503`, and no transfer lands. It offers no `/prepare` (a wallet sending the transfer itself could not be stopped). A verified proof rides along in the answers as
 `extensions["concordium-buyer-proof"]`: `{ status: "verified", account, facts, issuer, credential, created, required }`.
 A verified file is checked against the chain once per account and file for ten minutes, not on every payment.
 

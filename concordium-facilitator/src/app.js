@@ -20,6 +20,9 @@ import { chainName } from './stats.js';
 import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
 import { clientOf, createRouteLimits, tooMany } from './limits.js';
 
+// Concordium testnet (CAIP-2): /demo/adult-verifier-down exists only there.
+const TESTNET_NETWORK = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
+
 const MAX_BODY = 64 * 1024;
 // Our mandate refusals -> Agent OS Open Protocol v1.0 refusal codes (see withMandate in createApp).
 export const AGENT_OS_CODES = { mandate_revoked: 'MANDATE_REVOKED', mandate_over_cap: 'SPEND_CAP_EXCEEDED', mandate_required: 'APPROVAL_REQUIRED', approval_rejected: 'APPROVAL_REQUIRED', approval_terms_mismatch: 'TERMS_DIGEST_MISMATCH', approval_invalid: 'INVALID_DECISION_RECEIPT' };
@@ -46,6 +49,7 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 // sponsorFirst (default on): POST /prepare and the submittedTransaction payload (src/sponsor-first.js), for wallets that
 // can only sign a transaction the sponsor already signed and then send it themselves. publicUrl names this service in
 // /supported (kinds[].extra.prepare); without it the request's host is used.
+
 export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, approval = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, badgeCards = null, refund = null, operator = null, stats = null, delivery = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
@@ -85,6 +89,11 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // Read-only GETs (the Agent Card, /supported, /health, /identity, /payments, the schema) may be read from any page, e.g. a
   // registry's pin page fetching the card to hash it; POST /verify and /settle don't need it and don't get it.
   const OPEN = { 'access-control-allow-origin': '*' };
+  // /demo/adult-verifier-down's buyer-proof check: with no proof it answers like the real one ("missing"); with one, the
+  // Concordium node "does not answer", so the proof is neither valid nor invalid.
+  const verifierUnreachable = async (file, payer, required) => (file
+    ? { status: 'unavailable', reason: 'the Concordium node did not answer (simulated: this testnet route never reaches it); it is checked again on the next request', required }
+    : buyerProof(file, payer, required));
   const json = (res, status, body, extra = {}) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra }); res.end(JSON.stringify(body)); };
   const readBody = (req) => new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
@@ -160,7 +169,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const ticketOk = (t) => typeof t === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(t);
   // The buyer proof a seller asks for (extra.buyerProof): null when it asks none; otherwise { refused, result }, where
   // refused is null when the paying account's proof shows every fact asked, else { reason, message }.
-  async function buyerCheck(requirements, payer, buyerFile, mandated = null) {
+  // proofCheck: the buyer-proof check to use (default: this facilitator's own; /demo/adult-verifier-down passes one whose
+  // node never answers).
+  async function buyerCheck(requirements, payer, buyerFile, mandated = null, proofCheck = buyerProof) {
     const required = requiredBuyerFacts(requirements);
     if (required && !required.length) return null;
     if (!required) return { refused: { reason: 'invalid_payment_requirements', message: `extra.buyerProof must list facts: ${FACTS.join(', ')}` }, result: null };
@@ -168,9 +179,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (!buyerFile && mandated?.status === 'verified' && required.every((f) => (mandated.facts || []).includes(f))) {
       return { refused: null, result: { status: 'verified', via: mandated.via === 'approval' ? 'approval' : 'mandate', account: payer, owner: mandated.owner, facts: mandated.facts, required } };
     }
-    if (!buyerProof) return { refused: { reason: 'buyer_proof_unsupported', message: 'this facilitator does not check buyer proofs' }, result: null };
+    if (!proofCheck) return { refused: { reason: 'buyer_proof_unsupported', message: 'this facilitator does not check buyer proofs' }, result: null };
     // A check that threw did not finish: like a node that did not answer, that is neither a valid nor an invalid proof.
-    const result = await buyerProof(buyerFile, payer, required).catch((err) => ({ status: 'unavailable', reason: `could not be checked right now (${err?.message || err})`, required }));
+    const result = await proofCheck(buyerFile, payer, required).catch((err) => ({ status: 'unavailable', reason: `could not be checked right now (${err?.message || err})`, required }));
     if (result.status === 'verified') return { refused: null, result };
     const reason = result.status === 'missing' ? 'buyer_proof_required' : result.status === 'unavailable' ? BUYER_PROOF_VERIFIER_UNAVAILABLE : 'buyer_proof_invalid';
     return { refused: { reason, message: `this seller sells only to buyers who prove ${required.join(', ')}: ${result.reason}` }, result };
@@ -220,7 +231,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
 
   // Settle one payment for a seller: daily limit, the identity policy, the buyer proof it asks for, at most one
   // settlement of it at a time.
-  async function settleOne(requirements, payload, resourceUrl, buyerFile = null, agentFile = null, mandateFile = null) {
+  async function settleOne(requirements, payload, resourceUrl, buyerFile = null, agentFile = null, mandateFile = null, { proofCheck = buyerProof } = {}) {
     if (sponsorFirst && submittedOf(payload)) return settleSubmitted(requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile);
     if (mandateFile || requirements?.extra?.mandate === true) return { success: false, errorReason: 'invalid_payload', errorMessage: 'a mandate payment goes through /prepare (sponsor first), bound to its ticket', network, transaction: '' };
     if (settledToday() >= dailyLimit) return { success: false, errorReason: 'facilitator_daily_limit', errorMessage: DAILY_LIMIT_HELP(), network, transaction: '' };
@@ -235,7 +246,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       const check = async (v) => {
         settledToday();
         if (buyerFull(v.payer)) return { errorReason: 'buyer_daily_limit', detail: BUYER_LIMIT_HELP() };
-        buyer = await buyerCheck(requirements, v.payer, buyerFile);
+        buyer = await buyerCheck(requirements, v.payer, buyerFile, null, proofCheck);
         return buyer?.refused ? { errorReason: buyer.refused.reason, detail: buyer.refused.message } : null;
       };
       const s = await settlePayment({ requirements, payload, sponsor, sponsorSigner, node, now: now(), check });
@@ -561,21 +572,26 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         return res.end(JSON.stringify(body));
       }
       // /demo/adult: the same seller, selling only to buyers who prove they are 18 or older (extra.buyerProof).
-      const adult = path === '/demo/adult' && Boolean(buyerProof);
+      // /demo/adult-verifier-down (testnet only): its twin whose buyer-proof verifier cannot reach the Concordium node, so a
+      // valid proof with a signed payment gets 503 buyer_proof_verifier_unavailable + Retry-After and nothing is signed or
+      // sent (x402#4767; for the joint outage check with Agent OS, 17 Dec 2026). It offers no /prepare: in the sponsor-first
+      // flow the buyer's wallet sends the transfer itself, which this route could not stop.
+      const verifierDown = path === '/demo/adult-verifier-down' && Boolean(buyerProof) && network === TESTNET_NETWORK;
+      const adult = (path === '/demo/adult' && Boolean(buyerProof)) || verifierDown;
       if (demo && req.method === 'GET' && (path === '/demo/paid' || adult)) {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
-        const resource = { url: `${proto}://${host}${path}`, description: adult ? 'Demo: a paid answer on Concordium testnet for adults only: the buyer proves, with zero knowledge, that an adult stands behind the paying account' : 'Demo: a paid answer on Concordium testnet, settled by this facilitator', mimeType: 'application/json' };
-        const requirements = { scheme: 'exact', network, amount: demo.amount ?? '1000', asset: demo.asset ?? 'CCD', payTo: demo.payTo, maxTimeoutSeconds: 120, extra: { feePayer: sponsor, ...(sponsorFirst ? { prepare: `${(publicUrl || `${proto}://${host}`).replace(/\/+$/, '')}/prepare` } : {}), ...(adult ? { buyerProof: ['adult'] } : {}) } };
+        const resource = { url: `${proto}://${host}${path}`, description: verifierDown ? 'Test route (Concordium testnet only): the same adults-only seller as /demo/adult, but its buyer-proof verifier cannot reach the Concordium node, so a paid request gets 503 buyer_proof_verifier_unavailable with Retry-After and nothing is settled (x402#4767)' : adult ? 'Demo: a paid answer on Concordium testnet for adults only: the buyer proves, with zero knowledge, that an adult stands behind the paying account' : 'Demo: a paid answer on Concordium testnet, settled by this facilitator', mimeType: 'application/json' };
+        const requirements = { scheme: 'exact', network, amount: demo.amount ?? '1000', asset: demo.asset ?? 'CCD', payTo: demo.payTo, maxTimeoutSeconds: 120, extra: { feePayer: sponsor, ...(sponsorFirst && !verifierDown ? { prepare: `${(publicUrl || `${proto}://${host}`).replace(/\/+$/, '')}/prepare` } : {}), ...(adult ? { buyerProof: ['adult'] } : {}) } };
         // What a buyer needs to know to pay /demo/adult: the facts, the challenge its proof is made for, and where to make it.
         const extensions = adult ? {
           // What the seller requires, apart from how it is proved: the facts, and the proofs it accepts for them.
           [BUYER_REQUIREMENTS_EXTENSION]: { info: buyerRequirementsInfo({ facts: ['adult'], network, make: 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer' }) },
           [BUYER_PROOF_EXTENSION]: { info: { facts: ['adult'], challenge: 'sha256("concordium-x402-buyer-proof:v1|<network>|<the account you pay from>")', make: 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer' } },
           // An agent paying on its own may show its owner's mandate instead (src/mandate.js), through /prepare with a ticket of its own.
-          ...(mandate ? { [MANDATE_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, challenge: 'sha256("concordium-x402-mandate:v1|<network>|<the account you pay from>|<payTo>|<asset>|<amount>|<your /prepare ticket>")', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "concordium-agent-mandate": … } }' } } } : {}),
+          ...(mandate && !verifierDown ? { [MANDATE_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, challenge: 'sha256("concordium-x402-mandate:v1|<network>|<the account you pay from>|<payTo>|<asset>|<amount>|<your /prepare ticket>")', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "concordium-agent-mandate": … } }' } } } : {}),
           // Or its owner's approval of this one payment, an Agent OS DecisionReceipt v1 (src/approval.js).
-          ...(approval ? { [APPROVAL_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, receipt: 'Agent OS Open Protocol v1.0 DecisionReceipt, signer.scheme concordium-account (the owner), decision approved, agent_id = the account you pay from', terms: '{ mode: "structured-terms", title: "x402 payment", category: "payment", terms: { network, payer, payTo, asset, amount, ticket } }', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "agent-os-decision-receipt": { receipt, ownerProof } } }' } } } : {}),
+          ...(approval && !verifierDown ? { [APPROVAL_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, receipt: 'Agent OS Open Protocol v1.0 DecisionReceipt, signer.scheme concordium-account (the owner), decision approved, agent_id = the account you pay from', terms: '{ mode: "structured-terms", title: "x402 payment", category: "payment", terms: { network, payer, payTo, asset, amount, ticket } }', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "agent-os-decision-receipt": { receipt, ownerProof } } }' } } } : {}),
         } : undefined;
         const required = (error) => {
           const body = { x402Version: 2, error, resource, accepts: [requirements], ...(extensions ? { extensions } : {}) };
@@ -586,7 +602,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         if (!header) return required('payment required');
         let paymentPayload;
         try { paymentPayload = JSON.parse(Buffer.from(String(header), 'base64').toString('utf8')); } catch { return required('the payment header is not base64 JSON'); }
-        const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, authorizationOf(paymentPayload?.extensions));
+        if (verifierDown && submittedOf(paymentPayload?.payload)) return json(res, 400, { error: 'invalid_payload', message: 'this test route takes only the classic payment (the facilitator submits it after its checks); it offers no /prepare' });
+        const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, authorizationOf(paymentPayload?.extensions), null, verifierDown ? { proofCheck: verifierUnreachable } : {});
         // The verifier could not finish (x402#4767): 503 with Retry-After, not a 402; settleOne settled nothing.
         if (!s.success && s.errorReason === BUYER_PROOF_VERIFIER_UNAVAILABLE) {
           return json(res, 503, { x402Version: 2, error: `${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`, resource }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) });
