@@ -69,6 +69,7 @@ SPONSOR_ADDRESS=… SPONSOR_KEY=… npm start
 | `PROOF_MEMORY_FILE` | A JSON file to keep remembered proofs across restarts and deploys (put it on a mounted volume, e.g. `/data/proof-memory.json`). Unset: they last until the process restarts, then the buyer proves once more. |
 | `EXAM_REGISTRY_TESTNET`, `EXAM_REGISTRY_MAINNET` | `index,subindex` of Fizzl's exam credential registry on that network, made once on `GET /exam-credential`. Unset: agents can't ask there yet. |
 | `EXAM_CREDENTIAL_FILE` | A JSON file (on a mounted volume) keeping exam credential requests and issued credentials until the agent picks them up. Unset: memory only. |
+| `EXAM_AUTO_ACCOUNT_TESTNET`, `EXAM_AUTO_ACCOUNT_KEY_TESTNET`, `EXAM_AUTO_REGISTRY_TESTNET` (and `_MAINNET`), `EXAM_AUTO_PER_DAY` | Automatic exam credentials ([exam-credential/](exam-credential/README.md)): the exam issuer account, its signing key (hex) and its registry (`index,subindex`); at most `EXAM_AUTO_PER_DAY` a day (default 10). Frits gets a revoke link for each. |
 | `OWNER_REPORT_KEY` | The Fizzl wallet server's owner-report key: a Telegram message to Frits for each exam credential request (`OWNER_REPORT_URL`, default `https://wallet.fizzl.eu/hooks/owner-report`). |
 | `CHECKOUT_SECRET` | 16+ characters: turns on Fizzl Checkout; the key its pay links are signed with, so a buyer can't change a price (changing it ends every link made before). `CHECKOUT=off` turns it off |
 | `DEMO_PAY_TO` | testnet only: the demo seller's payTo (default agent #993's wallet), or `off` |

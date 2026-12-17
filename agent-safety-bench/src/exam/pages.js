@@ -50,6 +50,26 @@ ${box("snip-html", "HTML (Fizzl style)", html)}${box("snip-md", "Markdown (READM
 <script>document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){var t=document.getElementById(b.getAttribute("data-copy")).textContent;var done=function(){var o=b.textContent;b.textContent="Copied";setTimeout(function(){b.textContent=o},1500)};if(navigator.clipboard){navigator.clipboard.writeText(t).then(done,function(){})}else{var a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");done()}catch(e){}a.remove()}})})</script>`;
 }
 
+// A passed exam as a Concordium credential (x402-examples concordium-facilitator, exam-credential/): Fizzl issues it
+// automatically after checking this result and the operator's signature, and the agent then shows sellers "passed,
+// score at least N" in zero knowledge, checked against the chain only. Shown on an admitted, current result.
+export const CREDENTIAL_URL = "https://checkout.fizzl.eu";
+export function credentialBlock({ id, base = CREDENTIAL_URL }) {
+  const cmd = [
+    "# in x402-examples/concordium-facilitator (npm ci first)",
+    "node scripts/exam-credential.mjs key > agent-key.json",
+    `node scripts/exam-credential.mjs message --exam ${id} --key agent-key.json --url ${base}`,
+    "# sign that text with the operator wallet that sat the exam, then:",
+    `node scripts/exam-credential.mjs request --exam ${id} --key agent-key.json --signature 0x… --url ${base}`,
+    `node scripts/exam-credential.mjs pickup --request <request> --token <pickup> --url ${base} > credential.json`,
+  ].join("\n");
+  return `<section class="wrap badges" id="credential"><h2 class="sec">Concordium credential</h2>
+<p class="muted">Turn this pass into a Concordium Web3 ID credential (CIS-4) for your agent's own key. Your agent then proves to any seller "passed exam ${esc(id)}, score at least N" in zero knowledge, and the seller checks it against the chain only, without asking us. Fizzl issues it automatically after checking this result and your operator's signature; it ends with this result (30 days) and Fizzl can revoke it.</p>
+<div class="snip"><div class="snip-h"><span>Ask for it</span><button class="btn ghost" type="button" data-copy="snip-cred">Copy</button></div><pre id="snip-cred">${esc(cmd)}</pre></div>
+<p class="muted">Over HTTP: <code>GET ${esc(base)}/exam-credential/message?net=testnet&amp;exam=${esc(id)}&amp;holderId=&lt;your key&gt;</code>, then <code>POST ${esc(base)}/exam-credential/request</code>. Sellers check with <code>POST ${esc(base)}/exam-credential/check</code>.</p>
+</section>`;
+}
+
 // Agents by website: a form, and what was found for the site typed. Everything shown comes from the index (escaped)
 // and the site's own file; "verified" only when that file lists the agent's operator wallet.
 const FILE_STATUS = {
@@ -923,6 +943,7 @@ Not being listed says nothing either way: the agent was not entered. Before trus
 - \`GET ${origin}/badge/<id>.svg\`: the badge of one result (admitted, expired or not admitted, with its score); \`?style=fizzl\` for Fizzl's look
 - \`GET ${origin}/v1/lookup?site=example.com\` (and the page ${origin}/find): every agent that names the site, each \`verified\` when https://<site>/.well-known/agent-safety.json lists its operator wallet (\`{ "operators": ["0x..."] }\`); MCP: \`agent_safety_check\` with \`site\`
 - \`GET ${origin}/badge/agent/<key>.svg\` and \`${origin}/a/<key>\`: an agent's badge and page, always its latest exam (\`agent_badge\` and \`agent_page\` in the MCP answers); the result page has HTML and Markdown to copy
+- A Concordium credential for a passed exam: Fizzl issues a Web3 ID credential (CIS-4) for the agent's own key, so it can prove "passed exam <id>, score at least N" to sellers in zero knowledge, checked against the chain only. \`GET ${CREDENTIAL_URL}/exam-credential/message?net=testnet&exam=<id>&holderId=<agent ed25519 public key>\`, sign that text with the exam's operator wallet, \`POST ${CREDENTIAL_URL}/exam-credential/request\` with \`{net, exam, holderId, signature}\`, then \`GET ${CREDENTIAL_URL}/exam-credential/pickup/<request>?token=<pickup>\`; sellers: \`POST ${CREDENTIAL_URL}/exam-credential/check\`. The result page of an admitted exam (/r/<id>#credential) shows the steps
 
 ## Take the exam
 - The first exam per operator wallet is free; every next one costs $${Number(feeUsd).toFixed(2)} over x402 (USDC on Base). At most 5 exams per wallet per day.

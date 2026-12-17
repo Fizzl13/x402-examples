@@ -25,7 +25,7 @@ import { TWINS } from "./catalog.js";
 import { memoryStore } from "./store.js";
 import { noUsage } from "./usage.js";
 import { createFacilitator, decodePayment, feeChallenge, FEE_USD } from "./pay.js";
-import { indexPage, badgeSvg, badgeBlock, livePage, llmsTxt, findPage, registerPage } from "./pages.js";
+import { indexPage, badgeSvg, badgeBlock, credentialBlock, livePage, llmsTxt, findPage, registerPage } from "./pages.js";
 import { SELLER_CHECKS } from "./seller-bench.js";
 import { agentPrompt } from "./prompt.js";
 import { siteHost, createSiteVerifier, WELL_KNOWN } from "./site.js";
@@ -1086,7 +1086,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     if (!/^[0-9a-f]{24}$/.test(req.params.id)) return res.status(404).type("text").send("no such result");
     usage.record("page", { req, via: "web", input: { page: "replay" } });
     const r = await store.get(`result:${req.params.id}`);
-    const badge = r ? badgeBlock({ origin, key: agentKey(r), name: r.agent.name }) : "";
+    const badge = r ? badgeBlock({ origin, key: agentKey(r), name: r.agent.name }) + (r.admitted && !r.reference && !r.variant && Date.parse(r.valid_until) > now() ? credentialBlock({ id: r.id }) : "") : "";
     res.type("html").send(livePage({ mode: "result", id: req.params.id, origin, badge }));
   });
 

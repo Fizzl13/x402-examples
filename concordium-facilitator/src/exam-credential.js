@@ -216,18 +216,24 @@ export function parseRegistry(value) {
 //   results(id) -> exam.fizzl.eu's result; ccdVerify: a Concordium account's message signature
 //   credentialOf(net, registry, holderId) -> { status, validUntil, issuerKey }; globalOf(net) -> crypto parameters
 //   notify({ title, text }): to Frits (Telegram); reviewUrl(net, id, reviewToken) -> the link in it, or null
-export function createExamCredentials({ registries = {}, store = createExamCredentialStore(), results = createExamResults(), ccdVerify = null, credentialOf, globalOf, notify = async () => {}, reviewUrl = () => null, now = () => Date.now(), maxPending = 100 }) {
+// autos: { testnet?: autoIssuer, mainnet?: … } (src/exam-auto.js): on that network the server issues each request
+// itself from its own registry, at most autoPerDay a day, and Frits can revoke from the message's link.
+export function createExamCredentials({ registries = {}, autos = {}, autoPerDay = 10, schemaUrl = 'https://checkout.fizzl.eu/exam-credential/schema.json', store = createExamCredentialStore(), results = createExamResults(), ccdVerify = null, credentialOf, globalOf, notify = async () => {}, reviewUrl = () => null, now = () => Date.now(), maxPending = 100, log = console }) {
   const net = (n) => { if (!NETWORK_ID[n]) throw fail(400, 'net: testnet or mainnet'); return n; };
   const pub = (r) => ({
     id: r.id, net: r.net, status: r.status, exam: r.exam, score: r.score, agent: r.agent, operator: r.operator,
     holderId: r.holderId, validUntil: r.validUntil, created: r.created,
     ...(r.issued ? { issued: { registry: r.issued.registry, tx: r.issued.tx, at: r.issued.at } } : {}),
     ...(r.declined ? { declined: r.declined } : {}),
+    ...(r.auto ? { auto: true } : {}),
+    ...(r.revoked ? { revoked: { at: r.revoked.at, tx: r.revoked.tx } } : {}),
+    ...(r.failed ? { failed: { at: r.failed.at, reason: r.failed.reason } } : {}),
   });
 
   async function request(body) {
     const n = net(String(body?.net ?? 'testnet'));
-    const registry = registries[n];
+    const auto = autos[n]?.registry ? autos[n] : null;
+    const registry = auto ? auto.registry : registries[n];
     if (!registry) throw fail(503, `exam credentials are not open on Concordium ${n} yet`);
     const exam = String(body?.exam ?? '').toLowerCase();
     const holderId = String(body?.holderId ?? '').toLowerCase();
@@ -241,17 +247,42 @@ export function createExamCredentials({ registries = {}, store = createExamCrede
     if (!(await operatorSigned({ operator: r.operator, message, signature: body?.signature, ccdVerify }))) {
       throw fail(403, `the request must be signed by the exam's operator ${r.operator}: sign the text of GET /exam-credential/message?net=${n}&exam=${exam}&holderId=${holderId}`);
     }
-    const open = store.list().filter((x) => x.net === n && x.status !== 'declined');
+    const open = store.list().filter((x) => x.net === n && x.status !== 'declined' && x.status !== 'failed');
     if (open.some((x) => x.exam === exam)) throw fail(409, 'there is already a request for this exam result: pick it up, or ask again once it is declined');
     if (open.filter((x) => x.status === 'pending').length >= maxPending) throw fail(429, 'too many requests wait for review: try again later');
+    const today = new Date(now()).toISOString().slice(0, 10);
+    if (auto && store.list().filter((x) => x.net === n && x.auto && String(x.created).slice(0, 10) === today).length >= autoPerDay) {
+      throw fail(429, `Fizzl issues at most ${autoPerDay} exam credentials a day on ${n}: ask again tomorrow`);
+    }
     const pickup = token(), review = token();
     const item = store.put({
       id: crypto.randomBytes(8).toString('hex'), net: n, status: 'pending', exam, holderId,
       score: Math.max(0, Math.min(100, Math.round(Number(r.score) || 0))), agent: String(r.agent?.name ?? '').slice(0, 80),
       operator: r.operator, validUntil: r.valid_until, created: new Date(now()).toISOString(),
-      pickupHash: sha(pickup), reviewHash: sha(review), registry,
+      pickupHash: sha(pickup), reviewHash: sha(review), registry, ...(auto ? { auto: true, status: 'issuing' } : {}),
     });
     const link = reviewUrl(n, item.id, review);
+    if (auto) {
+      // Issued here, in the background: the agent polls its pickup ("issuing", then "issued").
+      auto.issue({ ...item, schemaUrl }).then((out) => {
+        const cur = store.get(item.id) ?? item;
+        cur.status = 'issued';
+        cur.issued = { registry, tx: out.tx, at: new Date(now()).toISOString(), values: out.values, randomness: out.randomness, signature: out.signature, validUntil: out.validUntil, auto: true };
+        store.put(cur);
+        return notify({
+          title: `Exam-credential automatisch uitgegeven (${n})`,
+          text: [`${cur.agent || 'Een agent'} haalde het examen met ${cur.score} en kreeg een credential.`, `Uitslag: https://exam.fizzl.eu/r/${exam}`, `Operator: ${r.operator}`, link ? `Klopt het niet? Intrekken: ${link}` : 'Intrekken: open /exam-credential op de facilitator.'].join('\n'),
+        });
+      }).catch((err) => {
+        const cur = store.get(item.id) ?? item;
+        cur.status = 'failed';
+        cur.failed = { at: new Date(now()).toISOString(), reason: String(err?.message || err).slice(0, 200), tx: err?.tx ?? null };
+        store.put(cur);
+        log.warn?.(`[exam-credential] ${n}: issuing ${item.id} failed: ${cur.failed.reason}`);
+        return notify({ title: `Exam-credential mislukt (${n})`, text: `Automatisch uitgeven voor ${cur.agent || 'een agent'} (examen ${exam}) mislukte: ${cur.failed.reason}` });
+      }).catch(() => {});
+      return { request: item.id, pickup, status: 'issuing', network: NETWORK_ID[n], registry };
+    }
     await notify({
       title: `Exam-credential aangevraagd (${n})`,
       text: [`${item.agent || 'Een agent'} haalde het examen met ${item.score}.`, `Uitslag: https://exam.fizzl.eu/r/${exam}`, `Operator: ${r.operator}`, link ? `Uitgeven of weigeren: ${link}` : 'Open /exam-credential op de facilitator om uit te geven of te weigeren.'].join('\n'),
@@ -298,11 +329,30 @@ export function createExamCredentials({ registries = {}, store = createExamCrede
     return pub(item);
   }
 
+  // The first brake: Frits revokes an automatically issued credential from his message's link (the review token); the
+  // issuer account sends revokeCredentialIssuer.
+  async function revoke(body) {
+    const item = store.get(String(body?.id ?? ''));
+    if (!item) throw fail(404, 'no such request');
+    if (!sameHash(body?.review, item.reviewHash)) throw fail(403, 'the link from the message is needed to revoke here');
+    if (item.status === 'revoked') return pub(item);
+    if (item.status !== 'issued') throw fail(409, `this request is ${item.status}`);
+    const auto = autos[item.net];
+    if (!item.auto || !auto || auto.registry?.index !== item.registry.index || auto.registry?.subindex !== item.registry.subindex) {
+      throw fail(409, 'Frits issued this one himself: revoke it with his wallet on the issuer page');
+    }
+    const tx = await auto.revoke(item, body?.reason || 'Revoked by Fizzl').catch((err) => { throw fail(502, `the revocation failed: ${err.message}`); });
+    item.status = 'revoked';
+    item.revoked = { at: new Date(now()).toISOString(), tx, reason: String(body?.reason ?? '').slice(0, 200) || null };
+    store.put(item);
+    return pub(item);
+  }
+
   // The agent's pickup: its credential file once issued (without its own secret key, which it never sent).
   function pickup(id, tok) {
     const item = store.get(String(id));
     if (!item || !sameHash(tok, item.pickupHash)) throw fail(404, 'no such request, or not this pickup token');
-    if (item.status !== 'issued') return { status: item.status, ...(item.declined ? { declined: item.declined } : {}) };
+    if (item.status !== 'issued') return { status: item.status, ...(item.declined ? { declined: item.declined } : {}), ...(item.failed ? { reason: item.failed.reason } : {}), ...(item.revoked ? { revoked: item.revoked } : {}) };
     const i = item.issued;
     return {
       status: 'issued',
@@ -313,7 +363,8 @@ export function createExamCredentials({ registries = {}, store = createExamCrede
   return {
     registries,
     message: ({ net: n, exam, holderId }) => requestMessage({ net: net(n), exam: String(exam).toLowerCase(), holderId: String(holderId).toLowerCase() }),
-    request, issued, decline, pickup,
+    autos,
+    request, issued, decline, revoke, pickup,
     get: (id) => { const r = store.get(String(id)); return r ? pub(r) : null; },
     pending: () => store.list().filter((r) => r.status === 'pending').map(pub),
   };
@@ -342,12 +393,12 @@ export async function presentExamCredential({ credential, holderSecret, ref, min
 // A seller's check of an agent's exam credential, read-only: from Fizzl's pinned registry, active now, presented for
 // this `ref`, score at least `minScore`. -> { status: 'verified', exam, scoreAtLeast, holder, registry } or
 // { status: 'invalid' | 'revoked' | 'expired' | 'low_score', reason }.
-export function createExamCredentialCheck({ network, registry, node = null, verify = (vp) => verifyMandateWithNode(node, NETWORK_NAME[network], vp), instance = (i, s) => registryWithNode(node, i, s) }) {
+export function createExamCredentialCheck({ network, registry = null, registries = registry ? [registry] : [], node = null, verify = (vp) => verifyMandateWithNode(node, NETWORK_NAME[network], vp), instance = (i, s) => registryWithNode(node, i, s) }) {
   const networkName = NETWORK_NAME[network];
   if (!networkName) throw new Error(`unknown network ${network}`);
   return async function examOf(file, { ref, minScore = 0 }) {
     const bad = (reason, status = 'invalid') => ({ status, reason });
-    if (!registry) return bad(`Fizzl's exam registry on ${networkName} is not set here`);
+    if (!registries.length) return bad(`Fizzl's exam registry on ${networkName} is not set here`);
     if (file?.type !== EXAM_PRESENTATION || file.version !== 1) return bad('not an exam credential presentation');
     if (file.network !== network) return bad('the credential is for another network');
     const vp = file.presentation;
@@ -359,9 +410,10 @@ export function createExamCredentialCheck({ network, registry, node = null, veri
     if (!(cred.type || []).includes(EXAM_TYPE)) return bad('the credential is not a Fizzl exam credential');
     const m = /^did:ccd:(mainnet|testnet):sci:(\d+):(\d+)\/issuer$/.exec(String(cred.issuer || ''));
     if (!m || m[1] !== networkName) return bad('the credential is not from a registry on this network');
-    if (Number(m[2]) !== registry.index || Number(m[3]) !== registry.subindex) return bad(`the credential is not from Fizzl's exam registry <${registry.index},${registry.subindex}>`);
+    const reg0 = registries.find((r) => r.index === Number(m[2]) && r.subindex === Number(m[3]));
+    if (!reg0) return bad(`the credential is not from Fizzl's exam registries (${registries.map((r) => `<${r.index},${r.subindex}>`).join(', ')})`);
     let reg;
-    try { reg = await instance(registry.index, registry.subindex); } catch { return bad('the registry could not be read'); }
+    try { reg = await instance(reg0.index, reg0.subindex); } catch { return bad('the registry could not be read'); }
     if (reg.module !== REGISTRY_MODULE || reg.name !== `init_${REGISTRY_CONTRACT}`) return bad("the registry is not Concordium's standard credential registry");
     let out;
     try { out = await verify(vp); } catch (err) { return bad(`the proof does not verify (${String(err?.message || err).slice(0, 120)})`); }
@@ -380,6 +432,6 @@ export function createExamCredentialCheck({ network, registry, node = null, veri
     if (!exam) return bad('the presentation does not reveal the exam id');
     if (scoreAtLeast === null) return bad('the presentation proves no score');
     if (scoreAtLeast < Number(minScore)) return bad(`the presentation proves a score of at least ${scoreAtLeast}, not ${minScore}`, 'low_score');
-    return { status: 'verified', exam, scoreAtLeast, holder: String(cred.credentialSubject?.id || '').split(':pkc:')[1] ?? null, registry };
+    return { status: 'verified', exam, scoreAtLeast, holder: String(cred.credentialSubject?.id || '').split(':pkc:')[1] ?? null, registry: reg0 };
   };
 }

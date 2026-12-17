@@ -20,6 +20,11 @@
 //                     credential there, Frits issues each one in his wallet (src/exam-credential.js). Needs MANDATE_PAGE
 //   EXAM_CREDENTIAL_FILE  optional: a JSON file (on a mounted volume) keeping requests and issued credentials across
 //                     restarts until the agent picks them up. Unset: memory only
+//   EXAM_AUTO_ACCOUNT_TESTNET, EXAM_AUTO_ACCOUNT_KEY_TESTNET (and _MAINNET)  optional: the exam issuer account and its
+//                     signing key (hex). Set: exam credentials are issued automatically on that network, from the
+//                     registry EXAM_AUTO_REGISTRY_<NET> ("index,subindex", made on /exam-credential with this account as
+//                     its issuer); EXAM_AUTO_PER_DAY a day at most (default 10). Frits gets a message with a revoke link
+//                     for each (src/exam-auto.js)
 //   OWNER_REPORT_KEY  optional: the Fizzl wallet server's key for its owner report, so Frits gets a Telegram message for
 //                     each exam credential request (OWNER_REPORT_URL, default https://wallet.fizzl.eu/hooks/owner-report)
 //   MANDATE           on (default: an agent may pay from its own account with its owner's Web3 ID mandate, extension
@@ -60,7 +65,9 @@ import { createBuyerProofCheck, createCrossNetworkBuyerVerifier, createProofMemo
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
 import { createApprovalCheck } from './src/approval.js';
 import { withMandatePage } from './mandate/routes.js';
-import { createOwnerReport, registriesFromEnv, withExamCredentials } from './exam-credential/routes.js';
+import { acceptedFromEnv, createOwnerReport, registriesFromEnv, withExamCredentials } from './exam-credential/routes.js';
+import { autoConfigFromEnv, createAutoIssuer } from './src/exam-auto.js';
+import { parseRegistry } from './src/exam-credential.js';
 import { withCheckout } from './checkout/routes.js';
 import { refundConfig } from './src/refund-send.js';
 import { createDeliveryLookup, deliveryConfig } from './src/delivery.js';
@@ -168,9 +175,20 @@ if (env.MANDATE_PAGE?.trim() !== 'off') {
   });
   // GET /exam-credential: Fizzl's exam credentials (exam-credential/routes.js), on the mandate page's files and nodes.
   const publicBase = [env.PUBLIC_URL, env.CANONICAL_URL].map((v) => v?.trim()).find((v) => /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(v ?? '')) ?? null;
+  // Automatic issuing per network where EXAM_AUTO_ACCOUNT_<NET> and its key are set (src/exam-auto.js).
+  const autos = {};
+  for (const [n, c] of Object.entries(autoConfigFromEnv(env, parseRegistry))) {
+    try {
+      autos[n] = await createAutoIssuer({ net: n, ...c, node: get(n) });
+      console.log(`[exam-credential] ${n}: automatic issuing by ${c.account}${c.registry ? ` in <${c.registry.index},${c.registry.subindex}>` : ', no EXAM_AUTO_REGISTRY yet'}`);
+    } catch (err) { console.warn(`[exam-credential] ${n}: automatic issuing off: ${err.message}`); }
+  }
   withExamCredentials(app, {
     nodes: { testnet: () => get('testnet'), mainnet: () => get('mainnet') },
     registries: registriesFromEnv(env),
+    accepted: acceptedFromEnv(env),
+    autos,
+    autoPerDay: Math.max(1, Math.min(100, Number(env.EXAM_AUTO_PER_DAY ?? 10) || 10)),
     publicUrl: publicBase,
     walletConnect: env.WALLETCONNECT_PROJECT_ID?.trim() || '',
     file: env.EXAM_CREDENTIAL_FILE?.trim() || null,

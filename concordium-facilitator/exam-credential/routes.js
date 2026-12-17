@@ -11,12 +11,16 @@
 //   POST /exam-credential/issued {id, tx, values, randomness, signature}  Frits's page, after his registerCredential
 //   POST /exam-credential/decline {id, review, reason}  Frits's page, with the review token from his message
 //   POST /exam-credential/check {net, presentation, ref, minScore}  a seller's check of an agent's presentation
+//   POST /exam-credential/revoke {id, review, reason}  Frits revokes an automatically issued credential (src/exam-auto.js)
+//   POST /exam-credential/revoke-other/prepare {net, registry, holderId, revocationKey}  the emergency brake: the bytes
+//                                          Frits's revocation key signs and the parameter his wallet sends
 // The page uses the mandate page's WebAssembly issuer, SDK bundle and WalletConnect files (/mandate/*).
 import fs from 'node:fs';
 import {
   NETWORK_ID, credentialSchema, createCcdMessageVerify, createExamCredentialCheck, createExamCredentialStore,
   createExamCredentials, createExamResults, credentialWithNode, parseRegistry,
 } from '../src/exam-credential.js';
+import { prepareRevokeOther } from '../src/exam-auto.js';
 
 const PAGE = fs.readFileSync(new URL('./page.html', import.meta.url));
 const send = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -39,7 +43,7 @@ export function createOwnerReport({ key, url = 'https://wallet.fizzl.eu/hooks/ow
 // Options: nodes { testnet: () => node, mainnet: () => node }; registries { testnet?, mainnet? } ({index, subindex});
 // publicUrl (this service's https address, for the link in Frits's message); notify; file (the store's JSON file).
 // For tests: results, credentialOf, globalOf, ccdVerify, checkOf(net), issuerKeyOf(net).
-export function createExamCredentialRoutes({ nodes, registries = {}, publicUrl = null, walletConnect = '', notify = async () => {}, file = null, fetchImpl = globalThis.fetch, results = createExamResults({ fetchImpl }), credentialOf = null, globalOf = null, ccdVerify = null, checkOf = null, issuerKeyOf = null, now = () => Date.now() }) {
+export function createExamCredentialRoutes({ nodes, registries = {}, accepted = null, autos = {}, autoPerDay = 10, publicUrl = null, walletConnect = '', notify = async () => {}, file = null, fetchImpl = globalThis.fetch, results = createExamResults({ fetchImpl }), credentialOf = null, globalOf = null, ccdVerify = null, checkOf = null, issuerKeyOf = null, now = () => Date.now() }) {
   const page = Buffer.from(PAGE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : ''));
   const globals = new Map();
   const global = globalOf ?? ((n) => {
@@ -59,6 +63,9 @@ export function createExamCredentialRoutes({ nodes, registries = {}, publicUrl =
   });
   const exams = createExamCredentials({
     registries,
+    autos,
+    autoPerDay,
+    schemaUrl: `${(publicUrl || 'https://checkout.fizzl.eu').replace(/\/+$/, '')}/exam-credential/schema.json`,
     store: createExamCredentialStore({ file, now }),
     results,
     ccdVerify: ccdVerify ?? createCcdMessageVerify(() => ['mainnet', 'testnet'].map((n) => nodes[n]())),
@@ -69,7 +76,12 @@ export function createExamCredentialRoutes({ nodes, registries = {}, publicUrl =
     now,
   });
   const checks = {};
-  const check = checkOf ?? ((n) => (checks[n] ??= createExamCredentialCheck({ network: NETWORK_ID[n], registry: registries[n] ?? null, node: nodes[n]() })));
+  // Every registry a seller's check accepts: EXAM_REGISTRY_<NET> (one or more) and the automatic one.
+  const acceptedOf = (n) => {
+    const list = [...(accepted?.[n] ?? (registries[n] ? [registries[n]] : [])), ...(autos[n]?.registry ? [autos[n].registry] : [])];
+    return list.filter((r, i) => list.findIndex((x) => x.index === r.index && x.subindex === r.subindex) === i);
+  };
+  const check = checkOf ?? ((n) => (checks[n] ??= createExamCredentialCheck({ network: NETWORK_ID[n], registries: acceptedOf(n), node: nodes[n]() })));
   const net = (v) => { const n = v || 'testnet'; if (!NETWORK_ID[n]) throw Object.assign(new Error('net: testnet or mainnet'), { status: 400 }); return n; };
 
   return async function handle(req, res, path) {
@@ -87,7 +99,8 @@ export function createExamCredentialRoutes({ nodes, registries = {}, publicUrl =
         const n = net(u.searchParams.get('net'));
         const registry = registries[n] ?? null;
         const key = registry ? await issuerKey(n).catch(() => null) : null;
-        return send(res, 200, { network: NETWORK_ID[n], net: n, registry, issuerKey: key, open: Boolean(registry) });
+        const a = autos[n] ? { account: autos[n].account, issuerKey: autos[n].issuerKey, registry: autos[n].registry ?? null, perDay: autoPerDay } : null;
+        return send(res, 200, { network: NETWORK_ID[n], net: n, registry, issuerKey: key, open: Boolean(registry || a?.registry), auto: a, accepted: acceptedOf(n) });
       }
       if (req.method === 'GET' && path === '/exam-credential/message') {
         const exam = String(u.searchParams.get('exam') ?? '').toLowerCase();
@@ -115,6 +128,14 @@ export function createExamCredentialRoutes({ nodes, registries = {}, publicUrl =
       }
       if (req.method === 'POST' && path === '/exam-credential/issued') return send(res, 200, await exams.issued(await readJson(req, 16_000)));
       if (req.method === 'POST' && path === '/exam-credential/decline') return send(res, 200, exams.decline(await readJson(req, 4096)));
+      if (req.method === 'POST' && path === '/exam-credential/revoke') return send(res, 200, await exams.revoke(await readJson(req, 4096)));
+      if (req.method === 'POST' && path === '/exam-credential/revoke-other/prepare') {
+        const body = await readJson(req, 4096);
+        const n = net(body.net);
+        const reg = body.registry && Number.isSafeInteger(Number(body.registry.index)) ? { index: Number(body.registry.index), subindex: Number(body.registry.subindex ?? 0) } : autos[n]?.registry;
+        if (!reg || !acceptedOf(n).some((r) => r.index === reg.index && r.subindex === reg.subindex)) return send(res, 400, { message: "registry: one of Fizzl's exam registries" });
+        return send(res, 200, await prepareRevokeOther({ grpc: nodes[n]().grpc, registry: reg, holderId: String(body.holderId ?? '').toLowerCase(), revocationKey: String(body.revocationKey ?? ''), now }));
+      }
       if (req.method === 'POST' && path === '/exam-credential/check') {
         res.setHeader('access-control-allow-origin', '*');
         const body = await readJson(req);
@@ -148,12 +169,18 @@ export function withExamCredentials(app, options) {
   return app;
 }
 
-// EXAM_REGISTRY_TESTNET / EXAM_REGISTRY_MAINNET ("index,subindex") -> { testnet?, mainnet? }.
+// EXAM_REGISTRY_TESTNET / EXAM_REGISTRY_MAINNET ("index,subindex", or several separated by ";": the first is where
+// Frits issues by hand, all are accepted by the seller check) -> { testnet?, mainnet? } (the first of each).
 export function registriesFromEnv(env) {
   const out = {};
+  for (const [n, list] of Object.entries(acceptedFromEnv(env))) if (list[0]) out[n] = list[0];
+  return out;
+}
+export function acceptedFromEnv(env) {
+  const out = {};
   for (const n of ['testnet', 'mainnet']) {
-    const r = parseRegistry(env[`EXAM_REGISTRY_${n.toUpperCase()}`]);
-    if (r) out[n] = r;
+    const list = String(env[`EXAM_REGISTRY_${n.toUpperCase()}`] ?? '').split(';').map(parseRegistry).filter(Boolean);
+    if (list.length) out[n] = list;
   }
   return out;
 }

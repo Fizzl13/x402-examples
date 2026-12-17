@@ -25,6 +25,7 @@
   #log { font: 12.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; background: #050908; border-radius: 10px; padding: 10px 12px; max-height: 260px; overflow: auto; }
   .ok { color: #5ef0b4; } .bad { color: #ff7a7a; } .warn { color: #ffd166; } .dim { color: #8aa; }
   a { color: #5ef0b4; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -44,6 +45,31 @@
       <button id="bCreate" hidden>Create the registry</button>
       <button class="ghost" id="bBackup" hidden>Download the key backup</button>
       <label class="ghost" style="cursor:pointer"><input type="file" id="fImport" accept="application/json" hidden><span class="dim" style="text-decoration:underline">Import a key backup</span></label>
+    </div>
+  </div>
+
+  <div class="card" id="autoCard" hidden>
+    <h2>Automatic issuing</h2>
+    <div id="auto" class="dim"></div>
+    <div class="row">
+      <button id="bAutoReg" hidden>Create the automatic registry</button>
+    </div>
+  </div>
+
+  <div class="card" id="brakeCard">
+    <h2>Emergency brake</h2>
+    <p class="dim">Your own revocation key, kept in this browser. It is written into the automatic registry when you
+      create it, and revokes any credential there with your wallet, even if the server or the issuer account is in
+      someone else's hands.</p>
+    <div id="brake" class="dim"></div>
+    <div class="row">
+      <button class="ghost" id="bRk">Make my revocation key</button>
+      <button class="ghost" id="bRkBackup" hidden>Download its backup</button>
+      <label style="cursor:pointer"><input type="file" id="fRk" accept="application/json" hidden><span class="dim" style="text-decoration:underline">Import a revocation key</span></label>
+    </div>
+    <div class="row" id="brakeRow" hidden>
+      <input id="brakeHolder" placeholder="agent key (64 hex) to revoke" spellcheck="false" style="flex:1;min-width:0">
+      <button class="kill" id="bBrake">Revoke with my key</button>
     </div>
   </div>
 
@@ -76,6 +102,7 @@
   const NETWORK_ID = `ccd:${GENESIS[NET]}`;
   const EXPLORER = { testnet: "https://testnet.ccdscan.io", mainnet: "https://ccdscan.io" };
   const KEY = `fizzl-exam-issuer:${NET}`;
+  const RKEY = `fizzl-exam-revocation:${NET}`;
   const WC_ID = "__WALLETCONNECT__";
   class Stop extends Error {}
   const short = (a) => `${String(a).slice(0, 6)}…${String(a).slice(-4)}`;
@@ -173,6 +200,99 @@
     return hashOf(await p.ask("sign_and_send_sponsored_transaction", csdk.forPhone(tx)));
   }
 
+  // The emergency brake's key: Ed25519 in the browser's own WebCrypto (Chrome 137 and later), kept as PKCS#8.
+  const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
+  const unhex = (h) => new Uint8Array(String(h).match(/../g).map((x) => parseInt(x, 16)));
+  const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+  const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+  const loadRk = () => { try { return JSON.parse(localStorage.getItem(RKEY) || "null"); } catch { return null; } };
+  let rk = loadRk();
+  async function makeRk() {
+    if (rk) throw new Stop("This browser already has a revocation key.");
+    const k = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]).catch(() => { throw new Stop("This browser can't make an Ed25519 key: use a recent Chrome."); });
+    rk = { public: hex(await crypto.subtle.exportKey("raw", k.publicKey)), pkcs8: b64(await crypto.subtle.exportKey("pkcs8", k.privateKey)) };
+    try { localStorage.setItem(RKEY, JSON.stringify(rk)); } catch {}
+    downloadRk(); renderBrake(); log(`Revocation key made: ${short(rk.public)}.`, "ok");
+  }
+  function downloadRk() {
+    if (!rk) return;
+    const blob = new Blob([JSON.stringify({ type: "fizzl-exam-revocation-key", network: NET, ...rk }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `fizzl-exam-revocation-${NET}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    log("Revocation key backup downloaded. Keep it apart from the server: it is your brake if the server is taken over.", "warn");
+  }
+  async function importRk(file) {
+    const j = JSON.parse(await file.text());
+    if (j?.type !== "fizzl-exam-revocation-key" || j.network !== NET || !/^[0-9a-f]{64}$/.test(j.public || "") || !j.pkcs8) throw new Stop(`That is not a ${NET} revocation key backup.`);
+    rk = { public: j.public, pkcs8: j.pkcs8 };
+    try { localStorage.setItem(RKEY, JSON.stringify(rk)); } catch {}
+    renderBrake(); log("Revocation key imported.", "ok");
+  }
+  async function signRk(digestHex) {
+    const key = await crypto.subtle.importKey("pkcs8", unb64(rk.pkcs8), { name: "Ed25519" }, false, ["sign"]);
+    return hex(await crypto.subtle.sign({ name: "Ed25519" }, key, unhex(digestHex)));
+  }
+  function renderBrake() {
+    $("brake").innerHTML = rk ? `<p class="ok">Revocation key in this browser: ${short(rk.public)}.</p>` : `<p class="warn">No revocation key in this browser yet. Make one before you create the automatic registry.</p>`;
+    $("bRk").hidden = Boolean(rk); $("bRkBackup").hidden = !rk;
+    $("brakeRow").hidden = !(rk && config?.auto?.registry);
+  }
+  // Revoke one credential with the revocation key, sent from this browser's wallet (revokeCredentialOther).
+  async function brakeRevoke(holderId) {
+    if (!/^[0-9a-f]{64}$/.test(holderId)) throw new Stop("The agent key: 64 hex characters.");
+    const ww = await wallet();
+    if (!ww) throw new Stop("The emergency brake needs Concordium Wallet for Web on this computer.");
+    const reg = config.auto.registry;
+    const p = await api("POST", "/exam-credential/revoke-other/prepare", { net: NET, registry: reg, holderId, revocationKey: rk.public });
+    p.param.signature = await signRk(p.digest);
+    const [inf, sdk] = await Promise.all([info(), loadScript("/mandate/sdk.js", "ConcordiumMandateSdk")]);
+    log(`Asking the wallet to revoke ${short(holderId)} with your revocation key…`);
+    const hash = txHash(await ww.w.sendTransaction(ww.account, sdk.AccountTransactionType.Update, {
+      amount: sdk.CcdAmount.zero(),
+      address: sdk.ContractAddress.create(reg.index, reg.subindex),
+      receiveName: sdk.ReceiveName.fromString(`${inf.contract}.revokeCredentialOther`),
+      maxContractExecutionEnergy: sdk.Energy.create(10000),
+    }, p.param, { type: "module", value: inf.registrySchema }));
+    await waitFinal(hash, "Emergency revocation");
+    log("Revoked with your own key: every seller refuses this credential from the next block.", "ok");
+  }
+  function renderAuto() {
+    const a = config?.auto;
+    $("autoCard").hidden = !a;
+    if (!a) return;
+    const lines = [`Issuer account on this server: <b class="v">${esc(a.account)}</b>, at most ${esc(a.perDay)} a day.`];
+    if (a.registry) lines.push(`<span class="ok">Automatic registry: <b class="v">&lt;${a.registry.index},${a.registry.subindex}&gt;</b>. Agents that pass get their credential at once; you get a message with a revoke link for each.</span>`);
+    else if (state.autoRegistry) lines.push(`Your new automatic registry: <b class="v">&lt;${state.autoRegistry.index},${state.autoRegistry.subindex}&gt;</b>. Set <b class="v">EXAM_AUTO_REGISTRY_${NET.toUpperCase()}=${state.autoRegistry.index},${state.autoRegistry.subindex}</b> on this facilitator.`);
+    else lines.push("No automatic registry yet. Make your revocation key first, then create it: you pay its one fee, the issuer account above becomes its issuer, your revocation key its brake.");
+    $("auto").innerHTML = lines.map((l) => `<p>${l}</p>`).join("");
+    $("bAutoReg").hidden = Boolean(a.registry || state.autoRegistry);
+  }
+  async function createAutoRegistry() {
+    const a = config?.auto;
+    if (!rk) throw new Stop("Make your revocation key first (Emergency brake).");
+    const ww = await wallet();
+    if (!ww) throw new Stop("Creating the registry needs Concordium Wallet for Web on this computer.");
+    const [inf, sdk] = await Promise.all([info(), loadScript("/mandate/sdk.js", "ConcordiumMandateSdk")]);
+    const param = {
+      issuer_metadata: { url: `${location.origin}/exam-credential/schema.json`, hash: { None: [] } },
+      credential_type: { credential_type: "FizzlExamCredential" },
+      schema: { schema_ref: { url: `${location.origin}/exam-credential/schema.json`, hash: { None: [] } } },
+      issuer_account: { Some: [a.account] },
+      issuer_key: a.issuerKey,
+      revocation_keys: [rk.public],
+    };
+    log(`Asking the wallet to create the automatic registry (issuer ${short(a.account)}, your revocation key ${short(rk.public)})…`);
+    const hash = txHash(await ww.w.sendTransaction(ww.account, sdk.AccountTransactionType.InitContract, {
+      amount: sdk.CcdAmount.zero(),
+      moduleRef: sdk.ModuleReference.fromHexString(inf.module),
+      initName: sdk.ContractName.fromString(inf.contract),
+      maxContractExecutionEnergy: sdk.Energy.create(30000),
+    }, param, { type: "module", value: inf.registrySchema }));
+    const o = await waitFinal(hash, "Automatic registry");
+    state.autoRegistry = o.contract; save(); renderAuto();
+    log(`Automatic registry <${o.contract.index},${o.contract.subindex}>. Set EXAM_AUTO_REGISTRY_${NET.toUpperCase()}=${o.contract.index},${o.contract.subindex} on this facilitator.`, "ok");
+  }
+
   function renderRegistry() {
     const key = state.issuerKey;
     const reg = config?.registry;
@@ -242,13 +362,15 @@
     $("req").innerHTML = [
       ["Agent", esc(r.agent || "(no name)")], ["Score", esc(r.score)], ["Exam", exam], ["Operator", `<span class="v">${esc(r.operator)}</span>`],
       ["Agent key", `<span class="v">${esc(r.holderId)}</span>`], ["Valid until", esc(String(r.validUntil || "").slice(0, 16).replace("T", " "))],
-      ["Status", `<b class="${r.status === "issued" ? "ok" : r.status === "declined" ? "bad" : "warn"}">${esc(r.status)}</b>${r.issued?.tx ? ` · <a href="${EXPLORER[NET]}/?dcount=1&dentity=transaction&dhash=${esc(r.issued.tx)}" target="_blank" rel="noopener">transaction</a>` : ""}`],
+      ["Status", `<b class="${r.status === "issued" ? "ok" : r.status === "declined" || r.status === "revoked" || r.status === "failed" ? "bad" : "warn"}">${esc(r.status)}${r.auto ? " (automatic)" : ""}</b>${r.failed ? ` ${esc(r.failed.reason)}` : ""}${r.issued?.tx ? ` · <a href="${EXPLORER[NET]}/?dcount=1&dentity=transaction&dhash=${esc(r.issued.tx)}" target="_blank" rel="noopener">transaction</a>` : ""}`],
     ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
     const ready = Boolean(config?.registry && state.issuerKey && config.issuerKey === state.issuerKey.public);
     $("bIssue").disabled = !(r.status === "pending" && ready);
+    $("bIssue").hidden = $("bDecline").hidden = r.status !== "pending";
     $("bIssue").textContent = state.sent[r.id] ? "Send the credential to the agent again" : "Issue the credential";
     $("bDecline").disabled = !(r.status === "pending" && REVIEW && r.id === REQ);
     $("bRevoke").hidden = r.status !== "issued";
+    $("bRevoke").textContent = r.auto ? (REVIEW && r.id === REQ ? "Revoke it" : "Revoke it with my key") : "Revoke it";
   }
   async function loadRequest(id) { renderRequest(await api("GET", `/exam-credential/request/${id}`)); }
 
@@ -296,6 +418,16 @@
   }
   async function revoke() {
     const r = current;
+    if (r.auto) {
+      if (REVIEW && r.id === REQ) {
+        log("Revoking it: this server's issuer account sends the revocation…");
+        const out = await api("POST", "/exam-credential/revoke", { id: r.id, review: REVIEW });
+        log("Revoked: every seller refuses this credential from the next block.", "ok");
+        return renderRequest(out);
+      }
+      if (!rk) throw new Stop("Open the link from your message to revoke here, or import your revocation key (Emergency brake).");
+      return brakeRevoke(r.holderId);
+    }
     const reg = config.registry;
     const inf = await info();
     const ww = await wallet();
@@ -325,11 +457,11 @@
   }
 
   async function run(btn, fn) {
-    const all = ["bCreate", "bIssue", "bDecline", "bRevoke"].map($);
+    const all = ["bCreate", "bIssue", "bDecline", "bRevoke", "bAutoReg", "bBrake"].map($);
     const was = all.map((b) => b.disabled);
     all.forEach((b) => { b.disabled = true; });
     try { await fn(); } catch (e) { log(e instanceof Stop ? e.message : `Error: ${e?.message || e}`, "bad"); all.forEach((b, i) => { b.disabled = was[i]; }); }
-    finally { if (current) renderRequest(current); renderRegistry(); }
+    finally { if (current) renderRequest(current); renderRegistry(); renderAuto(); renderBrake(); }
   }
   $("bCreate").onclick = () => run($("bCreate"), createRegistry);
   $("bBackup").onclick = downloadBackup;
@@ -337,11 +469,16 @@
   $("bIssue").onclick = () => run($("bIssue"), issue);
   $("bDecline").onclick = () => run($("bDecline"), decline);
   $("bRevoke").onclick = () => run($("bRevoke"), revoke);
+  $("bAutoReg").onclick = () => run($("bAutoReg"), createAutoRegistry);
+  $("bRk").onclick = () => run($("bRk"), makeRk);
+  $("bRkBackup").onclick = downloadRk;
+  $("fRk").onchange = (e) => { const f = e.target.files?.[0]; if (f) run(null, () => importRk(f)); };
+  $("bBrake").onclick = () => run($("bBrake"), () => brakeRevoke($("brakeHolder").value.trim().toLowerCase()));
   window.addEventListener("hashchange", () => { const id = new URLSearchParams(location.hash.slice(1)).get("r"); if (/^[0-9a-f]{16}$/.test(id || "")) loadRequest(id).catch((e) => log(e.message, "bad")); });
 
   (async () => {
     try { config = await api("GET", `/exam-credential/config?net=${NET}`); } catch (e) { log(e.message, "bad"); }
-    renderRegistry();
+    renderRegistry(); renderAuto(); renderBrake();
     refreshQueue();
     if (REQ) loadRequest(REQ).catch((e) => log(e.message, "bad"));
   })();
