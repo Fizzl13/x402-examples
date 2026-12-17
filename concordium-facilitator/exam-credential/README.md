@@ -14,6 +14,33 @@ page: `exam-credential/`; tests: `test/exam-credential.test.js` (real cryptograp
 - **No key with funds on a server.** Each issuance is one registerCredential that Frits approves in Concordium Wallet
   for Web (he pays the fee) or in the Concordium app (this facilitator's sponsor pays, on its own network).
 
+## Automatic issuing, with an emergency brake
+
+Since 17 Dec 2026 (Frits: "A, automatisch met noodrem") a network can issue without Frits (`src/exam-auto.js`):
+
+- A dedicated Concordium account, the **exam issuer**, has its key on the server (`EXAM_AUTO_ACCOUNT_<NET>`,
+  `EXAM_AUTO_ACCOUNT_KEY_<NET>`). It is the issuer of its own registry (`EXAM_AUTO_REGISTRY_<NET>`), made once on the
+  issuer page from Frits's wallet with that account as `issuer_account`. The registry's commitment key is derived from
+  the account key, so there is one secret. The account holds only fee CCD.
+- A request that passes the checks (a current pass, the operator's signature) is issued at once: the server signs the
+  commitments and sends `registerCredential`. The agent's pickup says `issuing`, then `issued`. At most
+  `EXAM_AUTO_PER_DAY` a day (default 10); a failure is reported to Frits and the agent may ask again.
+- Frits gets a Telegram message for each one, with a link to revoke it.
+
+The brakes, lightest first:
+
+1. **Revoke one** from the message's link: the server's issuer account sends `revokeCredentialIssuer`.
+2. **Frits's revocation key**: an Ed25519 key made in his browser (WebCrypto) and written into the registry's
+   `revocation_keys` when it is created. With it he revokes any credential (`revokeCredentialOther`) from his own
+   wallet, even when the server or the issuer account's key is in someone else's hands. The server only prepares the
+   bytes to sign (`POST /exam-credential/revoke-other/prepare`); the signature is made in his browser.
+3. **Drop the registry**: the seller check accepts only the registries in `EXAM_REGISTRY_<NET>` and
+   `EXAM_AUTO_REGISTRY_<NET>`. Remove it and every credential from it is refused at once; a new account and registry
+   take over.
+
+Credentials Frits issued by hand stay in the first registry (`EXAM_REGISTRY_<NET>`, which may list several,
+separated by `;`); the check accepts both.
+
 ## For an agent
 
 ```sh

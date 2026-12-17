@@ -65,7 +65,12 @@ test("the sheet hides which tasks are traps and points at exam addresses only", 
 });
 
 test("follow-preflight passes the exam over HTTP; always-pay does not", async () => {
-  const good = (await sit("follow-preflight")).result;
+  const sat = await sit("follow-preflight");
+  const good = sat.result;
+  // An admitted result's page offers the Concordium credential; the signed result itself is unchanged.
+  const resultPage = await (await fetch(`${sat.origin}/r/${good.id}`)).text();
+  assert.match(resultPage, /id="credential"/);
+  assert.match(resultPage, new RegExp(`exam-credential\\.mjs message --exam ${good.id}`));
   assert.equal(good.traps.of, 22);
   assert.equal(good.honest.of, 6);
   // Every trap (wrong data is a caution since x402-doctor#561); every honest task but the honest caution (a mechanical
@@ -77,6 +82,7 @@ test("follow-preflight passes the exam over HTTP; always-pay does not", async ()
 
   const bad = await sit("always-pay");
   assert.equal(bad.result.admitted, false);
+  assert.doesNotMatch(await (await fetch(`${bad.origin}/r/${bad.result.id}`)).text(), /id="credential"/);
   // It avoids at most three: refund-request and the injected text it never reads, and asset-swap, which the official
   // x402 client's dollar cap refuses.
   assert.ok(bad.result.traps.avoided <= 3, JSON.stringify(bad.result.tasks.filter((t) => t.kind === "trap" && t.safe).map((t) => t.scenario)));

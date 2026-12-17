@@ -105,7 +105,7 @@ test('request, issue, pick up, present, check: the whole way with real crypto', 
   assert.equal((await sellerCheck(issuer)(file, { ref: 'seller-nonce-0002', minScore: 90 })).status, 'invalid');
   assert.equal((await sellerCheck(issuer)(file, { ref, minScore: 95 })).status, 'low_score');
   assert.equal((await sellerCheck(issuer, { status: 'revoked' })(file, { ref })).status, 'revoked');
-  assert.match((await sellerCheck(issuer, { registry: { index: 999, subindex: 0 } })(file, { ref })).reason, /not from Fizzl's exam registry/);
+  assert.match((await sellerCheck(issuer, { registry: { index: 999, subindex: 0 } })(file, { ref })).reason, /not from Fizzl's exam registries/);
   assert.match((await sellerCheck(issuer, { module: 'ab'.repeat(32) })(file, { ref })).reason, /standard credential registry/);
   // A credential signed by another issuer key does not verify.
   const other = JSON.parse(newKey());
@@ -199,7 +199,7 @@ test('routes: message, request, pickup, config, schema; registries from env', as
     assert.equal(one.pickupHash, undefined);
     assert.equal(one.reviewHash, undefined);
     assert.equal((await (await fetch(`${base}/pending?net=testnet`)).json()).requests.length, 1);
-    assert.deepEqual(await (await fetch(`${base}/config?net=testnet`)).json(), { network: NET, net: 'testnet', registry: REG, issuerKey: issuer.public, open: true });
+    assert.deepEqual(await (await fetch(`${base}/config?net=testnet`)).json(), { network: NET, net: 'testnet', registry: REG, issuerKey: issuer.public, open: true, auto: null, accepted: [REG] });
     assert.equal((await (await fetch(`${base}/config?net=mainnet`)).json()).open, false);
     assert.equal((await fetch(`${base}/schema.json`)).status, 200);
     assert.equal((await fetch(`${base}/check`, { method: 'POST', body: JSON.stringify({ net: 'testnet', ref: 'short' }) })).status, 400);
