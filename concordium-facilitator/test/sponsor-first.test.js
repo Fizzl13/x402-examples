@@ -52,7 +52,7 @@ async function serve(opts) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, body) => { const res = await fetch(`${base}${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: res.status, ...(await res.json()) }; };
-  return { call, close: () => new Promise((r) => server.close(r)) };
+  return { base, call, close: () => new Promise((r) => server.close(r)) };
 }
 const x402 = (r, payload, extensions) => ({ x402Version: 2, paymentPayload: { x402Version: 2, accepted: r, payload, ...(extensions ? { extensions } : {}) }, paymentRequirements: r });
 
@@ -129,6 +129,21 @@ test('/prepare refuses what /settle would: other sellers, a missing buyer proof,
     for (let i = 0; i < 4; i++) assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address })).status, 200);
     assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address })).error, 'too_many_prepares');
   } finally { await s.close(); }
+});
+
+test('/prepare with a verifier that cannot finish: 503 buyer_proof_verifier_unavailable + Retry-After, nothing signed (x402#4767)', async () => {
+  const adult = req({ extra: { feePayer: sponsor.address, decimals: 6, buyerProof: ['adult'] } });
+  for (const buyerProof of [async () => ({ status: 'unavailable', reason: 'the Concordium node did not answer' }), async () => { throw new Error('socket hang up'); }]) {
+    const s = await serve({ node: chain(), sellers: [seller.address], buyerProof });
+    try {
+      const res = await fetch(`${s.base}/prepare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: adult, sender: buyer.address, extensions: { 'concordium-buyer-proof': { proof: true } } }) });
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get('retry-after'), '30');
+      const body = await res.json();
+      assert.equal(body.error, 'buyer_proof_verifier_unavailable');
+      assert.equal(body.transaction, undefined, 'no signed transaction handed out');
+    } finally { await s.close(); }
+  }
 });
 
 test('a CCD transfer with memo works the same way', async () => {
