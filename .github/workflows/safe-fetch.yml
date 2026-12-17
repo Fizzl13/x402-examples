@@ -32,7 +32,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Windows too: the CLI's start check crashed there (Windows paths), and agents run it on Windows.
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: safe-fetch

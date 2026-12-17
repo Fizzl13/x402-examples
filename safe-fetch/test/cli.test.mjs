@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { canonicalJson, inputHash } from "../index.js";
 import { main, parseArgs, stateStore, BUY_URL } from "../cli.js";
@@ -155,7 +156,7 @@ test("usage errors exit 2: no command, bad URL, bad amount, missing key", async 
 });
 
 test("the bin runs as a command: --help prints the commands", () => {
-  const help = execFileSync(process.execPath, [new URL("../cli.js", import.meta.url).pathname, "--help"], { encoding: "utf8" });
+  const help = execFileSync(process.execPath, [fileURLToPath(new URL("../cli.js", import.meta.url)), "--help"], { encoding: "utf8" });
   assert.match(help, /find <need>/);
   assert.match(help, /pay <url>/);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));

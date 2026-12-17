@@ -19,6 +19,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { ensureWallet, readWallet, writeWallet, pair, serverSigner, usdcBalance, onrampLink, WALLET_URL } from "./wallet.js";
 import {
   createSafeFetch, SafePayError, receiptOf, readOffer, usdOfOption, answerCheckOf, purchaseKey, paidTwiceMessage,
@@ -354,5 +355,8 @@ export async function main(argv, { fetch = globalThis.fetch, env = process.env, 
   }
 }
 
-const invoked = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url).pathname);
+// Run as the command (npx x402-safe-fetch), not when imported. fileURLToPath, not URL.pathname: on Windows the pathname
+// is "/C:/…", which no file system call accepts, so the CLI crashed at start (the same bug as x402-examples#712).
+const sameFile = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; } };
+const invoked = Boolean(process.argv[1]) && sameFile(process.argv[1], fileURLToPath(import.meta.url));
 if (invoked) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
