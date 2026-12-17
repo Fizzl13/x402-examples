@@ -15,6 +15,7 @@
   "dependencies": {
     "@concordium/web-sdk": "12.1.0",
     "@grpc/grpc-js": "1.14.7",
+    "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0",
     "bs58": "5.0.0"
   },
