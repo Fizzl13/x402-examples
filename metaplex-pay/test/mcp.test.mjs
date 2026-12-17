@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import * as pay from '../index.js';
@@ -84,5 +86,16 @@ test('the day total survives a restart (file store)', () => {
   pay.createLimits({ store: fileStore(file), now }).record(70_000n);
   const again = pay.createLimits({ store: fileStore(file), now });
   assert.equal(again.spentToday(), 70_000n);
-  assert.equal((fs.statSync(file).mode & 0o777), 0o600);
+  // Windows has no Unix file modes (stat reports 0o666); the 0o600 only means something elsewhere.
+  if (process.platform !== 'win32') assert.equal((fs.statSync(file).mode & 0o777), 0o600);
+});
+
+test('run as the MCP server it starts on every OS, and without config says what is missing', () => {
+  // Importing must not run the server (the tests above import it); running it must reach the config check.
+  const mcp = fileURLToPath(new URL('../mcp.js', import.meta.url));
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith('METAPLEX_')) delete env[k];
+  const r = spawnSync(process.execPath, [mcp], { env, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /METAPLEX_AGENT_ASSET/);
 });

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -137,7 +138,10 @@ export async function payerFromConfig(config) {
   return createMetaplexPayer({ asset: config.asset, signer, executive: config.executive, networks: [config.network], rpcUrl: config.rpcUrl, limits });
 }
 
-const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url).pathname);
+// Run as the MCP server (npx x402-metaplex-pay, or node mcp.js), not when imported. fileURLToPath, not URL.pathname:
+// on Windows the pathname is "/C:/…", which no file system call accepts (17 Dec 2026, found by Frits's npm test).
+const sameFile = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; } };
+const isMain = Boolean(process.argv[1]) && sameFile(process.argv[1], fileURLToPath(import.meta.url));
 if (isMain) {
   try {
     const config = configFromEnv();
