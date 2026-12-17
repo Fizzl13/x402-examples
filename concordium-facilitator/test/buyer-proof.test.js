@@ -165,6 +165,53 @@ test('the demo: /demo/adult asks for an adult buyer in its 402, refuses without 
   } finally { await s.close(); }
 });
 
+// x402#4767 (fa99345): every accepted entry names its verifier, and a verifier that cannot finish its checks answers
+// buyer_proof_verifier_unavailable (a seller: 503 + Retry-After) and settles nothing.
+test('the 402 names the verifier: each accepted entry has proof, binding and verifier (the draft schema\'s required set)', async () => {
+  const s = await serve(stand());
+  try {
+    const required = JSON.parse(Buffer.from((await fetch(`${s.base}/demo/adult`)).headers.get('payment-required'), 'base64').toString('utf8'));
+    const info = required.extensions['buyer-requirements'].info;
+    assert.ok(Array.isArray(info.facts) && info.facts.length && Array.isArray(info.accepted) && info.accepted.length);
+    for (const a of info.accepted) {
+      for (const k of ['proof', 'binding', 'verifier']) assert.equal(typeof a[k], 'string', `${k} missing`);
+      assert.ok(['seller', 'facilitator'].includes(a.verifier));
+      assert.ok(['payer-account', 'origin+payer', 'payer-key', 'request'].includes(a.binding));
+      if (a.binding === 'request') assert.ok(a.challenge, 'a request binding needs a challenge');
+    }
+    assert.equal(info.accepted[0].verifier, 'facilitator');
+  } finally { await s.close(); }
+});
+
+test('a verifier that cannot finish (the node does not answer): buyer_proof_verifier_unavailable, 503 + Retry-After at the seller, nothing settled', async () => {
+  const n = stand();
+  const quiet = { info() {}, error() {} };
+  const down = { accountInfo: async () => { throw new Error('deadline exceeded'); } };
+  const buyerProof = createBuyerProofCheck({ network: TESTNET, node: down, verify: echo(), now: () => NOW });
+  const server = createApp({ network: TESTNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: n, log: quiet, buyerProof, demo: { payTo: seller.address, card: Buffer.from('{}') } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (path, body) => (await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  try {
+    const v = await post('/verify', await bodyFor(adultsOnly, fileFor(buyer.address)));
+    assert.deepEqual([v.isValid, v.invalidReason], [false, 'buyer_proof_verifier_unavailable']);
+    assert.match(v.invalidMessage, /could not be checked right now/);
+    const st = await post('/settle', await bodyFor(adultsOnly, fileFor(buyer.address)));
+    assert.deepEqual([st.success, st.errorReason, n.sent.length], [false, 'buyer_proof_verifier_unavailable', 0], 'nothing signed or sent');
+    // The seller (the demo): 503 with Retry-After, not a 402 asking for a new proof.
+    const required = JSON.parse(Buffer.from((await fetch(`${base}/demo/adult`)).headers.get('payment-required'), 'base64').toString('utf8'));
+    const req = required.accepts[0];
+    const payload = await buildPayment({ requirements: req, sender: buyer.address, nonce: 1n, signer: buyer.signer });
+    const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, extensions: { [BUYER_PROOF_EXTENSION]: fileFor(buyer.address) } })).toString('base64');
+    const res = await fetch(`${base}/demo/adult`, { headers: { 'payment-signature': header } });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('retry-after'), '30');
+    assert.equal(res.headers.get('payment-response'), null);
+    assert.match((await res.json()).error, /^buyer_proof_verifier_unavailable/);
+    assert.equal(n.sent.length, 0, 'zero settlement while the verifier is unreachable');
+  } finally { await new Promise((r) => server.close(r)); }
+});
+
 // --- A buyer paying on another network (v2: bound to the seller's origin and the paying address) ---------------------
 import { buyerChallengeV2For, buyerRequirementsInfo, createCrossNetworkBuyerCheck, createCrossNetworkBuyerVerifier } from '../src/proof.js';
 

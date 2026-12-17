@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment } from './scheme.js';
 import { page } from './page.js';
-import { BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION, FACTS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
+import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
 import { APPROVAL_EXTENSION } from './approval.js';
@@ -169,9 +169,11 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       return { refused: null, result: { status: 'verified', via: mandated.via === 'approval' ? 'approval' : 'mandate', account: payer, owner: mandated.owner, facts: mandated.facts, required } };
     }
     if (!buyerProof) return { refused: { reason: 'buyer_proof_unsupported', message: 'this facilitator does not check buyer proofs' }, result: null };
-    const result = await buyerProof(buyerFile, payer, required).catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})`, required }));
+    // A check that threw did not finish: like a node that did not answer, that is neither a valid nor an invalid proof.
+    const result = await buyerProof(buyerFile, payer, required).catch((err) => ({ status: 'unavailable', reason: `could not be checked right now (${err?.message || err})`, required }));
     if (result.status === 'verified') return { refused: null, result };
-    return { refused: { reason: result.status === 'missing' ? 'buyer_proof_required' : 'buyer_proof_invalid', message: `this seller sells only to buyers who prove ${required.join(', ')}: ${result.reason}` }, result };
+    const reason = result.status === 'missing' ? 'buyer_proof_required' : result.status === 'unavailable' ? BUYER_PROOF_VERIFIER_UNAVAILABLE : 'buyer_proof_invalid';
+    return { refused: { reason, message: `this seller sells only to buyers who prove ${required.join(', ')}: ${result.reason}` }, result };
   }
   const withBuyer = (body, b) => (b?.result ? { ...body, extensions: { ...(body.extensions || {}), [BUYER_PROOF_EXTENSION]: b.result } } : body);
   // What Concordium says about the seller, when identity checks are on; null when off or not available.
@@ -287,7 +289,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const m = await mandateCheck(requirements, sender, mandateFile, ticket);
     if (m?.refused) return { status: 403, body: withMandate({ error: m.refused.reason, message: m.refused.message }, m) };
     const buyer = await buyerCheck(requirements, sender, body?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, m?.result);
-    if (buyer?.refused) return { status: 403, body: withMandate(withBuyer({ error: buyer.refused.reason, message: buyer.refused.message }, buyer), m) };
+    if (buyer?.refused) {
+      const down = buyer.refused.reason === BUYER_PROOF_VERIFIER_UNAVAILABLE; // 503 + Retry-After, nothing signed (x402#4767)
+      return { status: down ? 503 : 403, ...(down ? { headers: { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) } } : {}), body: withMandate(withBuyer({ error: buyer.refused.reason, message: buyer.refused.message }, buyer), m) };
+    }
     const ccd = String(requirements.asset).toUpperCase() === 'CCD';
     const token = ccd ? null : await node.token(requirements.asset);
     if (!ccd && !token) return no(400, 'invalid_exact_asset_mismatch', 'no such token');
@@ -491,7 +496,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       }
       if (sponsorFirst && req.method === 'POST' && path === '/prepare') {
         const out = await prepare(await readBody(req));
-        return json(res, out.status, out.body);
+        return json(res, out.status, out.body, out.headers);
       }
       if (req.method === 'POST' && (path === '/verify' || path === '/settle')) {
         const { requirements, payload, resourceUrl, buyerFile, agentFile, mandateFile } = parts(await readBody(req));
@@ -582,6 +587,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         let paymentPayload;
         try { paymentPayload = JSON.parse(Buffer.from(String(header), 'base64').toString('utf8')); } catch { return required('the payment header is not base64 JSON'); }
         const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, authorizationOf(paymentPayload?.extensions));
+        // The verifier could not finish (x402#4767): 503 with Retry-After, not a 402; settleOne settled nothing.
+        if (!s.success && s.errorReason === BUYER_PROOF_VERIFIER_UNAVAILABLE) {
+          return json(res, 503, { x402Version: 2, error: `${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`, resource }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) });
+        }
         if (!s.success) return required(`${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`);
         res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(s)).toString('base64'), 'cache-control': 'no-store' });
         return res.end(JSON.stringify({ paid: true, message: adult ? 'Paid on Concordium by a buyer who proved an adult stands behind the paying account; this facilitator sponsored the fee.' : 'Paid on Concordium: the buyer signed, this facilitator sponsored the fee.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null, ...(adult ? { buyer: s.extensions?.[BUYER_PROOF_EXTENSION] ?? null } : {}), ...(s.extensions?.[MANDATE_EXTENSION] ? { mandate: s.extensions[MANDATE_EXTENSION] } : {}) }));

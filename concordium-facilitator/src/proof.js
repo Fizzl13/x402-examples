@@ -138,17 +138,23 @@ export const BUYER_PROOF_EXTENSION = 'concordium-buyer-proof';
 // proof is bound; concordium-buyer-proof (bound to the paying account) is one such way. Suggested on
 // x402-foundation/x402#4182 (23 Nov 2026).
 export const BUYER_REQUIREMENTS_EXTENSION = 'buyer-requirements';
+// verifier: who checks the proof before settlement (required since x402#4767 at fa99345). Here it is always this
+// facilitator: it checks the proof against the chain before it signs or sends anything.
 export const buyerRequirementsInfo = ({ facts, network, make, crossNetwork = null }) => ({
   facts,
   covers: 'every entry in accepts',
   accepted: [
-    ...(network ? [{ proof: BUYER_PROOF_EXTENSION, binding: 'payer-account', networks: [network], make }] : []),
+    ...(network ? [{ proof: BUYER_PROOF_EXTENSION, binding: 'payer-account', verifier: 'facilitator', networks: [network], make }] : []),
     // crossNetwork: { networks, origin, make, check } for buyers paying on other chains (createCrossNetworkBuyerCheck).
-    ...(crossNetwork ? [{ proof: BUYER_PROOF_EXTENSION, version: 2, binding: 'origin+payer', ...crossNetwork }] : []),
+    ...(crossNetwork ? [{ proof: BUYER_PROOF_EXTENSION, version: 2, binding: 'origin+payer', verifier: 'facilitator', ...crossNetwork }] : []),
     // The same v2 proof, naming the payer's key bound with CIS-8: the facts' holder controls the paying address.
-    ...(crossNetwork ? [{ proof: BUYER_PROOF_EXTENSION, version: 2, binding: 'payer-key', via: 'CIS-8', ...crossNetwork }] : []),
+    ...(crossNetwork ? [{ proof: BUYER_PROOF_EXTENSION, version: 2, binding: 'payer-key', via: 'CIS-8', verifier: 'facilitator', ...crossNetwork }] : []),
   ],
 });
+// x402#4767: the verifier could not finish its checks (the Concordium node did not answer), so the proof is neither valid
+// nor invalid. A server answers it with 503 and Retry-After and settles nothing; the client keeps its proof and retries.
+export const BUYER_PROOF_VERIFIER_UNAVAILABLE = 'buyer_proof_verifier_unavailable';
+export const VERIFIER_RETRY_AFTER_SECONDS = 30;
 export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid', 'outside-embargo'];
 export const buyerChallengeFor = (network, account) => crypto.createHash('sha256').update(`concordium-x402-buyer-proof:v1|${network}|${account}`).digest('hex');
 

@@ -147,7 +147,10 @@ facilitator (src/proof.js `createBuyerProofCheck`) checks that the file is for t
 the presentation was made for that challenge, that the zero-knowledge proofs verify against the chain and the
 credential is active, that the credential is one of the paying account's own, and that the verified statements show
 every fact asked. Otherwise `/verify` answers `isValid: false` and `/settle` `success: false` with `buyer_proof_required`
-(none sent) or `buyer_proof_invalid` (and why), and nothing is submitted. A verified proof rides along in the answers as
+(none sent) or `buyer_proof_invalid` (and why), and nothing is submitted. When the checks cannot finish because the
+Concordium node does not answer, the proof is neither valid nor invalid: the answer is `buyer_proof_verifier_unavailable`
+(x402#4767), `/prepare` answers it with `503` and `Retry-After: 30`, the demo seller does the same, and again nothing is
+signed or submitted. The buyer keeps its proof and tries again. A verified proof rides along in the answers as
 `extensions["concordium-buyer-proof"]`: `{ status: "verified", account, facts, issuer, credential, created, required }`.
 A verified file is checked against the chain once per account and file for ten minutes, not on every payment.
 
@@ -162,10 +165,12 @@ requirements) the demo seller states it once in the 402's top-level `extensions[
 
 ```json
 "buyer-requirements": { "info": { "facts": ["adult"], "covers": "every entry in accepts",
-  "accepted": [{ "proof": "concordium-buyer-proof", "binding": "payer-account", "networks": ["ccd:…"], "make": "…" }] } }
+  "accepted": [{ "proof": "concordium-buyer-proof", "binding": "payer-account", "verifier": "facilitator",
+    "networks": ["ccd:…"], "make": "…" }] } }
 ```
 
-`accepted` lists the ways of proving the facts that the seller takes, each with how its proof is bound. The
+`accepted` lists the ways of proving the facts that the seller takes, each with how its proof is bound and who checks
+it before settlement (`verifier`, required since x402#4767; here always this facilitator). The
 Concordium proof above is bound to the paying account, so only a buyer paying from a Concordium account can meet it
 that way. Suggested by Marc Molas on x402-foundation/x402#4182.
 
