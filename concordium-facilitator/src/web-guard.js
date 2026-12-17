@@ -18,7 +18,7 @@ export const SECURITY_HEADERS = Object.freeze({
 });
 
 const PLATFORM_HOST = /\.(up\.railway\.app|onrender\.com)$/;
-const KEEP = [/^\/a\/[^/]+\/agent-card\.json$/, /^\/mandate\/schema\.json$/, /^\/\.well-known\//, /^\/health$/];
+const KEEP = [/^\/a\/[^/]+\/agent-card\.json$/, /^\/mandate\/schema\.json$/, /^\/exam-credential\/schema\.json$/, /^\/\.well-known\//, /^\/health$/];
 
 // The canonical origin from CANONICAL_URL (https only, no path), or null: then nothing is redirected.
 export function canonicalOrigin(value) {

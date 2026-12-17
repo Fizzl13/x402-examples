@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Exam credentials</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #0b1110; color: #e8f0ee; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  h2 { font-size: 17px; margin: 0 0 6px; }
+  p { margin: 6px 0; }
+  .card { border: 1px solid #234; border-radius: 12px; padding: 14px 16px; margin: 14px 0; background: #101a18; }
+  .card.done { border-color: #2a6; }
+  button { font: inherit; padding: 10px 18px; border-radius: 999px; border: 0; background: #5ef0b4; color: #04120c; font-weight: 600; cursor: pointer; }
+  button.kill { background: #ff7a7a; color: #1a0505; }
+  button.ghost { background: #1d3a31; color: #5ef0b4; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  .v { font: 13px/1.4 ui-monospace, monospace; word-break: break-all; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; }
+  dt { color: #8aa; } dd { margin: 0; min-width: 0; word-break: break-all; }
+  ul.q { list-style: none; padding: 0; margin: 6px 0; } ul.q li { padding: 6px 0; border-top: 1px solid #1d2b28; }
+  #log { font: 12.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; background: #050908; border-radius: 10px; padding: 10px 12px; max-height: 260px; overflow: auto; }
+  .ok { color: #5ef0b4; } .bad { color: #ff7a7a; } .warn { color: #ffd166; } .dim { color: #8aa; }
+  a { color: #5ef0b4; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fizzl exam credentials</h1>
+  <p class="dim">Concordium <b id="net"></b>. An agent that passed the exam at exam.fizzl.eu gets a credential in
+    Fizzl's registry (Web3 ID, CIS-4), so it can show sellers it passed without them asking us. You approve each one
+    in your wallet. The registry's issuer key lives only in this browser: keep its backup.</p>
+  <p class="dim">Concordium Wallet for Web (the browser extension), or the Concordium app on your phone where this
+    facilitator has a sponsor (it pays the fee, you only approve). Creating the registry needs Wallet for Web.</p>
+  <div id="wc"></div>
+
+  <div class="card" id="regCard">
+    <h2>Registry</h2>
+    <div id="reg" class="dim">Loading…</div>
+    <div class="row">
+      <button id="bCreate" hidden>Create the registry</button>
+      <button class="ghost" id="bBackup" hidden>Download the key backup</button>
+      <label class="ghost" style="cursor:pointer"><input type="file" id="fImport" accept="application/json" hidden><span class="dim" style="text-decoration:underline">Import a key backup</span></label>
+    </div>
+  </div>
+
+  <div class="card" id="reqCard" hidden>
+    <h2>Request</h2>
+    <dl id="req"></dl>
+    <div class="row">
+      <button id="bIssue" disabled>Issue the credential</button>
+      <button class="kill" id="bDecline" disabled>Decline</button>
+      <button class="kill" id="bRevoke" hidden>Revoke it</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Waiting for you</h2>
+    <ul class="q" id="queue"><li class="dim">Loading…</li></ul>
+  </div>
+
+  <h2 style="margin-top:18px">Log</h2>
+  <div id="log"></div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const log = (m, cls = "") => { const d = document.createElement("div"); d.className = cls; d.textContent = m; $("log").appendChild(d); $("log").scrollTop = 1e9; };
+  const NET = new URLSearchParams(location.search).get("net") === "mainnet" ? "mainnet" : "testnet";
+  $("net").textContent = NET;
+  const GENESIS = { testnet: "4221332d34e1694168c2a0c0b3fd0f27", mainnet: "9dd9ca4d19e9393877d2c44b70f89acb" };
+  const NETWORK_ID = `ccd:${GENESIS[NET]}`;
+  const EXPLORER = { testnet: "https://testnet.ccdscan.io", mainnet: "https://ccdscan.io" };
+  const KEY = `fizzl-exam-issuer:${NET}`;
+  const WC_ID = "__WALLETCONNECT__";
+  class Stop extends Error {}
+  const short = (a) => `${String(a).slice(0, 6)}…${String(a).slice(-4)}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const within = (ms, p, said) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Stop(said)), ms))]);
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const appConnect = (uri) => `${IOS ? "concordiumwallet" : "cryptox-wc"}://wc?uri=${encodeURIComponent(uri)}`;
+  const appOpen = (requestId) => IOS ? "concordiumwallet://" : requestId ? `cryptox-wc://r?requestId=${requestId}` : "cryptox-wc://";
+  // The hash carries the request and the review token from the Telegram message; it never reaches the server's logs.
+  const hp = new URLSearchParams(location.hash.slice(1));
+  const REQ = /^[0-9a-f]{16}$/.test(hp.get("r") || "") ? hp.get("r") : null;
+  const REVIEW = hp.get("k") || "";
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
+  let state = load(); // { issuerKey: {secret, public}, owner, registry, sent: { [id]: {...} } }
+  state.sent ??= {};
+  const api = async (method, path, body) => {
+    const r = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Stop(j.message || `HTTP ${r.status}`);
+    return j;
+  };
+  const loadScript = (src, name) => window[name] ? Promise.resolve(window[name]) : new Promise((resolve, reject) => {
+    const sc = document.createElement("script"); sc.src = src;
+    sc.onload = () => resolve(window[name]); sc.onerror = () => reject(new Stop(`${src} didn't load`));
+    document.head.appendChild(sc);
+  });
+  let issuerMod = null;
+  async function issuer() {
+    if (!issuerMod) { issuerMod = await import("/mandate/issuer.js"); await issuerMod.default({ module_or_path: "/mandate/mandate_issuer_bg.wasm" }); }
+    return issuerMod;
+  }
+  let infoP = null;
+  const info = () => (infoP ??= api("GET", `/mandate/info?net=${NET}`).catch((e) => { infoP = null; throw e; }));
+  let config = null;
+
+  async function wallet() {
+    for (let i = 0; i < 30 && !window.concordium; i++) await sleep(100);
+    const w = window.concordium;
+    if (!w) return null;
+    const a = await w.requestAccounts();
+    const list = (Array.isArray(a) ? a : [a]).filter(Boolean);
+    const recent = await Promise.resolve(w.getMostRecentlySelectedAccount?.()).catch(() => null);
+    const account = state.owner && list.includes(state.owner) ? state.owner : recent && list.includes(recent) ? recent : list[0];
+    const chain = String((await w.getSelectedChain?.()) || "");
+    if (account && chain && !chain.startsWith(GENESIS[NET])) throw new Stop(`Your wallet is on another network. Switch it to Concordium ${NET}.`);
+    return { w, account };
+  }
+  async function waitFinal(hash, what) {
+    log(`${what}: sent, ${hash.slice(0, 12)}… (${EXPLORER[NET]}/?dcount=1&dentity=transaction&dhash=${hash})`);
+    for (let i = 0; i < 90; i++) {
+      const o = await api("GET", `/mandate/tx?net=${NET}&hash=${hash}`).catch(() => ({ final: false }));
+      if (o.final) { if (!o.ok) throw new Stop(`${what} was rejected on chain: ${o.reason}`); log(`${what}: final.`, "ok"); return o; }
+      await sleep(2000);
+    }
+    throw new Stop(`${what} is taking long. Reload this page later and press the button again: it picks up where it stopped.`);
+  }
+  const txHash = (h) => String(h).replace(/^"|"$/g, "");
+  const hashOf = (sent) => {
+    const hash = String(sent?.hash ?? "");
+    if (!/^[0-9a-f]{64}$/.test(hash)) throw new Stop(`The app did not return a transaction hash: ${JSON.stringify(sent).slice(0, 160)}`);
+    return hash;
+  };
+
+  // The Concordium app on a phone, over WalletConnect; this facilitator's sponsor pays the fee (as on /mandate).
+  const showWc = (html) => { $("wc").innerHTML = html; };
+  let phoneP = null;
+  function phone() {
+    if (!WC_ID) return Promise.reject(new Stop("No Concordium Wallet for Web in this browser, and no WalletConnect on this facilitator: open this page on the computer with the extension."));
+    phoneP ??= (async () => {
+      const [SignClient] = await Promise.all([loadScript("/mandate/concordium-wc.js", "WalletConnectSignClient"), loadScript("/mandate/concordium.js", "ConcordiumSdk")]);
+      const client = await within(20000, SignClient.init({ projectId: WC_ID, telemetryEnabled: false, metadata: { name: "Fizzl exam credentials", description: "Exam credential", url: location.origin, icons: [] } }), "WalletConnect did not answer (20 s)");
+      let requestId = null;
+      client.on("session_request_sent", (e) => { requestId = e?.id ?? null; });
+      const { uri, approval } = await within(20000, client.connect({ optionalNamespaces: { ccd: { chains: [NETWORK_ID], methods: ["sign_and_send_sponsored_transaction"], events: [] } } }), "WalletConnect did not answer (20 s)");
+      showWc(`<p class="dim">Scan with the Concordium app (${NET}). Or on this phone: <a href="${appConnect(uri)}">open the Concordium app</a></p><img alt="QR code" width="220" height="220" style="background:#fff;border-radius:10px" src="${window.WalletConnectQr(uri)}">`);
+      const session = await within(180000, approval(), "No account was connected in the app (3 min)").finally(() => showWc(""));
+      const account = String(session.namespaces?.ccd?.accounts?.[0] ?? "").split(":").pop();
+      const ask = async (method, params) => {
+        requestId = null;
+        const answer = client.request({ topic: session.topic, chainId: NETWORK_ID, request: { method, params } });
+        setTimeout(() => showWc(`<p><a href="${appOpen(requestId)}">On this phone: open the Concordium app</a></p>`), 300);
+        try { const r = await within(180000, answer, "The app did not answer (3 min)"); return typeof r === "string" ? JSON.parse(r) : r; } finally { showWc(""); }
+      };
+      return { account, ask };
+    })().catch((e) => { phoneP = null; throw e; });
+    return phoneP;
+  }
+  async function sponsoredSend(p, path, body, what) {
+    log(`Asking this facilitator's sponsor to pay the fee for the ${what}…`);
+    const r = await api("POST", path, { net: NET, sender: p.account, ...body });
+    const csdk = window.ConcordiumSdk;
+    const tx = csdk.Transaction.signableFromJSON(r.transaction);
+    log(`Approve the ${what} in the Concordium app.`, "warn");
+    return hashOf(await p.ask("sign_and_send_sponsored_transaction", csdk.forPhone(tx)));
+  }
+
+  function renderRegistry() {
+    const key = state.issuerKey;
+    const reg = config?.registry;
+    const lines = [];
+    if (reg) {
+      lines.push(`Fizzl's registry on ${NET}: <b class="v">&lt;${reg.index},${reg.subindex}&gt;</b>.`);
+      if (!key) lines.push(`<span class="warn">This browser has no issuer key. Import the backup you downloaded when you made the registry.</span>`);
+      else if (config.issuerKey && config.issuerKey !== key.public) lines.push(`<span class="bad">The key in this browser (${short(key.public)}) is not this registry's issuer key (${short(config.issuerKey)}). Import the right backup.</span>`);
+      else lines.push(`<span class="ok">Issuer key in this browser: ${short(key.public)}.</span>`);
+      $("regCard").classList.toggle("done", Boolean(key && config.issuerKey === key.public));
+    } else if (state.registry) {
+      lines.push(`Your new registry: <b class="v">&lt;${state.registry.index},${state.registry.subindex}&gt;</b>. Set <b class="v">EXAM_REGISTRY_${NET.toUpperCase()}=${state.registry.index},${state.registry.subindex}</b> on this facilitator, then agents can ask.`);
+    } else {
+      lines.push("No exam registry on this network yet. Create it once (a small fee), then set its address on this facilitator.");
+    }
+    $("reg").innerHTML = lines.map((l) => `<p>${l}</p>`).join("");
+    $("bCreate").hidden = Boolean(reg || state.registry);
+    $("bBackup").hidden = !key;
+  }
+
+  async function createRegistry() {
+    const ww = await wallet();
+    if (!ww) throw new Stop("Creating the registry needs Concordium Wallet for Web (the browser extension) on this computer.");
+    const { w, account } = ww;
+    const [inf, iss, sdk] = await Promise.all([info(), issuer(), loadScript("/mandate/sdk.js", "ConcordiumMandateSdk")]);
+    state.issuerKey ??= JSON.parse(iss.newKey());
+    state.owner = account; save(); renderRegistry();
+    downloadBackup();
+    const param = {
+      issuer_metadata: { url: `${location.origin}/exam-credential/schema.json`, hash: { None: [] } },
+      credential_type: { credential_type: "FizzlExamCredential" },
+      schema: { schema_ref: { url: `${location.origin}/exam-credential/schema.json`, hash: { None: [] } } },
+      issuer_account: { Some: [account] },
+      issuer_key: state.issuerKey.public,
+      revocation_keys: [],
+    };
+    log(`Asking the wallet to create the exam registry, issuer ${short(account)}…`);
+    const hash = txHash(await w.sendTransaction(account, sdk.AccountTransactionType.InitContract, {
+      amount: sdk.CcdAmount.zero(),
+      moduleRef: sdk.ModuleReference.fromHexString(inf.module),
+      initName: sdk.ContractName.fromString(inf.contract),
+      maxContractExecutionEnergy: sdk.Energy.create(30000),
+    }, param, { type: "module", value: inf.registrySchema }));
+    const o = await waitFinal(hash, "Registry");
+    state.registry = o.contract; save(); renderRegistry();
+    log(`Registry <${o.contract.index},${o.contract.subindex}>. Set EXAM_REGISTRY_${NET.toUpperCase()}=${o.contract.index},${o.contract.subindex} on this facilitator.`, "ok");
+  }
+  function downloadBackup() {
+    if (!state.issuerKey) return;
+    const blob = new Blob([JSON.stringify({ type: "fizzl-exam-issuer-key", network: NET, issuerKey: state.issuerKey, owner: state.owner ?? null, registry: state.registry ?? config?.registry ?? null }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `fizzl-exam-issuer-${NET}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    log("Key backup downloaded. Keep it somewhere safe: without it no new credentials can be issued in this registry (revoking still works).", "warn");
+  }
+  async function importBackup(file) {
+    const j = JSON.parse(await file.text());
+    if (j?.type !== "fizzl-exam-issuer-key" || j.network !== NET || !/^[0-9a-f]{64}$/.test(j.issuerKey?.secret || "") || !/^[0-9a-f]{64}$/.test(j.issuerKey?.public || "")) throw new Stop(`That is not a ${NET} exam issuer key backup.`);
+    state.issuerKey = j.issuerKey; state.owner = j.owner ?? state.owner; if (j.registry) state.registry = j.registry;
+    save(); renderRegistry(); log("Key imported.", "ok");
+  }
+
+  let current = null;
+  function renderRequest(r) {
+    current = r;
+    $("reqCard").hidden = false;
+    const exam = `<a href="https://exam.fizzl.eu/r/${esc(r.exam)}" target="_blank" rel="noopener">${esc(r.exam)}</a>`;
+    $("req").innerHTML = [
+      ["Agent", esc(r.agent || "(no name)")], ["Score", esc(r.score)], ["Exam", exam], ["Operator", `<span class="v">${esc(r.operator)}</span>`],
+      ["Agent key", `<span class="v">${esc(r.holderId)}</span>`], ["Valid until", esc(String(r.validUntil || "").slice(0, 16).replace("T", " "))],
+      ["Status", `<b class="${r.status === "issued" ? "ok" : r.status === "declined" ? "bad" : "warn"}">${esc(r.status)}</b>${r.issued?.tx ? ` · <a href="${EXPLORER[NET]}/?dcount=1&dentity=transaction&dhash=${esc(r.issued.tx)}" target="_blank" rel="noopener">transaction</a>` : ""}`],
+    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+    const ready = Boolean(config?.registry && state.issuerKey && config.issuerKey === state.issuerKey.public);
+    $("bIssue").disabled = !(r.status === "pending" && ready);
+    $("bIssue").textContent = state.sent[r.id] ? "Send the credential to the agent again" : "Issue the credential";
+    $("bDecline").disabled = !(r.status === "pending" && REVIEW && r.id === REQ);
+    $("bRevoke").hidden = r.status !== "issued";
+  }
+  async function loadRequest(id) { renderRequest(await api("GET", `/exam-credential/request/${id}`)); }
+
+  async function issue() {
+    const r = current;
+    const reg = config.registry;
+    const [inf, iss] = await Promise.all([info(), issuer()]);
+    let sent = state.sent[r.id];
+    if (!sent) {
+      const values = { exam: r.exam, score: r.score };
+      const signed = JSON.parse(iss.signCredential(JSON.stringify({ global: inf.global, holderId: r.holderId, issuer: reg, issuerKey: state.issuerKey.secret, values })));
+      const param = {
+        credential_info: { holder_id: r.holderId, holder_revocable: true, valid_from: new Date(Date.now() - 60000).toISOString(), valid_until: { Some: [new Date(r.validUntil).toISOString()] }, metadata_url: { url: `${location.origin}/exam-credential/schema.json`, hash: { None: [] } } },
+        auxiliary_data: [],
+      };
+      const ww = await wallet();
+      let hash;
+      if (ww) {
+        const sdk = await loadScript("/mandate/sdk.js", "ConcordiumMandateSdk");
+        log(`Asking the wallet to register ${r.agent || "the agent"}'s credential (score ${r.score})…`);
+        hash = txHash(await ww.w.sendTransaction(ww.account, sdk.AccountTransactionType.Update, {
+          amount: sdk.CcdAmount.zero(),
+          address: sdk.ContractAddress.create(reg.index, reg.subindex),
+          receiveName: sdk.ReceiveName.fromString(`${inf.contract}.registerCredential`),
+          maxContractExecutionEnergy: sdk.Energy.create(10000),
+        }, param, { type: "module", value: inf.registrySchema }));
+      } else {
+        const p = await phone();
+        hash = await sponsoredSend(p, "/mandate/sponsored", { action: "register", registry: reg, param }, "credential");
+      }
+      sent = { hash, values, randomness: signed.randomness, signature: signed.signature };
+      state.sent[r.id] = sent; save();
+    }
+    await waitFinal(sent.hash, "Credential");
+    const out = await api("POST", "/exam-credential/issued", { id: r.id, tx: sent.hash, values: sent.values, randomness: sent.randomness, signature: sent.signature });
+    delete state.sent[r.id]; save();
+    log("Issued. The agent can pick up its credential now.", "ok");
+    renderRequest(out);
+    refreshQueue();
+  }
+  async function decline() {
+    const out = await api("POST", "/exam-credential/decline", { id: current.id, review: REVIEW });
+    log("Declined.", "warn");
+    renderRequest(out); refreshQueue();
+  }
+  async function revoke() {
+    const r = current;
+    const reg = config.registry;
+    const inf = await info();
+    const ww = await wallet();
+    let hash;
+    if (ww) {
+      const sdk = await loadScript("/mandate/sdk.js", "ConcordiumMandateSdk");
+      log("Asking the wallet to revoke the credential…");
+      hash = txHash(await ww.w.sendTransaction(ww.account, sdk.AccountTransactionType.Update, {
+        amount: sdk.CcdAmount.zero(),
+        address: sdk.ContractAddress.create(reg.index, reg.subindex),
+        receiveName: sdk.ReceiveName.fromString(`${inf.contract}.revokeCredentialIssuer`),
+        maxContractExecutionEnergy: sdk.Energy.create(10000),
+      }, { credential_id: r.holderId, reason: { Some: [{ reason: "Revoked by Fizzl" }] }, auxiliary_data: [] }, { type: "module", value: inf.registrySchema }));
+    } else {
+      const p = await phone();
+      hash = await sponsoredSend(p, "/mandate/revoke-sponsored", { registry: reg, holderId: r.holderId }, "revocation");
+    }
+    await waitFinal(hash, "Revocation");
+    log("Revoked: every seller refuses this credential from the next block.", "ok");
+  }
+
+  async function refreshQueue() {
+    const { requests } = await api("GET", `/exam-credential/pending?net=${NET}`).catch(() => ({ requests: [] }));
+    $("queue").innerHTML = requests.length
+      ? requests.map((r) => `<li><a href="#r=${esc(r.id)}" data-id="${esc(r.id)}">${esc(r.agent || "(no name)")}</a> · score ${esc(r.score)} · <span class="dim">${esc(String(r.created).slice(0, 16).replace("T", " "))}</span></li>`).join("")
+      : `<li class="dim">Nothing waiting.</li>`;
+  }
+
+  async function run(btn, fn) {
+    const all = ["bCreate", "bIssue", "bDecline", "bRevoke"].map($);
+    const was = all.map((b) => b.disabled);
+    all.forEach((b) => { b.disabled = true; });
+    try { await fn(); } catch (e) { log(e instanceof Stop ? e.message : `Error: ${e?.message || e}`, "bad"); all.forEach((b, i) => { b.disabled = was[i]; }); }
+    finally { if (current) renderRequest(current); renderRegistry(); }
+  }
+  $("bCreate").onclick = () => run($("bCreate"), createRegistry);
+  $("bBackup").onclick = downloadBackup;
+  $("fImport").onchange = (e) => { const f = e.target.files?.[0]; if (f) run(null, () => importBackup(f)); };
+  $("bIssue").onclick = () => run($("bIssue"), issue);
+  $("bDecline").onclick = () => run($("bDecline"), decline);
+  $("bRevoke").onclick = () => run($("bRevoke"), revoke);
+  window.addEventListener("hashchange", () => { const id = new URLSearchParams(location.hash.slice(1)).get("r"); if (/^[0-9a-f]{16}$/.test(id || "")) loadRequest(id).catch((e) => log(e.message, "bad")); });
+
+  (async () => {
+    try { config = await api("GET", `/exam-credential/config?net=${NET}`); } catch (e) { log(e.message, "bad"); }
+    renderRegistry();
+    refreshQueue();
+    if (REQ) loadRequest(REQ).catch((e) => log(e.message, "bad"));
+  })();
+})();
+</script>
+</body>
+</html>

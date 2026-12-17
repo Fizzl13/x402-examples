@@ -15,6 +15,13 @@
 //                     POST /buyer-proof/check for sellers paid on other networks) | off
 //   MANDATE_PAGE      on (default: GET /mandate, the owner's page to give an agent a mandate and revoke it) | off
 //   WALLETCONNECT_PROJECT_ID  optional: a Reown project id; /mandate then also revokes from the Concordium app on a phone
+//   EXAM_REGISTRY_TESTNET, EXAM_REGISTRY_MAINNET  optional, "index,subindex": Fizzl's exam credential registry on that
+//                     network (made once on GET /exam-credential). Set: agents that passed exam.fizzl.eu may ask for a
+//                     credential there, Frits issues each one in his wallet (src/exam-credential.js). Needs MANDATE_PAGE
+//   EXAM_CREDENTIAL_FILE  optional: a JSON file (on a mounted volume) keeping requests and issued credentials across
+//                     restarts until the agent picks them up. Unset: memory only
+//   OWNER_REPORT_KEY  optional: the Fizzl wallet server's key for its owner report, so Frits gets a Telegram message for
+//                     each exam credential request (OWNER_REPORT_URL, default https://wallet.fizzl.eu/hooks/owner-report)
 //   MANDATE           on (default: an agent may pay from its own account with its owner's Web3 ID mandate, extension
 //                     concordium-agent-mandate, checked at /prepare and at /settle; see src/mandate.js) | off
 //   APPROVAL          on (default: or with its owner's approval of that one payment, an Agent OS DecisionReceipt v1
@@ -53,6 +60,7 @@ import { createBuyerProofCheck, createCrossNetworkBuyerVerifier, createProofMemo
 import { createDayTotal, createExamLookup, createMandateCheck } from './src/mandate.js';
 import { createApprovalCheck } from './src/approval.js';
 import { withMandatePage } from './mandate/routes.js';
+import { createOwnerReport, registriesFromEnv, withExamCredentials } from './exam-credential/routes.js';
 import { withCheckout } from './checkout/routes.js';
 import { refundConfig } from './src/refund-send.js';
 import { createDeliveryLookup, deliveryConfig } from './src/delivery.js';
@@ -157,6 +165,16 @@ if (env.MANDATE_PAGE?.trim() !== 'off') {
     nodes: { testnet: () => get('testnet'), mainnet: () => get('mainnet') },
     walletConnect: env.WALLETCONNECT_PROJECT_ID?.trim() || '',
     sponsors: { [own]: { address: sponsor, signer: buildBasicAccountSigner(key) } },
+  });
+  // GET /exam-credential: Fizzl's exam credentials (exam-credential/routes.js), on the mandate page's files and nodes.
+  const publicBase = [env.PUBLIC_URL, env.CANONICAL_URL].map((v) => v?.trim()).find((v) => /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(v ?? '')) ?? null;
+  withExamCredentials(app, {
+    nodes: { testnet: () => get('testnet'), mainnet: () => get('mainnet') },
+    registries: registriesFromEnv(env),
+    publicUrl: publicBase,
+    walletConnect: env.WALLETCONNECT_PROJECT_ID?.trim() || '',
+    file: env.EXAM_CREDENTIAL_FILE?.trim() || null,
+    notify: createOwnerReport({ key: env.OWNER_REPORT_KEY?.trim() || '', url: env.OWNER_REPORT_URL?.trim() || undefined }),
   });
 }
 // Fizzl Checkout (checkout/routes.js): pay links with Verify & Pay, on this facilitator's own network.
