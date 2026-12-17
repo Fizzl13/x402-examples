@@ -43,6 +43,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm pack --dry-run
+      - name: server.json fits the MCP registry (description at most 100 characters)
+        run: node -e "const d=require('./server.json').description;if(d.length>100)throw new Error('server.json description is '+d.length+' characters; the MCP registry allows 100')"
 
   publish:
     needs: test
