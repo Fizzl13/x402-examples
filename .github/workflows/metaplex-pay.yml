@@ -1,4 +1,4 @@
-# x402-metaplex-pay: offline tests on every change, and an npm publish started
+# @fizzl-eu/metaplex-pay (x402 Metaplex Pay): offline tests on every change, and an npm publish started
 # by hand. Publishing uses npm trusted publishing (GitHub OIDC, provenance):
 # no token or secret. The very first version is published once by hand
 # (npm publish from a terminal, with 2FA), because trusted publishing can only
@@ -83,7 +83,7 @@ jobs:
         run: |
           V=$(node -p "require('./package.json').version")
           for i in $(seq 1 30); do
-            if curl -fsS "https://registry.npmjs.org/x402-metaplex-pay/$V" >/dev/null; then echo "$V is on npm"; exit 0; fi
+            if curl -fsS "https://registry.npmjs.org/@fizzl-eu%2fmetaplex-pay/$V" >/dev/null; then echo "$V is on npm"; exit 0; fi
             echo "waiting for $V on npm…"; sleep 10
           done
           echo "::error::$V is not on npm after 5 minutes"; exit 1

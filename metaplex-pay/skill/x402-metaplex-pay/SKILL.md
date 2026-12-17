@@ -6,7 +6,7 @@ description: Pay an x402 API (HTTP 402 Payment Required) in USDC on Solana from 
 # Pay x402 APIs from a Metaplex Core agent
 
 A Metaplex Core agent's wallet is its asset signer PDA. Nobody holds a key for it, so a normal x402 client can't pay
-from it. `x402-metaplex-pay` builds the payment Core accepts: `ExecuteV1` around one USDC `transferChecked`, signed by
+from it. `@fizzl-eu/metaplex-pay` builds the payment Core accepts: `ExecuteV1` around one USDC `transferChecked`, signed by
 the owner or by an executive the owner delegated execution to.
 
 ## With the MCP tools (agent_wallet, quote_x402, pay_x402)
@@ -29,7 +29,7 @@ Rules:
 ## In code
 
 ```js
-import { createLimits, createMetaplexPayer, signerFromSecret, wrapFetch } from 'x402-metaplex-pay';
+import { createLimits, createMetaplexPayer, signerFromSecret, wrapFetch } from '@fizzl-eu/metaplex-pay';
 const payer = createMetaplexPayer({
   asset: process.env.METAPLEX_AGENT_ASSET,
   signer: await signerFromSecret(fs.readFileSync(process.env.METAPLEX_SIGNER_KEY_FILE, 'utf8')),
