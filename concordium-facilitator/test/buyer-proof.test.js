@@ -212,6 +212,54 @@ test('a verifier that cannot finish (the node does not answer): buyer_proof_veri
   } finally { await new Promise((r) => server.close(r)); }
 });
 
+test('/demo/adult-verifier-down (testnet only): a valid proof with a signed payment gets 503 + Retry-After, nothing sent', async () => {
+  const n = stand();
+  const s = await serve(n);
+  try {
+    const first = await fetch(`${s.base}/demo/adult-verifier-down`);
+    assert.equal(first.status, 402);
+    const required = JSON.parse(Buffer.from(first.headers.get('payment-required'), 'base64').toString('utf8'));
+    const req = required.accepts[0];
+    assert.deepEqual(req.extra.buyerProof, ['adult']);
+    assert.equal(req.extra.prepare, undefined, 'no /prepare: the wallet would send the transfer itself');
+    assert.equal(required.extensions['buyer-requirements'].info.accepted[0].verifier, 'facilitator');
+    assert.match(required.resource.description, /testnet only/i);
+    const pay = async (ext) => {
+      const payload = await buildPayment({ requirements: req, sender: buyer.address, nonce: 1n, signer: buyer.signer });
+      const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(ext ? { extensions: { [BUYER_PROOF_EXTENSION]: ext } } : {}) })).toString('base64');
+      return fetch(`${s.base}/demo/adult-verifier-down`, { headers: { 'payment-signature': header } });
+    };
+    const no = await pay(null);
+    assert.equal(no.status, 402, 'no proof: the verifier is not needed to refuse');
+    assert.match((await no.json()).error, /^buyer_proof_required/);
+    const down = await pay(fileFor(buyer.address));
+    assert.equal(down.status, 503);
+    assert.equal(down.headers.get('retry-after'), '30');
+    assert.equal(down.headers.get('payment-response'), null);
+    assert.match((await down.json()).error, /^buyer_proof_verifier_unavailable: .*did not answer/);
+    assert.equal(n.sent.length, 0, 'zero settlement');
+    // The real /demo/adult on the same instance still sells with the same proof.
+    const real = JSON.parse(Buffer.from((await fetch(`${s.base}/demo/adult`)).headers.get('payment-required'), 'base64').toString('utf8'));
+    const payload = await buildPayment({ requirements: real.accepts[0], sender: buyer.address, nonce: 1n, signer: buyer.signer });
+    const ok = await fetch(`${s.base}/demo/adult`, { headers: { 'payment-signature': Buffer.from(JSON.stringify({ x402Version: 2, resource: real.resource, accepted: real.accepts[0], payload, extensions: { [BUYER_PROOF_EXTENSION]: fileFor(buyer.address) } })).toString('base64') } });
+    assert.equal(ok.status, 200);
+    assert.equal(n.sent.length, 1);
+  } finally { await s.close(); }
+});
+
+test('/demo/adult-verifier-down does not exist on mainnet', async () => {
+  const quiet = { info() {}, error() {} };
+  const n = stand();
+  const buyerProof = createBuyerProofCheck({ network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', node: n, verify: echo(), now: () => NOW });
+  const server = createApp({ network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: n, log: quiet, buyerProof, demo: { payTo: seller.address, card: Buffer.from('{}') } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    assert.equal((await fetch(`${base}/demo/adult-verifier-down`)).status, 404);
+    assert.equal((await fetch(`${base}/demo/adult`)).status, 402, 'the normal demo is unaffected');
+  } finally { await new Promise((r) => server.close(r)); }
+});
+
 // --- A buyer paying on another network (v2: bound to the seller's origin and the paying address) ---------------------
 import { buyerChallengeV2For, buyerRequirementsInfo, createCrossNetworkBuyerCheck, createCrossNetworkBuyerVerifier } from '../src/proof.js';
 
