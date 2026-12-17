@@ -1,5 +1,5 @@
 {
-  "name": "@fizzl/metaplex-pay",
+  "name": "@fizzl-eu/metaplex-pay",
   "version": "0.1.0",
   "description": "A Metaplex Core agent pays x402 APIs from its own wallet: Core Execute around one USDC transfer, signed by the owner or a delegated executive, within per-payment, per-day and seller limits. Library, fetch wrapper and MCP server.",
   "mcpName": "io.github.Fizzl13/x402-metaplex-pay",

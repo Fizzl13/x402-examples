@@ -1,4 +1,4 @@
-# @fizzl/metaplex-pay (x402 Metaplex Pay)
+# @fizzl-eu/metaplex-pay (x402 Metaplex Pay)
 
 A [Metaplex Core](https://developers.metaplex.com/core) agent pays [x402](https://x402.org) APIs from its own wallet.
 
@@ -11,13 +11,13 @@ Limits sit in front of the signer: per payment, per UTC day, and optionally a li
 over a limit is refused before anything is signed.
 
 ```sh
-npm i @fizzl/metaplex-pay
+npm i @fizzl-eu/metaplex-pay
 ```
 
 ## Use it in code
 
 ```js
-import { createLimits, createMetaplexPayer, signerFromSecret, wrapFetch } from '@fizzl/metaplex-pay';
+import { createLimits, createMetaplexPayer, signerFromSecret, wrapFetch } from '@fizzl-eu/metaplex-pay';
 import fs from 'node:fs';
 
 const payer = createMetaplexPayer({
@@ -51,7 +51,7 @@ For Claude, Cursor and other MCP clients. Three tools: `agent_wallet` (address, 
   "mcpServers": {
     "metaplex-pay": {
       "command": "npx",
-      "args": ["-y", "@fizzl/metaplex-pay"],
+      "args": ["-y", "@fizzl-eu/metaplex-pay"],
       "env": {
         "METAPLEX_AGENT_ASSET": "<the agent's Core asset address>",
         "METAPLEX_SIGNER_KEY_FILE": "/path/to/owner-or-executive.json",
