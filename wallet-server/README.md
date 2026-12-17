@@ -11,7 +11,7 @@ The server **never holds keys or funds**: each agent signs and pays itself with 
 - **Price rule and budget:** a max per purchase and a daily budget per token (USDC on six chains, ETH, BNB, POL, or any token by address), an optional allow list (EVM, XRPL or Algorand addresses). Same format as presign-guard-wallet's `limits`, edited on the dashboard.
 - **One budget for all agents:** checks run one at a time, so two agents can't both fit in the last of a budget.
 - **Approvals:** over a limit, the agent waits (up to 10 minutes) while you approve or deny on the dashboard, from a notification on your phone or with the Telegram or WhatsApp buttons. No answer means not signed.
-- **Agents:** each gets its own key (`awk_…`, stored only as a hash); pause or remove one, or pause all.
+- **Agents:** each gets its own key (`awk_…`, stored only as a hash); pause or remove one, or pause all. A paused agent that still tries to pay or act signs nothing; the attempt goes in the activity log and you get one message (at most once per agent per 10 minutes).
 - **Trust:** a presign-guard verdict counts only with its valid signature over exactly that request.
 
 ## Receipts
@@ -23,7 +23,7 @@ Every signature an agent makes gets a receipt. Click a line in the activity log,
 - the **approval**: who decided, how and when;
 - the **result**: the transaction or signature, the x402 settlement and the API's answer, or why it failed (the spending is then given back).
 
-Receipts are kept for 90 days. The MCP server and agents using `withPurchase` fill in "what" automatically.
+Receipts are kept for 90 days. The MCP server and agents using `withPurchase` fill in "what" automatically. The receipts CSV has an `approval_reason` column: the limit or rule that made the payment wait for your OK.
 
 ## Run it on Render
 

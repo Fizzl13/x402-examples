@@ -3401,7 +3401,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       if (g) api("PUT", `/api/agents/${encodeURIComponent(a.id)}/site`, { site: g }).then(() => refresh(), () => {});
     }
     // events
-    const kind = { signed: "", spent: "", approved: "", asked: "asked-ev", denied: "bad", blocked: "bad", expired: "bad", unusual: "asked-ev", price_jump: "asked-ev", price_ratchet: "asked-ev", over_scan: "asked-ev", split: "asked-ev" };
+    const kind = { signed: "", spent: "", approved: "", asked: "asked-ev", denied: "bad", blocked: "bad", paused_attempt: "bad", expired: "bad", unusual: "asked-ev", price_jump: "asked-ev", price_ratchet: "asked-ev", over_scan: "asked-ev", split: "asked-ev" };
     const line = (e) => ({
       signed: [`${e.agent} signed${e.amounts?.length ? ` · ${e.amounts.join(", ")}` : ""}${e.what ? ` · ${e.what}` : ""}`, `${methodWord(e.method)}${e.to ? ` to ${e.to}` : ""}${e.verdict ? ` · ${verdictWord(e.verdict)}` : ""}`],
       spent: [`${e.agent} spent ${e.amounts?.join(", ") ?? ""}${e.what ? ` · ${e.what}` : ""}`, /^0x[0-9a-fA-F]{64}$/.test(e.result ?? "") ? `transaction ${short(e.result)}` : ""],
@@ -3411,7 +3411,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       price_ratchet: [`📈 Creeping price for ${e.agent} · ${e.route ?? ""}`, `${e.payments} payments in a row, each a little more: $${e.from} to $${e.paid}; within your rules, so it went through`],
       over_scan: [`🏷️ Charged more than others? ${e.agent} · ${e.route ?? ""}`, `paid $${e.paid}; the seller asked x402 Doctor $${e.seen}${e.date ? ` (${e.date})` : ""}; within your rules, so it went through`],
       split: [`✂️ Split purchase? ${e.agent} · ${e.host ?? ""}`, `${e.payments} payments in 10 minutes, $${e.total} in all, over the $${e.perTx} per-call limit; within your rules, so it went through`],
-      expired: ["No answer in time", `${e.agent}: ${e.summary}`], blocked: [`${e.agent} blocked`, e.summary], released: [`${e.agent}: signing failed, spending given back`, ""],
+      expired: ["No answer in time", `${e.agent}: ${e.summary}`], blocked: [`${e.agent} blocked`, e.summary], paused_attempt: [`${e.agent} tried while paused${e.what ? ` · ${e.what}` : ""}`, `${e.summary}; nothing was signed`], released: [`${e.agent}: signing failed, spending given back`, ""],
       policy: ["Rules changed", e.by], plan: ["Plan", e.summary], paused: ["All agents paused", e.by], resumed: ["All agents resumed", e.by],
       agent_badge_linked: [`✓ Concordium badge linked: ${e.agent}`, `agent #${e.tokenId ?? "?"} (${e.network ?? ""}), owned by your Concordium ID`], agent_badge_removed: [`Concordium badge removed: ${e.agent}`, e.why ?? ""],
       refund: [`↩️ Refund ${e.state === "asked" ? "asked" : "not filed"}${e.agent ? ` · ${e.agent}` : ""}${e.what ? ` · ${e.what}` : ""}`, e.state === "asked" ? `${REFUND_WHY[e.reason] ?? e.reason}; x402 Doctor follows it on chain` : "x402 Doctor could not file it; try again on the receipt"],

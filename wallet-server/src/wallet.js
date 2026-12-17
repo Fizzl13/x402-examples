@@ -123,6 +123,23 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     const text = `⛔ ${agent.name} was stopped and nothing was signed: ${summary}${what ? `\nfor: ${what}` : ""}\n\nIf this purchase was fine, change the agent's mandate or spending rule on the dashboard.`;
     Promise.resolve(onAlert({ kind: "blocked", purchaseId: null, text, agent: agent.name })).catch((err) => console.warn(`[blocked] ${err.message}`));
   }
+  // A paused agent (or all agents paused) that still tries to pay or act: nothing is signed, and the owner sees the
+  // attempt in the activity log and gets one message, so a freeze leaves a trace of what it stopped. At most once per
+  // agent per 10 minutes, as above, for the log line and the message both.
+  const lastPaused = new Map(); // agent id -> time of the last logged attempt
+  // Never throws: a failed log line must not turn the agent's "paused" answer into an error.
+  async function notePaused(agent, summary, method, purchase) {
+    try { await notePausedUnsafe(agent, summary, method, purchase); } catch (err) { console.warn(`[paused] ${err.message}`); }
+  }
+  async function notePausedUnsafe(agent, summary, method, purchase) {
+    const last = lastPaused.get(agent.id) ?? 0;
+    if (now() - last < 10 * 60e3) return;
+    lastPaused.set(agent.id, now());
+    await log("paused_attempt", { agent: agent.name, method, summary, what: purchase?.description ?? purchase?.url ?? null });
+    const what = [purchase?.description, hostOf(purchase?.url)].filter(Boolean).join(" · ");
+    const text = `⏸ ${agent.name} tried to ${String(method).startsWith("sign") || method === "sendTransaction" ? "pay" : "act"} while paused; nothing was signed (${summary})${what ? `\nfor: ${what}` : ""}\n\nResume it on the dashboard when it may go on.`;
+    Promise.resolve(onAlert({ kind: "paused", purchaseId: null, text, agent: agent.name })).catch((err) => console.warn(`[paused] ${err.message}`));
+  }
 
   // A verdict counts only with presign-guard's valid signature over exactly this request.
   function trustedVerdict(verdict, request) {
@@ -393,8 +410,12 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       // The stored agent, read inside the lock: its mandate total must not be counted from a stale copy.
       const stored = await store.getAgent(agent.id);
       if (stored) Object.assign(agent, stored);
-      if (await store.getPaused()) { safeTrack("purchase", { input: { host: bought(method, cleanPurchase(rawPurchase)), method }, result: { outcome: "paused" } }); return { status: "paused", summary: "all agents are paused" }; }
-      if (agent.paused) { safeTrack("purchase", { input: { host: bought(method, cleanPurchase(rawPurchase)), method }, result: { outcome: "paused" } }); return { status: "paused", summary: `${agent.name} is paused` }; }
+      if (await store.getPaused() || agent.paused) {
+        const summary = agent.paused ? `${agent.name} is paused` : "all agents are paused";
+        safeTrack("purchase", { input: { host: bought(method, cleanPurchase(rawPurchase)), method }, result: { outcome: "paused" } });
+        await notePaused(agent, summary, method, cleanPurchase(rawPurchase));
+        return { status: "paused", summary };
+      }
       const { maxAgents } = await plan();
       if (maxAgents) {
         const first = (await store.listAgents()).sort((x, y) => x.createdAt - y.createdAt).slice(0, maxAgents).map((a) => a.id);
@@ -499,8 +520,11 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
         .map((r) => ({ code: str(r?.code, 40) || null, message: str(r?.message, 300) })).filter((r) => r.message);
       const stored = await store.getAgent(agent.id);
       if (stored) Object.assign(agent, stored);
-      if (await store.getPaused()) return { status: "paused", summary: "all agents are paused" };
-      if (agent.paused) return { status: "paused", summary: `${agent.name} is paused` };
+      if (await store.getPaused() || agent.paused) {
+        const pausedSummary = agent.paused ? `${agent.name} is paused` : "all agents are paused";
+        await notePaused(agent, pausedSummary, `${kind}:${tool}`, { description: summary });
+        return { status: "paused", summary: pausedSummary };
+      }
       agent.lastSeen = now();
       await store.putAgent(agent);
       const customer = str(raw.customer, 120) || null;
