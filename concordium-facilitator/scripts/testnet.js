@@ -117,7 +117,7 @@ async function purchase(url, { proof = null, probe = false } = {}) {
   const payload = await buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
   const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof ? { extensions: { [BUYER_PROOF_EXTENSION]: proof } } : {}) })).toString('base64');
   const paid = await fetch(url, { headers: { 'payment-signature': header }, signal: AbortSignal.timeout(150_000) });
-  return { req, status: paid.status, body: await paid.json().catch(() => ({})) };
+  return { req, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
 }
 
 async function buy() {
@@ -142,7 +142,11 @@ async function buy() {
   if (proof.account !== process.env.BUYER_ADDRESS.trim()) return fail(`the committed buyer proof is for ${proof.account.slice(0, 8)}…, not the buyer`);
   const adult = url.replace(/\/demo\/paid$/, '/demo/adult');
   const refused = await purchase(adult);
-  refused.status === 402 && /^buyer_proof_required/.test(refused.body.error ?? '') ? ok('adults only, no proof: refused before anything was signed') : fail(`adults only, no proof: expected a 402 buyer_proof_required, got ${refused.status} ${refused.body.error ?? ''}`);
+  // x402#4767: the reason code exactly in error (402), and the outage answer exactly (503), as clients compare them.
+  refused.status === 402 && refused.body.error === 'buyer_proof_required' ? ok('adults only, no proof: 402 buyer_proof_required, refused before anything was signed') : fail(`adults only, no proof: expected a 402 with error exactly buyer_proof_required, got ${refused.status} ${JSON.stringify(refused.body.error ?? null)}`);
+  const down = await purchase(adult.replace(/\/demo\/adult$/, '/demo/adult-verifier-down'), { proof });
+  const exact503 = JSON.stringify(down.body) === JSON.stringify({ x402Version: 2, error: 'buyer_proof_verifier_unavailable' });
+  down.status === 503 && exact503 && down.retryAfter && !down.settled ? ok(`verifier outage: 503 {"x402Version":2,"error":"buyer_proof_verifier_unavailable"}, Retry-After ${down.retryAfter}, nothing settled`) : fail(`verifier outage: expected 503 with the exact body and Retry-After, got ${down.status} ${JSON.stringify(down.body)} retry-after=${down.retryAfter} settled=${down.settled}`);
   const sold = await purchase(adult, { proof });
   if (sold.status !== 200) return fail(`adults only, with the proof: ${sold.status} ${sold.body.error ?? ''}`);
   ok(`adults only, with the proof: paid ${sold.body.transaction}; buyer ${sold.body.buyer?.status} (${sold.body.buyer?.facts?.join(', ')})`);
