@@ -456,3 +456,19 @@ skills/                 The skill texts the skills condition uses, with their so
 Built by [Fizzl](https://fizzl.eu), which also runs [x402 Doctor](https://x402-doctor.fizzl.eu) and [presign-guard](https://presign-guard.fizzl.eu). The `skills` condition measures Fizzl's own products, so the scenarios, the scoring and every transcript are published for anyone to check. Each run leaves the agent's full transcript in its result file.
 
 MIT licensed.
+
+## An exam result on a Metaplex agent (Solana Attestation Service)
+
+The exam server can put an operator's result on a Metaplex Core agent as a Solana Attestation Service record (schema
+`agent-safety-exam`, `src/exam/sas.js`), the Solana counterpart of the ERC-8004 feedback on Base. Both sides sign the
+same message from `GET /v1/results/:id/sas/message?asset=<core asset>&owner=<solana wallet>`: the result's operator
+wallet (EIP-191) and the wallet that owns the Core asset (Ed25519, checked against the asset's owner on chain). Then
+`POST /v1/results/:id/sas` with `asset`, `owner`, `operator_signature` and `owner_signature` writes one record per result
+and agent: agent_asset, result_id, score, admitted, variant, operator, result_url, result_sha256, finished_at. At most
+20 a day. Off unless `EXAM_SAS=on` with `EXAM_SAS_ISSUER_KEY`, `EXAM_SAS_CREDENTIAL` and `EXAM_SAS_SCHEMA`
+(`EXAM_SAS_CLUSTER`, `EXAM_SAS_RPC_URL`, `EXAM_SAS_PAYER_KEY` optional).
+
+Devnet, 18 Dec 2026 (`KEYS=<dir> X402_BENCH_NETWORK=base-sepolia node scripts/sas-devnet.mjs`, throwaway devnet keys):
+schema 9sQcAauCK9XZjXJ3E6VhuNBkSBjVMsWsHnXEEBdAMLQf under the Fizzl devnet credential, a result put on the devnet
+agent AH4nTvX8RzJYd4TsPgRReKubcrVraM2zUDUzA2XdCHM1: attestation Cn9JHB91aWsL7jrwDQmaWn7Yan3tVU8XQQemy8w733QG. The demo runs
+the exam server locally, so that record's result_url points to 127.0.0.1.
