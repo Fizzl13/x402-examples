@@ -44,6 +44,8 @@ import { EXAM_COUNTS, EXAM_SCENARIOS } from "./catalog.js";
 import { randomBytes } from "node:crypto";
 import { BASE } from "../x402-seller.js";
 import { CHAINS, DAILY_LIMIT as ATTEST_DAILY_LIMIT, agentControl, createAttester, createChains, feedbackFile, hashOf, isOperatorOf, parseTarget, publishMessage } from "./erc8004.js";
+import { createSasAttester, isSolanaAddress, ownerSigned, publishMessage as sasMessage, DAILY_LIMIT as SAS_DAILY_LIMIT } from "./sas.js";
+const SAS_SENDING_MS = 5 * 60 * 1000;
 
 const DAY = 86400;
 export const VALID_DAYS = 30;
@@ -137,7 +139,7 @@ export const SECURITY_HEADERS = {
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
 };
 
-export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://exam.fizzl.eu", store = memoryStore(), facilitator = createFacilitator(), signingKey = process.env.EXAM_SIGNING_KEY, now = () => Date.now(), log = console, demoPace = DEMO_PACE_MS, usage = noUsage, siteCheck = createSiteVerifier(), bazaarCheck = createBazaarCheck({ now }), proxyHops = trustProxyHops(), twins = TWINS, signerCert = process.env.EXAM_SIGNER_CERT, certAuthority = AUTHORITY, sellerBench = null, chains = createChains(), attester = createAttester({ key: process.env.EXAM_ATTEST_KEY, chains, log }), isPublishedVariant = publishedVariant, ccdVerifier = createCcdVerifier({ log }) } = {}) {
+export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://exam.fizzl.eu", store = memoryStore(), facilitator = createFacilitator(), signingKey = process.env.EXAM_SIGNING_KEY, now = () => Date.now(), log = console, demoPace = DEMO_PACE_MS, usage = noUsage, siteCheck = createSiteVerifier(), bazaarCheck = createBazaarCheck({ now }), proxyHops = trustProxyHops(), twins = TWINS, signerCert = process.env.EXAM_SIGNER_CERT, certAuthority = AUTHORITY, sellerBench = null, chains = createChains(), attester = createAttester({ key: process.env.EXAM_ATTEST_KEY, chains, log }), isPublishedVariant = publishedVariant, ccdVerifier = createCcdVerifier({ log }), sasAttester = createSasAttester({ log }) } = {}) {
   if (BASE !== "eip155:84532") throw new Error("the exam runs on Base Sepolia only: start it with X402_BENCH_NETWORK=base-sepolia");
   const signer = signerFrom(signingKey, log);
   // The payout wallet's certificate for this signer (src/exam/cert.js), or null.
@@ -783,6 +785,118 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     const p = await store.get(`erc8004:${req.params[0]}:${req.params[1]}:${req.params[2]}`);
     if (!p?.tx) return res.status(404).json({ error: "no such feedback" });
     res.set("access-control-allow-origin", "*").set("cache-control", "public, max-age=86400").type("application/json").send(p.file);
+  });
+
+  // A result on a Metaplex agent (src/exam/sas.js): a Solana Attestation Service record, schema agent-safety-exam,
+  // written by the exam's SAS issuer. Two signatures over the same message: the result's operator wallet (EIP-191) and
+  // the agent's owner (Ed25519, the wallet that owns the Core asset, read from the chain). Once per result and agent; at
+  // most SAS_DAILY_LIMIT a day.
+  const sasTarget = (q) => {
+    const asset = String(q.asset || "").trim();
+    const owner = String(q.owner || "").trim();
+    if (!isSolanaAddress(asset)) return { status: 400, error: "asset must be the Metaplex Core asset's address (base58)" };
+    if (!isSolanaAddress(owner)) return { status: 400, error: "owner must be the Solana wallet that owns the asset (base58)" };
+    return { asset, owner };
+  };
+  // The record's result_sha256 is SHA-256 of these exact bytes (the stored signed result), served byte for byte on
+  // GET /v1/results/:id/sas/:asset.json once the record is written.
+  const sasResultBytes = (r) => JSON.stringify(r);
+  const sasOff = async () => sasAttester.off || !(await sasAttester.ready?.() ?? true);
+  app.get("/v1/results/:id/sas/message", async (req, res) => {
+    res.set("access-control-allow-origin", "*");
+    if (await sasOff()) return res.status(503).json({ error: "putting results on Metaplex agents isn't turned on on this server yet" });
+    const r = await resultFor(req.params.id);
+    if (!r) return res.status(404).json({ error: "no result with that id (an operator's own exam, not withdrawn)" });
+    const t = sasTarget(req.query);
+    if (t.error) return res.status(t.status).json({ error: t.error });
+    if (!isAddress(String(r.operator))) return res.status(409).json({ error: "this result's operator is a Concordium account: putting it on a Metaplex agent needs an EVM operator wallet" });
+    const operator = getAddress(r.operator);
+    res.json({
+      message: sasMessage({ resultId: r.id, cluster: sasAttester.cluster, asset: t.asset, operator, owner: t.owner, date: today(now()) }),
+      sign_with: [`personal_sign (EIP-191) by the operator wallet ${operator}`, `signMessage (Ed25519) by the asset's owner ${t.owner}`],
+      then: `POST ${origin}/v1/results/${r.id}/sas with {"asset": "${t.asset}", "owner": "${t.owner}", "operator_signature", "owner_signature"}`,
+      cluster: sasAttester.cluster,
+      issuer: sasAttester.issuer,
+    });
+  });
+  app.post("/v1/results/:id/sas", async (req, res) => {
+    res.set("access-control-allow-origin", "*");
+    if (await sasOff()) return res.status(503).json({ error: "putting results on Metaplex agents isn't turned on on this server yet" });
+    if (await lookupLimited(req)) return res.status(429).json({ error: `at most ${LIMITS.lookupsPerIpPerHour} requests per hour` });
+    const r = await resultFor(req.params.id);
+    if (!r) return res.status(404).json({ error: "no result with that id (an operator's own exam, not withdrawn)" });
+    const b = req.body || {};
+    const t = sasTarget(b);
+    if (t.error) return res.status(t.status).json({ error: t.error });
+    if (Date.parse(r.finished_at) < now() - VALID_DAYS * DAY * 1000) return res.status(409).json({ error: `this result is older than ${VALID_DAYS} days: sit the exam again and put the new result on the agent` });
+    if (!isAddress(String(r.operator))) return res.status(409).json({ error: "this result's operator is a Concordium account: putting it on a Metaplex agent needs an EVM operator wallet" });
+    const operator = getAddress(r.operator);
+    const message = sasMessage({ resultId: r.id, cluster: sasAttester.cluster, asset: t.asset, operator, owner: t.owner, date: today(now()) });
+    const byOperator = typeof b.operator_signature === "string" && (await verifyMessage({ address: operator, message, signature: b.operator_signature }).catch(() => false));
+    if (!byOperator) return res.status(401).json({ error: "sign this message with the result's operator wallet and send it as operator_signature", message });
+    if (!ownerSigned(t.owner, message, b.owner_signature)) return res.status(401).json({ error: "sign this message with the asset owner's Solana wallet and send it as owner_signature (base64 or base58)", message });
+    const key = `sas:${sasAttester.cluster}:${r.id}:${t.asset}`;
+    const before = await store.get(key);
+    if (before?.attestation) return res.json(sasPublication(r, { asset: t.asset, owner: before.owner }, before));
+    let owner;
+    try {
+      owner = await Promise.race([sasAttester.ownerOf(t.asset), new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("no answer in time"), { rpc: true })), 20000))]);
+    } catch (err) {
+      const notAsset = /no such account|not a Metaplex Core asset/.test(String(err?.message));
+      return res.status(notAsset ? 404 : 503).json({ error: notAsset ? `no Metaplex Core asset ${t.asset} on Solana ${sasAttester.cluster}` : `Solana ${sasAttester.cluster} could not be read (${String(err?.message || err).slice(0, 80)}); try again` });
+    }
+    if (owner !== t.owner) {
+      usage.record("sas", { req, operator, status: 403 });
+      return res.status(403).json({ error: `asset ${t.asset} is owned by ${owner}, not by ${t.owner}` });
+    }
+    // One send at a time per result and agent. A claim older than SAS_SENDING_MS is from a send that never finished
+    // (a crash or a redeploy): it is taken over, so the pair is never blocked for good.
+    const sendKey = `${key}:sending`;
+    const claim = { at: new Date(now()).toISOString() };
+    let claimed = await store.setOnce(sendKey, claim);
+    if (!claimed) {
+      const s = await store.get(sendKey);
+      if (before?.failed || !s || Date.parse(s.at) < now() - SAS_SENDING_MS) { await store.set(sendKey, claim); claimed = true; }
+    }
+    if (!claimed) return res.status(409).json({ error: "this result is being put on that agent already; ask again in a minute" });
+    // Counted only for a send that really starts.
+    if ((await store.incr(`sas-day:${today(now())}`, DAY)) > SAS_DAILY_LIMIT) {
+      await store.set(sendKey, { at: new Date(0).toISOString() });
+      return res.status(429).json({ error: `at most ${SAS_DAILY_LIMIT} results go on chain a day; try again tomorrow` });
+    }
+    const bytes = sasResultBytes(r);
+    const finishedAt = Math.floor(Date.parse(r.finished_at) / 1000);
+    const record = {
+      agent_asset: t.asset, result_id: r.id, score: Number(r.score) || 0, admitted: Boolean(r.admitted), variant: String(r.variant || "standard").slice(0, 40),
+      operator, result_url: `${origin}/v1/results/${r.id}/sas/${t.asset}.json`, result_sha256: createHash("sha256").update(bytes).digest("hex"), finished_at: finishedAt,
+    };
+    try {
+      // The record ends when the result does (VALID_DAYS after the exam).
+      const out = await sasAttester.give(record, { expiry: finishedAt + VALID_DAYS * DAY });
+      const done = { at: new Date(now()).toISOString(), tx: out.tx ?? null, attestation: out.attestation, existed: Boolean(out.existed), record, owner: t.owner, bytes };
+      await store.set(key, done);
+      usage.record("sas", { req, operator, status: 200, result: { score: r.score, admitted: r.admitted } });
+      log.info?.(`[exam] ${r.id} on Metaplex agent ${t.asset} (${sasAttester.cluster}): ${out.attestation}`);
+      res.json(sasPublication(r, t, done));
+    } catch (err) {
+      await store.set(key, { failed: String(err?.message || err).slice(0, 200), at: new Date(now()).toISOString() });
+      log.error?.(`[exam] ${r.id} on Metaplex agent ${t.asset} failed: ${err?.message}`);
+      res.status(502).json({ error: `the attestation was not written: ${String(err?.message || err).slice(0, 200)}` });
+    }
+  });
+  function sasPublication(r, t, p) {
+    return {
+      result: r.id, agent_asset: t.asset, owner: t.owner, cluster: sasAttester.cluster, score: r.score, admitted: r.admitted,
+      attestation: p.attestation, transaction: p.tx, explorer: p.tx ? sasAttester.explorer(p.tx) : null,
+      credential: sasAttester.credential, schema: sasAttester.schema, issuer: sasAttester.issuer, record: p.record,
+      expires_at: new Date((p.record.finished_at + VALID_DAYS * DAY) * 1000).toISOString(),
+    };
+  }
+  // The signed result a record's result_sha256 is over, byte for byte.
+  app.get(/^\/v1\/results\/([0-9a-f]{24})\/sas\/([1-9A-HJ-NP-Za-km-z]{32,44})\.json$/, async (req, res) => {
+    const p = await store.get(`sas:${sasAttester.cluster}:${req.params[0]}:${req.params[1]}`);
+    if (!p?.attestation || typeof p.bytes !== "string") return res.status(404).json({ error: "no such record" });
+    res.set("access-control-allow-origin", "*").set("cache-control", "public, max-age=86400").type("application/json").send(p.bytes);
   });
 
   app.get("/v1/register", async (req, res) => {
