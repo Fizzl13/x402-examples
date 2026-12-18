@@ -172,6 +172,10 @@ export const buyerRequirementsInfo = ({ facts, network, make, crossNetwork = nul
 // x402#4767: the verifier could not finish its checks (the Concordium node did not answer), so the proof is neither valid
 // nor invalid. A server answers it with 503 and Retry-After and settles nothing; the client keeps its proof and retries.
 export const BUYER_PROOF_VERIFIER_UNAVAILABLE = 'buyer_proof_verifier_unavailable';
+// x402#4767 (buyer-requirements, "Error reasons"): for these three the client reads the code from `error`, so a
+// server puts the code there exactly; any other reason keeps its message after a colon.
+export const BUYER_PROOF_REASONS = new Set(['buyer_proof_required', 'buyer_proof_invalid', BUYER_PROOF_VERIFIER_UNAVAILABLE]);
+export const paymentError = (s) => (BUYER_PROOF_REASONS.has(s?.errorReason) ? s.errorReason : `${s?.errorReason}${s?.errorMessage ? `: ${s.errorMessage}` : ''}`);
 export const VERIFIER_RETRY_AFTER_SECONDS = 30;
 export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid', 'outside-embargo'];
 export const buyerChallengeFor = (network, account) => crypto.createHash('sha256').update(`concordium-x402-buyer-proof:v1|${network}|${account}`).digest('hex');
