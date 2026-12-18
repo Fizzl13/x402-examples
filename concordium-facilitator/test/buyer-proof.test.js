@@ -151,7 +151,7 @@ test('the demo: /demo/adult asks for an adult buyer in its 402, refuses without 
     };
     const no = await pay(null);
     assert.equal(no.status, 402);
-    assert.match((await no.json()).error, /^buyer_proof_required/);
+    assert.equal((await no.json()).error, 'buyer_proof_required', 'the code exactly (x402#4767)');
     assert.equal(n.sent.length, 0);
     const yes = await pay(fileFor(buyer.address));
     assert.equal(yes.status, 200);
@@ -207,7 +207,7 @@ test('a verifier that cannot finish (the node does not answer): buyer_proof_veri
     assert.equal(res.status, 503);
     assert.equal(res.headers.get('retry-after'), '30');
     assert.equal(res.headers.get('payment-response'), null);
-    assert.match((await res.json()).error, /^buyer_proof_verifier_unavailable/);
+    assert.deepEqual(await res.json(), { x402Version: 2, error: 'buyer_proof_verifier_unavailable' }, 'the 503 body exactly (x402#4767)');
     assert.equal(n.sent.length, 0, 'zero settlement while the verifier is unreachable');
   } finally { await new Promise((r) => server.close(r)); }
 });
@@ -231,12 +231,12 @@ test('/demo/adult-verifier-down (testnet only): a valid proof with a signed paym
     };
     const no = await pay(null);
     assert.equal(no.status, 402, 'no proof: the verifier is not needed to refuse');
-    assert.match((await no.json()).error, /^buyer_proof_required/);
+    assert.equal((await no.json()).error, 'buyer_proof_required', 'the code exactly (x402#4767)');
     const down = await pay(fileFor(buyer.address));
     assert.equal(down.status, 503);
     assert.equal(down.headers.get('retry-after'), '30');
     assert.equal(down.headers.get('payment-response'), null);
-    assert.match((await down.json()).error, /^buyer_proof_verifier_unavailable: .*did not answer/);
+    assert.deepEqual(await down.json(), { x402Version: 2, error: 'buyer_proof_verifier_unavailable' }, 'the 503 body exactly (x402#4767)');
     assert.equal(n.sent.length, 0, 'zero settlement');
     // The real /demo/adult on the same instance still sells with the same proof.
     const real = JSON.parse(Buffer.from((await fetch(`${s.base}/demo/adult`)).headers.get('payment-required'), 'base64').toString('utf8'));

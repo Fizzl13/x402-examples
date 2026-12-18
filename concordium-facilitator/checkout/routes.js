@@ -9,7 +9,7 @@
 // The pay page pays with the sponsor-first flow (POST /prepare, the wallet sends the transaction the sponsor signed)
 // and then asks /c/<id> again with the payment, like any x402 client. Nothing is stored.
 import fs from 'node:fs';
-import { buyerChallengeFor, buyerRequirementsInfo, BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION } from '../src/proof.js';
+import { buyerChallengeFor, buyerRequirementsInfo, paymentError, BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION } from '../src/proof.js';
 import { sponsoredPayment, WALLET_PROXY } from '../src/history.js';
 import { createRouteLimits, tooMany } from '../src/limits.js';
 import { CheckoutError, FACT_WORDS, amountsFor, createRate, normalise, readCheckout, requirementsFor, signCheckout, statementsFor, tokenText, TOKEN_ID_RE } from './checkout.js';
@@ -150,7 +150,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     const amount = d.amounts.includes(String(p?.accepted?.amount)) ? String(p.accepted.amount) : d.amounts[0];
     const requirements = requirementsFor(d.c, { network, sponsor, prepareUrl: `${base(req)}/prepare`, amount });
     const s = await settle(requirements, p?.payload, d.url, p?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, null, p?.extensions?.['concordium-agent-mandate'] ?? null);
-    if (!s.success) return required(`${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`, requirements);
+    if (!s.success) return required(paymentError(s), requirements);
     const paidText = d.c.token ? tokenText(amount, d.decimals, d.c.token) : `${ccdText(amount)} CCD`;
     notePaid(id, { time: new Date(now()).toISOString(), tx: s.transaction, ...(d.c.token ? { amount: paidText, token: d.c.token } : { amount_ccd: ccdText(amount) }), from: s.payer ?? null });
     res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(s)).toString('base64'), 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'payment-response' });

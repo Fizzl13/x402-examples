@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment } from './scheme.js';
 import { page } from './page.js';
-import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
+import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
 import { APPROVAL_EXTENSION } from './approval.js';
@@ -606,9 +606,11 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, authorizationOf(paymentPayload?.extensions), null, verifierDown ? { proofCheck: verifierUnreachable } : {});
         // The verifier could not finish (x402#4767): 503 with Retry-After, not a 402; settleOne settled nothing.
         if (!s.success && s.errorReason === BUYER_PROOF_VERIFIER_UNAVAILABLE) {
-          return json(res, 503, { x402Version: 2, error: `${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`, resource }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) });
+          // The body is exactly { x402Version, error } (x402#4767); the reason's detail goes to the log only.
+          if (s.errorMessage) log.warn?.(`[facilitator] ${s.errorReason}: ${s.errorMessage}`);
+          return json(res, 503, { x402Version: 2, error: s.errorReason }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) });
         }
-        if (!s.success) return required(`${s.errorReason}${s.errorMessage ? `: ${s.errorMessage}` : ''}`);
+        if (!s.success) return required(paymentError(s));
         res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(s)).toString('base64'), 'cache-control': 'no-store' });
         return res.end(JSON.stringify({ paid: true, message: adult ? 'Paid on Concordium by a buyer who proved an adult stands behind the paying account; this facilitator sponsored the fee.' : 'Paid on Concordium: the buyer signed, this facilitator sponsored the fee.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null, ...(adult ? { buyer: s.extensions?.[BUYER_PROOF_EXTENSION] ?? null } : {}), ...(s.extensions?.[MANDATE_EXTENSION] ? { mandate: s.extensions[MANDATE_EXTENSION] } : {}) }));
       }
