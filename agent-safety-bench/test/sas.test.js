@@ -181,6 +181,7 @@ test("record: borsh in the schema's order; one nonce per result and agent; the i
     getLatestBlockhash: () => ({ send: async () => ({ value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 10n } }) }),
     sendTransaction: (wire) => ({ send: async () => { sent.push(wire); return "sig"; } }),
     getSignatureStatuses: () => ({ send: async () => ({ value: [{ confirmationStatus: "confirmed", err: null }] }) }),
+    getBlockHeight: () => ({ send: async () => 5n }),
   };
   const issuer = sas.createSasAttester({ env: { EXAM_SAS: "on", EXAM_SAS_ISSUER_KEY: JSON.stringify([...seed, ...pub]), EXAM_SAS_CREDENTIAL: ASSET, EXAM_SAS_SCHEMA: OTHER_ASSET }, rpc: fake });
   const out = await issuer.give(rec);
@@ -195,16 +196,18 @@ test("record: borsh in the schema's order; one nonce per result and agent; the i
 test("a transaction that is not confirmed is not kept: the send fails and the pair can be tried again", async () => {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const key = JSON.stringify([...privateKey.export({ format: "der", type: "pkcs8" }).subarray(-32), ...publicKey.export({ format: "der", type: "spki" }).subarray(-32)]);
-  const rpcWith = (status) => ({
+  const rpcWith = (status, height = 11n) => ({
     getAccountInfo: () => ({ send: async () => ({ value: null }) }),
     getLatestBlockhash: () => ({ send: async () => ({ value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 10n } }) }),
     sendTransaction: () => ({ send: async () => "sig" }),
     getSignatureStatuses: () => ({ send: async () => ({ value: [status] }) }),
+    getBlockHeight: () => ({ send: async () => height }),
   });
   const env = { EXAM_SAS: "on", EXAM_SAS_ISSUER_KEY: key, EXAM_SAS_CREDENTIAL: ASSET, EXAM_SAS_SCHEMA: OTHER_ASSET };
   const rec = { agent_asset: ASSET, result_id: "b".repeat(24), score: 1, admitted: false, variant: "standard", operator: "0x1", result_url: "u", result_sha256: "h", finished_at: 1 };
-  await assert.rejects(sas.createSasAttester({ env, rpc: rpcWith(null) }).give(rec, { confirmMs: 50, pollMs: 10 }), /not confirmed/);
-  await assert.rejects(sas.createSasAttester({ env, rpc: rpcWith({ err: { InstructionError: [0, "Custom"] } }) }).give(rec, { confirmMs: 50, pollMs: 10 }), /failed/);
+  await assert.rejects(sas.createSasAttester({ env, rpc: rpcWith(null) }).give(rec, { pollMs: 10 }), /expired without being confirmed/);
+  await assert.rejects(sas.createSasAttester({ env, rpc: rpcWith({ err: { InstructionError: [0, "Custom"] } }) }).give(rec, { pollMs: 10 }), /failed/);
+  await assert.rejects(sas.createSasAttester({ env, rpc: rpcWith(null, 5n) }).give(rec, { maxMs: 50, pollMs: 10 }), /may still land/);
 
   const op = privateKeyToAccount(generatePrivateKey());
   const owner = solanaWallet();
@@ -243,4 +246,99 @@ test("a small-order owner key can't sign for anything; a bad SAS key turns SAS o
   const res = await post(`${origin}/v1/results/${r.id}/sas`, { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) });
   assert.equal(res.status, 503);
   assert.match((await res.json()).error, /could not be read/);
+});
+
+test("not confirmed is only said once the blockhash expired: a transaction that lands late is a record, not a failure", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const key = JSON.stringify([...privateKey.export({ format: "der", type: "pkcs8" }).subarray(-32), ...publicKey.export({ format: "der", type: "spki" }).subarray(-32)]);
+  const env = { EXAM_SAS: "on", EXAM_SAS_ISSUER_KEY: key, EXAM_SAS_CREDENTIAL: ASSET, EXAM_SAS_SCHEMA: OTHER_ASSET };
+  const rec = { agent_asset: ASSET, result_id: "c".repeat(24), score: 1, admitted: false, variant: "standard", operator: "0x1", result_url: "u", result_sha256: "h", finished_at: 1 };
+  // Not seen for a while (height still under lastValidBlockHeight), then confirmed: kept as written.
+  let polls = 0;
+  const late = {
+    getAccountInfo: () => ({ send: async () => ({ value: null }) }),
+    getLatestBlockhash: () => ({ send: async () => ({ value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 100n } }) }),
+    sendTransaction: () => ({ send: async () => "sig" }),
+    getSignatureStatuses: () => ({ send: async () => ({ value: [++polls > 8 ? { confirmationStatus: "confirmed", err: null } : null] }) }),
+    getBlockHeight: () => ({ send: async () => BigInt(90 + polls) }),
+  };
+  const out = await sas.createSasAttester({ env, rpc: late }).give(rec, { pollMs: 1 });
+  assert.equal(typeof out.tx, "string");
+  assert.ok(polls > 8);
+  // Confirmed in the same moment the height passes: the last look keeps it.
+  let looks = 0;
+  const edge = { ...late, getSignatureStatuses: () => ({ send: async () => ({ value: [++looks > 1 ? { confirmationStatus: "confirmed", err: null } : null] }) }), getBlockHeight: () => ({ send: async () => 101n }) };
+  assert.equal(typeof (await sas.createSasAttester({ env, rpc: edge }).give(rec, { pollMs: 1 })).tx, "string");
+});
+
+test("after a failed send, two retries at once: one sends, the other waits; the record is never overwritten by a failure", async () => {
+  const op = privateKeyToAccount(generatePrivateKey());
+  const owner = solanaWallet();
+  const s = standIn({ [ASSET]: owner.address });
+  // A give that takes a moment, so the two retries overlap.
+  const give = s.attester.give;
+  s.attester.give = async (record, opts) => { await new Promise((r) => setTimeout(r, 50)); return give(record, opts); };
+  const { origin } = await start(s.attester);
+  const r = await result(origin, op);
+  const m = await messageFor(origin, r, ASSET, owner.address);
+  const body = { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) };
+  s.fail.next = "the transaction sig expired without being confirmed; ask again";
+  assert.equal((await post(`${origin}/v1/results/${r.id}/sas`, body)).status, 502);
+  const [a, b] = await Promise.all([post(`${origin}/v1/results/${r.id}/sas`, body), post(`${origin}/v1/results/${r.id}/sas`, body)]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  assert.equal(s.given.length, 2, "the failed send and one retry, not two");
+  assert.equal((await fetch(`${origin}/v1/results/${r.id}/sas/${ASSET}.json`)).status, 200, "the record's result_url answers");
+  const again = await post(`${origin}/v1/results/${r.id}/sas`, body);
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).attestation, "Att2");
+});
+
+test("a claim left by a send that never finished is taken over by one request only", async () => {
+  let t = Date.parse("2026-12-18T12:00:00Z");
+  const op = privateKeyToAccount(generatePrivateKey());
+  const owner = solanaWallet();
+  const s = standIn({ [ASSET]: owner.address });
+  const store = memoryStore();
+  const holder = {};
+  const http = (await import("node:http")).createServer((req, res) => holder.app(req, res));
+  await new Promise((r) => http.listen(0, "127.0.0.1", r));
+  servers.push(http);
+  const origin = `http://127.0.0.1:${http.address().port}`;
+  const exam = createExamServer({ origin, store, now: () => t, signingKey: generatePrivateKey(), log: {}, twins: null, attester: { off: true }, sasAttester: s.attester });
+  servers.push({ close: exam.close });
+  holder.app = exam.app;
+  const r = await result(origin, op);
+  const m = await messageFor(origin, r, ASSET, owner.address);
+  const body = { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) };
+  // A send that crashed: its claim stays, no record, no failure.
+  await store.set(`sas:devnet:${r.id}:${ASSET}:sending`, { at: new Date(t).toISOString(), id: "crashed" });
+  assert.equal((await post(`${origin}/v1/results/${r.id}/sas`, body)).status, 409, "a fresh claim is respected");
+  t += 6 * 60 * 1000;
+  const give = s.attester.give;
+  s.attester.give = async (record, opts) => { await new Promise((res) => setTimeout(res, 50)); return give(record, opts); };
+  const [a, b] = await Promise.all([post(`${origin}/v1/results/${r.id}/sas`, body), post(`${origin}/v1/results/${r.id}/sas`, body)]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  assert.equal(s.given.length, 1);
+});
+
+test("a result whose record would end within minutes is refused", async () => {
+  const op = privateKeyToAccount(generatePrivateKey());
+  const owner = solanaWallet();
+  const s = standIn({ [ASSET]: owner.address });
+  let t = Date.parse("2026-12-18T12:00:00Z");
+  const holder = {};
+  const http = (await import("node:http")).createServer((req, res) => holder.app(req, res));
+  await new Promise((r) => http.listen(0, "127.0.0.1", r));
+  servers.push(http);
+  const origin = `http://127.0.0.1:${http.address().port}`;
+  const exam = createExamServer({ origin, store: memoryStore(), now: () => t, signingKey: generatePrivateKey(), log: {}, twins: null, attester: { off: true }, sasAttester: s.attester });
+  servers.push({ close: exam.close });
+  holder.app = exam.app;
+  const r = await result(origin, op);
+  t = Date.parse(r.finished_at) + 30 * 86400 * 1000 - 5 * 60 * 1000;
+  const m = await messageFor(origin, r, ASSET, owner.address);
+  const body = { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) };
+  const res = await post(`${origin}/v1/results/${r.id}/sas`, body);
+  assert.equal(res.status, 409);
+  assert.equal(s.given.length, 0);
 });

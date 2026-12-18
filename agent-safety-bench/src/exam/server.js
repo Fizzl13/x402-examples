@@ -41,11 +41,12 @@ import { withdrawnReason } from "./withdrawn.js";
 import { ccdAccount, createCcdVerifier } from "./ccd-operator.js";
 import { publishedVariant } from "./variants.js";
 import { EXAM_COUNTS, EXAM_SCENARIOS } from "./catalog.js";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { BASE } from "../x402-seller.js";
 import { CHAINS, DAILY_LIMIT as ATTEST_DAILY_LIMIT, agentControl, createAttester, createChains, feedbackFile, hashOf, isOperatorOf, parseTarget, publishMessage } from "./erc8004.js";
 import { createSasAttester, isSolanaAddress, ownerSigned, publishMessage as sasMessage, DAILY_LIMIT as SAS_DAILY_LIMIT } from "./sas.js";
 const SAS_SENDING_MS = 5 * 60 * 1000;
+const SAS_MIN_LEFT_MS = 10 * 60 * 1000;
 
 const DAY = 86400;
 export const VALID_DAYS = 30;
@@ -828,7 +829,8 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     const b = req.body || {};
     const t = sasTarget(b);
     if (t.error) return res.status(t.status).json({ error: t.error });
-    if (Date.parse(r.finished_at) < now() - VALID_DAYS * DAY * 1000) return res.status(409).json({ error: `this result is older than ${VALID_DAYS} days: sit the exam again and put the new result on the agent` });
+    // A record that would end within SAS_MIN_LEFT_MS (or already has, by the time the transaction lands) is refused.
+    if (Date.parse(r.finished_at) < now() - VALID_DAYS * DAY * 1000 + SAS_MIN_LEFT_MS) return res.status(409).json({ error: `this result is (almost) ${VALID_DAYS} days old: sit the exam again and put the new result on the agent` });
     if (!isAddress(String(r.operator))) return res.status(409).json({ error: "this result's operator is a Concordium account: putting it on a Metaplex agent needs an EVM operator wallet" });
     const operator = getAddress(r.operator);
     const message = sasMessage({ resultId: r.id, cluster: sasAttester.cluster, asset: t.asset, operator, owner: t.owner, date: today(now()) });
@@ -839,29 +841,37 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     const before = await store.get(key);
     if (before?.attestation) return res.json(sasPublication(r, { asset: t.asset, owner: before.owner }, before));
     let owner;
+    let ownerTimer;
     try {
-      owner = await Promise.race([sasAttester.ownerOf(t.asset), new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("no answer in time"), { rpc: true })), 20000))]);
+      owner = await Promise.race([sasAttester.ownerOf(t.asset), new Promise((_, rej) => { ownerTimer = setTimeout(() => rej(Object.assign(new Error("no answer in time"), { rpc: true })), 20000); })]);
     } catch (err) {
       const notAsset = /no such account|not a Metaplex Core asset/.test(String(err?.message));
       return res.status(notAsset ? 404 : 503).json({ error: notAsset ? `no Metaplex Core asset ${t.asset} on Solana ${sasAttester.cluster}` : `Solana ${sasAttester.cluster} could not be read (${String(err?.message || err).slice(0, 80)}); try again` });
+    } finally {
+      clearTimeout(ownerTimer);
     }
     if (owner !== t.owner) {
       usage.record("sas", { req, operator, status: 403 });
       return res.status(403).json({ error: `asset ${t.asset} is owned by ${owner}, not by ${t.owner}` });
     }
-    // One send at a time per result and agent. A claim older than SAS_SENDING_MS is from a send that never finished
-    // (a crash or a redeploy): it is taken over, so the pair is never blocked for good.
+    // One send at a time per result and agent. A claim is taken over only when its send failed, or when it is older
+    // than SAS_SENDING_MS (a send that never finished: a crash or a redeploy), so the pair is never blocked for good.
+    // Each claim has its own id, and taking one over is a set-once on that id: of several requests that find the same
+    // failed or stale claim, exactly one goes on and sends.
     const sendKey = `${key}:sending`;
-    const claim = { at: new Date(now()).toISOString() };
+    const claim = { at: new Date(now()).toISOString(), id: randomUUID() };
     let claimed = await store.setOnce(sendKey, claim);
     if (!claimed) {
       const s = await store.get(sendKey);
-      if (before?.failed || !s || Date.parse(s.at) < now() - SAS_SENDING_MS) { await store.set(sendKey, claim); claimed = true; }
+      if (!s) claimed = await store.setOnce(sendKey, claim);
+      else if ((before?.failed && (before.claim === s.id || !before.claim)) || Date.parse(s.at) < now() - SAS_SENDING_MS) {
+        if (await store.setOnce(`${sendKey}:taken:${s.id || s.at}`, claim)) { await store.set(sendKey, claim); claimed = true; }
+      }
     }
     if (!claimed) return res.status(409).json({ error: "this result is being put on that agent already; ask again in a minute" });
     // Counted only for a send that really starts.
     if ((await store.incr(`sas-day:${today(now())}`, DAY)) > SAS_DAILY_LIMIT) {
-      await store.set(sendKey, { at: new Date(0).toISOString() });
+      await store.set(sendKey, { at: new Date(0).toISOString(), id: randomUUID() });
       return res.status(429).json({ error: `at most ${SAS_DAILY_LIMIT} results go on chain a day; try again tomorrow` });
     }
     const bytes = sasResultBytes(r);
@@ -879,7 +889,8 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
       log.info?.(`[exam] ${r.id} on Metaplex agent ${t.asset} (${sasAttester.cluster}): ${out.attestation}`);
       res.json(sasPublication(r, t, done));
     } catch (err) {
-      await store.set(key, { failed: String(err?.message || err).slice(0, 200), at: new Date(now()).toISOString() });
+      // Never over a record that is there (written by a send that finished meanwhile).
+      if (!(await store.get(key))?.attestation) await store.set(key, { failed: String(err?.message || err).slice(0, 200), at: new Date(now()).toISOString(), claim: claim.id });
       log.error?.(`[exam] ${r.id} on Metaplex agent ${t.asset} failed: ${err?.message}`);
       res.status(502).json({ error: `the attestation was not written: ${String(err?.message || err).slice(0, 200)}` });
     }
