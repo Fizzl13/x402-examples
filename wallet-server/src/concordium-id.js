@@ -58,11 +58,13 @@ export function friendlyName(firstName) {
 // The facts verified account statements establish, as of `now` (the same rules as x402 Doctor's lib/concordium-proof.js).
 export function factsOf(statements, now = Date.now()) {
   const facts = new Set();
-  const adultBy = new Date(now);
-  adultBy.setUTCFullYear(adultBy.getUTCFullYear() - 18);
-  adultBy.setUTCDate(adultBy.getUTCDate() + 1);
+  // The exclusive dob bound for "18 or older today" (Concordium ranges are lower <= value < upper): tomorrow's date with
+  // its year minus 18, compared as a YYYYMMDD string (the SDK's addMinimumAge(18)). Subtracting the years first with
+  // Date would roll 29 February over to 1 March and count someone born on 1 March as 18 a day early.
+  const next = ymd(new Date(now + 24 * 3600 * 1000));
+  const adultBound = `${String(Number(next.slice(0, 4)) - 18).padStart(4, "0")}${next.slice(4)}`;
   for (const s of statements ?? []) {
-    if (s?.type === "AttributeInRange" && s.attributeTag === "dob" && /^\d{8}$/.test(String(s.upper)) && String(s.upper) <= ymd(adultBy)) facts.add("adult");
+    if (s?.type === "AttributeInRange" && s.attributeTag === "dob" && /^\d{8}$/.test(String(s.upper)) && String(s.upper) <= adultBound) facts.add("adult");
     if (s?.type === "AttributeInSet" && Array.isArray(s.set) && s.set.length && s.set.every((c) => EU.has(String(c).toUpperCase()))) {
       if (s.attributeTag === "countryOfResidence") facts.add("eu-residence");
       if (s.attributeTag === "nationality") facts.add("eu-nationality");

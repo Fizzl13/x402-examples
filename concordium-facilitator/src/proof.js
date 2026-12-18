@@ -29,22 +29,40 @@ export const EMBARGOED = ['CU', 'IR', 'KP'];
 export const challengeFor = (network, origin, payTo) => crypto.createHash('sha256').update(`concordium-x402-seller-proof:v1|${network}|${origin}|${payTo}`).digest('hex');
 
 const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
-// The facts a set of verified account-credential statements establishes, as of `now`.
-export function factsOf(statements, now = Date.now()) {
+const shiftDays = (yyyymmdd, days) => ymd(new Date(Date.UTC(+yyyymmdd.slice(0, 4), +yyyymmdd.slice(4, 6) - 1, +yyyymmdd.slice(6, 8) + days)));
+// A(day): the exclusive dob upper bound that means "18 or older on day" (Concordium ranges are lower <= value < upper):
+// the day after `day`, its year minus 18, month and day kept. The same value as the SDK's addMinimumAge(18). It can read
+// YYYY0229 in a year without 29 February; bounds compare as YYYYMMDD strings, so that is fine. (Subtracting the years
+// first with Date rolls 29 February over to 1 March and admits someone a day early.)
+export const adultBound = (day) => { const next = shiftDays(day, 1); return `${String(+next.slice(0, 4) - 18).padStart(4, '0')}${next.slice(4)}`; };
+const sameSet = (set, want) => Array.isArray(set) && set.length === want.length && want.every((c) => set.map((x) => String(x).toUpperCase()).includes(c));
+// The facts a set of verified account-credential statements establishes, as of `now` (its UTC day D).
+// strict (buyer proofs, x402#4767 concordium-buyer-proof "Facts"): the parameters are fixed so a statement reveals
+// nothing beyond its fact: dob in [18000101, U) with A(D - 31 days) <= U <= A(D); idDocExpiresAt in [L, 99991231) with
+// D <= L <= D + 31 days; the residence/nationality set exactly the 27 EU member states; the embargo sets exactly CU, IR, KP.
+// Not strict (a seller's own proof, served for its badge for as long as it holds): any older dob bound, any subset of
+// the EU, any set that covers the embargo list.
+export function factsOf(statements, now = Date.now(), { strict = false } = {}) {
   const facts = new Set();
-  const adultBy = new Date(now);
-  adultBy.setUTCFullYear(adultBy.getUTCFullYear() - 18);
-  adultBy.setUTCDate(adultBy.getUTCDate() + 1); // dob strictly before this day: 18 or older today
+  const day = ymd(new Date(now));
+  const maxUpper = adultBound(day);
+  const minUpper = adultBound(shiftDays(day, -31));
+  const maxLower = shiftDays(day, 31);
+  const isDate = (v) => /^\d{8}$/.test(String(v));
   for (const s of statements || []) {
-    if (s?.type === 'AttributeInRange' && s.attributeTag === 'dob' && /^\d{8}$/.test(String(s.upper)) && String(s.upper) <= ymd(adultBy)) facts.add('adult');
-    if (s?.type === 'AttributeInSet' && Array.isArray(s.set) && s.set.length && s.set.every((c) => EU.has(String(c).toUpperCase()))) {
+    if (s?.type === 'AttributeInRange' && s.attributeTag === 'dob' && isDate(s.upper) && String(s.upper) <= maxUpper
+      && (!strict || (String(s.lower) === '18000101' && String(s.upper) >= minUpper))) facts.add('adult');
+    if (s?.type === 'AttributeInSet' && Array.isArray(s.set) && s.set.length
+      && (strict ? sameSet(s.set, [...EU]) : s.set.every((c) => EU.has(String(c).toUpperCase())))) {
       if (s.attributeTag === 'countryOfResidence') facts.add('eu-residence');
       if (s.attributeTag === 'nationality') facts.add('eu-nationality');
     }
     // The document was valid on the day the proof was made (its lower bound); still valid today if that is today or later.
-    if (s?.type === 'AttributeInRange' && s.attributeTag === 'idDocExpiresAt' && String(s.lower) >= ymd(new Date(now))) facts.add('id-document-valid');
+    if (s?.type === 'AttributeInRange' && s.attributeTag === 'idDocExpiresAt' && isDate(s.lower) && String(s.lower) >= day
+      && (!strict || (String(s.upper) === '99991231' && String(s.lower) <= maxLower))) facts.add('id-document-valid');
   }
-  const outside = (tag) => (statements || []).some((s) => s?.type === 'AttributeNotInSet' && s.attributeTag === tag && Array.isArray(s.set) && EMBARGOED.every((c) => s.set.map((x) => String(x).toUpperCase()).includes(c)));
+  const outside = (tag) => (statements || []).some((s) => s?.type === 'AttributeNotInSet' && s.attributeTag === tag && Array.isArray(s.set)
+    && (strict ? sameSet(s.set, EMBARGOED) : EMBARGOED.every((c) => s.set.map((x) => String(x).toUpperCase()).includes(c))));
   if (outside('nationality') && outside('countryOfResidence')) facts.add('outside-embargo');
   return [...facts].sort();
 }
@@ -76,7 +94,7 @@ const credIdsOf = (info) => Object.values(info?.accountCredentials || {})
 const notAnswered = (err) => isTransient(err) || err?.code === 4 || err?.code === 'DEADLINE_EXCEEDED' || /deadline exceeded|timed? ?out|ETIMEDOUT/i.test(String(err?.message ?? err ?? ''));
 const unavailable = (what, err) => ({ status: 'unavailable', reason: `${what} could not be checked right now: the Concordium node did not answer (${String(err?.message || err).slice(0, 120)}); it is checked again on the next request` });
 
-async function checkPresentation({ vp, challenge, account, node, verify, now, whose }) {
+async function checkPresentation({ vp, challenge, account, node, verify, now, whose, strict = false }) {
   if (String(vp?.presentationContext || '').toLowerCase() !== challenge) return { status: 'invalid', reason: `the presentation was not made for this ${whose}` };
   const creds = vp.verifiableCredential || [];
   if (creds.length !== 1 || !String(creds[0]?.credentialSubject?.id || '').includes(':cred:')) return { status: 'invalid', reason: 'expected one account credential' };
@@ -100,7 +118,7 @@ async function checkPresentation({ vp, challenge, account, node, verify, now, wh
     }
   }
   const statements = (verified.credentialStatements || []).flatMap((c) => c?.statement || []);
-  const facts = factsOf(statements, now());
+  const facts = factsOf(statements, now(), { strict });
   const issuer = String(creds[0].issuer || '').split(':idp:')[1];
   return { status: 'verified', facts, issuer: issuer !== undefined ? Number(issuer) : null, credential, created: vp.proof?.created ?? null };
 }
@@ -241,7 +259,7 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
     const hit = cache.get(key);
     let r = hit && now() - hit.at < ttlMs ? hit.result : null;
     if (!r) {
-      r = await checkPresentation({ vp: file.presentation, challenge: buyerChallengeFor(networkName, payer), account: payer, node, verify, now, whose: 'paying account' });
+      r = await checkPresentation({ vp: file.presentation, challenge: buyerChallengeFor(networkName, payer), account: payer, node, verify, now, whose: 'paying account', strict: true });
       if (r.status === 'verified') {
         if (cache.size >= max) cache.delete(cache.keys().next().value);
         cache.set(key, { at: now(), result: r });
@@ -401,7 +419,7 @@ export function createCrossNetworkBuyerCheck({ network, origin, node, verify = (
     const hit = cache.get(key);
     let r = hit && now() - hit.at < ttlMs ? hit.result : null;
     if (!r) {
-      r = await checkPresentation({ vp: file.presentation, challenge: buyerChallengeV2For(networkName, site, payer.network, address), account: null, node, verify, now, whose: 'seller and paying address' });
+      r = await checkPresentation({ vp: file.presentation, challenge: buyerChallengeV2For(networkName, site, payer.network, address), account: null, node, verify, now, whose: 'seller and paying address', strict: true });
       if (r.status === 'verified') {
         if (cache.size >= max) cache.delete(cache.keys().next().value);
         cache.set(key, { at: now(), result: r });
