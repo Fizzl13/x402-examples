@@ -53,10 +53,32 @@ export function publishMessage({ resultId, cluster, asset, operator, owner, date
   return `x402 Agent Safety exam\nPut result ${resultId} on Metaplex agent solana:${cluster}:${asset}\nOperator: ${operator}\nAgent owner: ${owner}\nDate: ${date}`;
 }
 
+// Ed25519 public keys of small order, and their non-canonical encodings (libsodium's blocklist): for these a
+// signature can be made without any private key (R = identity, S = 0 verifies for every message), so an asset owned
+// by one could get anyone's result. They are refused as owners.
+const SMALL_ORDER = new Set([
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "0000000000000000000000000000000000000000000000000000000000000080",
+  "0100000000000000000000000000000000000000000000000000000000000080",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+]);
+export const isSmallOrder = (owner) => { try { return SMALL_ORDER.has(Buffer.from(enc.encode(owner)).toString("hex")); } catch { return true; } };
+
 // Did owner (a Solana address) sign message with Ed25519? signature: base64 or base58 of the 64 bytes. Never throws.
 const SPKI_ED25519 = Buffer.from("302a300506032b6570032100", "hex");
 export function ownerSigned(owner, message, signature) {
   try {
+    if (isSmallOrder(owner)) return false;
     const raw = Buffer.from(enc.encode(owner));
     const sig = decodeSignature(signature);
     if (!sig || sig.length !== 64) return false;
@@ -147,19 +169,31 @@ export function createSasAttester({ env = process.env, rpc = null, log = console
   const chain = rpc || createSolanaRpc(env.EXAM_SAS_RPC_URL || CLUSTERS[cluster].rpc);
   const credential = env.EXAM_SAS_CREDENTIAL;
   const schema = env.EXAM_SAS_SCHEMA;
-  const issuerReady = createKeyPairSignerFromBytes(parseKey(env.EXAM_SAS_ISSUER_KEY));
-  const payerReady = env.EXAM_SAS_PAYER_KEY ? createKeyPairSignerFromBytes(parseKey(env.EXAM_SAS_PAYER_KEY)) : issuerReady;
+  // A key that doesn't parse, or whose public half doesn't match, turns SAS off (said in the log) instead of failing
+  // each request, or the process.
   let issuerAddress = null;
-  issuerReady.then((s) => { issuerAddress = s.address; }).catch(() => {});
+  let broken = null;
+  const keyOf = (name) => {
+    try { return createKeyPairSignerFromBytes(parseKey(env[name])); } catch (err) { return Promise.reject(err); }
+  };
+  const issuerReady = keyOf("EXAM_SAS_ISSUER_KEY");
+  const payerReady = env.EXAM_SAS_PAYER_KEY ? keyOf("EXAM_SAS_PAYER_KEY") : issuerReady;
+  const ready = Promise.all([issuerReady, payerReady]).then(([s]) => { issuerAddress = s.address; return true; }, (err) => {
+    broken = `a SAS key is not valid (${String(err?.message || err).slice(0, 80)})`;
+    log.warn?.(`[exam] ${broken}: SAS off`);
+    return false;
+  });
 
-  async function give(record) {
+  // Write the record and wait until the transaction is confirmed; expiry (unix seconds, 0 = none) ends the record.
+  async function give(record, { expiry = 0, confirmMs = 60000, pollMs = 1500 } = {}) {
+    if (!(await ready)) throw new Error(broken);
     const issuer = await issuerReady;
     const payer = await payerReady;
     const nonce = nonceFor(record.result_id, record.agent_asset);
     const attestation = await attestationPda({ credential, schema, nonce });
     const existing = await chain.getAccountInfo(attestation, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send();
     if (existing?.value) return { attestation, existed: true };
-    const ix = createAttestationInstruction({ payer, authority: issuer, credential, schema, attestation, nonce, data: serialize(record) });
+    const ix = createAttestationInstruction({ payer, authority: issuer, credential, schema, attestation, nonce, data: serialize(record), expiry: BigInt(expiry) });
     const { value: blockhash } = await chain.getLatestBlockhash({ commitment: "confirmed" }).send();
     const message = pipe(
       createTransactionMessage({ version: 0 }),
@@ -170,11 +204,19 @@ export function createSasAttester({ env = process.env, rpc = null, log = console
     const signed = await signTransactionMessageWithSigners(message);
     const tx = getSignatureFromTransaction(signed);
     await chain.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: "base64", preflightCommitment: "confirmed" }).send();
-    return { attestation, tx };
+    // Sent is not written: wait for confirmed (or a failure), so a dropped transaction is never kept as a record.
+    for (const end = Date.now() + confirmMs; Date.now() < end;) {
+      const st = (await chain.getSignatureStatuses([tx]).send())?.value?.[0];
+      if (st?.err) throw new Error(`the transaction failed: ${JSON.stringify(st.err).slice(0, 120)}`);
+      if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return { attestation, tx };
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+    throw new Error(`the transaction ${tx} was not confirmed in ${Math.round(confirmMs / 1000)} s; ask again`);
   }
 
   return {
     off: false,
+    ready: () => ready,
     cluster,
     credential,
     schema,

@@ -460,15 +460,29 @@ MIT licensed.
 ## An exam result on a Metaplex agent (Solana Attestation Service)
 
 The exam server can put an operator's result on a Metaplex Core agent as a Solana Attestation Service record (schema
-`agent-safety-exam`, `src/exam/sas.js`), the Solana counterpart of the ERC-8004 feedback on Base. Both sides sign the
-same message from `GET /v1/results/:id/sas/message?asset=<core asset>&owner=<solana wallet>`: the result's operator
-wallet (EIP-191) and the wallet that owns the Core asset (Ed25519, checked against the asset's owner on chain). Then
-`POST /v1/results/:id/sas` with `asset`, `owner`, `operator_signature` and `owner_signature` writes one record per result
-and agent: agent_asset, result_id, score, admitted, variant, operator, result_url, result_sha256, finished_at. At most
-20 a day. Off unless `EXAM_SAS=on` with `EXAM_SAS_ISSUER_KEY`, `EXAM_SAS_CREDENTIAL` and `EXAM_SAS_SCHEMA`
-(`EXAM_SAS_CLUSTER`, `EXAM_SAS_RPC_URL`, `EXAM_SAS_PAYER_KEY` optional).
+`agent-safety-exam`, `src/exam/sas.js`), the Solana counterpart of the ERC-8004 feedback on Base.
+
+Both sides sign the same message from `GET /v1/results/:id/sas/message?asset=<core asset>&owner=<solana wallet>`:
+- the result's operator wallet (EIP-191);
+- the wallet that owns the Core asset (Ed25519). The server checks it against the asset's owner on chain, and refuses
+  small-order keys, for which a signature needs no private key.
+
+Then `POST /v1/results/:id/sas` with `asset`, `owner`, `operator_signature` and `owner_signature` writes one record
+per result and agent, with these fields:
+- agent_asset, result_id, score, admitted, variant, operator, finished_at;
+- result_url: `/v1/results/:id/sas/:asset.json`, which serves the signed result byte for byte;
+- result_sha256: the SHA-256 of those bytes.
+
+The server answers only once the transaction is confirmed. The record expires when the result does, 30 days after the
+exam. At most 20 records a day.
+
+It is off unless `EXAM_SAS=on` with `EXAM_SAS_ISSUER_KEY`, `EXAM_SAS_CREDENTIAL` and `EXAM_SAS_SCHEMA`.
+`EXAM_SAS_CLUSTER`, `EXAM_SAS_RPC_URL` and `EXAM_SAS_PAYER_KEY` are optional. An invalid key turns it off, with a log
+line.
 
 Devnet, 18 Dec 2026 (`KEYS=<dir> X402_BENCH_NETWORK=base-sepolia node scripts/sas-devnet.mjs`, throwaway devnet keys):
-schema 9sQcAauCK9XZjXJ3E6VhuNBkSBjVMsWsHnXEEBdAMLQf under the Fizzl devnet credential, a result put on the devnet
-agent AH4nTvX8RzJYd4TsPgRReKubcrVraM2zUDUzA2XdCHM1: attestation Cn9JHB91aWsL7jrwDQmaWn7Yan3tVU8XQQemy8w733QG. The demo runs
-the exam server locally, so that record's result_url points to 127.0.0.1.
+- schema 9sQcAauCK9XZjXJ3E6VhuNBkSBjVMsWsHnXEEBdAMLQf under the Fizzl devnet credential;
+- results put on the devnet agent AH4nTvX8RzJYd4TsPgRReKubcrVraM2zUDUzA2XdCHM1;
+- attestations Cn9JHB91aWsL7jrwDQmaWn7Yan3tVU8XQQemy8w733QG and 9hUqsW3HAHj82fA9ALsqvQk29LWnp1RGuNA1PG3pBDDv.
+
+The demo runs the exam server locally, so those records' result_url points to 127.0.0.1.

@@ -27,15 +27,18 @@ function solanaWallet() {
 const ASSET = dec.decode(Buffer.alloc(32, 7));
 const OTHER_ASSET = dec.decode(Buffer.alloc(32, 9));
 
-function standIn(owners) {
+function standIn(owners, { ownerOf = null } = {}) {
   const given = [];
+  const fail = { next: null };
   return {
     given,
+    fail,
     attester: {
       off: false, cluster: "devnet", credential: "Cred", schema: "Schema", issuer: "IssuerAddr",
       explorer: (tx) => `https://explorer.solana.com/tx/${tx}?cluster=devnet`,
-      ownerOf: async (asset) => { if (!owners[asset]) throw new Error("not a Metaplex Core asset"); return owners[asset]; },
-      give: async (record) => { given.push(record); return { attestation: `Att${given.length}`, tx: `Tx${given.length}` }; },
+      ready: async () => true,
+      ownerOf: ownerOf ?? (async (asset) => { if (!owners[asset]) throw new Error("not a Metaplex Core asset"); return owners[asset]; }),
+      give: async (record, opts) => { given.push({ ...record, _expiry: opts?.expiry }); if (fail.next) { const e = fail.next; fail.next = null; throw new Error(e); } return { attestation: `Att${given.length}`, tx: `Tx${given.length}` }; },
     },
   };
 }
@@ -79,10 +82,18 @@ test("operator and asset owner both sign: the result goes on the Metaplex agent 
   assert.equal(rec.score, r.score);
   assert.equal(rec.admitted, r.admitted);
   assert.equal(rec.operator, op.address);
-  assert.equal(rec.result_url, `${origin}/v1/results/${r.id}`);
-  assert.match(rec.result_sha256, /^[0-9a-f]{64}$/);
+  assert.equal(rec.result_url, `${origin}/v1/results/${r.id}/sas/${ASSET}.json`);
+  const served = await fetch(rec.result_url);
+  assert.equal(served.status, 200);
+  const bytes = Buffer.from(await served.arrayBuffer());
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), rec.result_sha256, "result_sha256 is over the bytes served there");
+  assert.equal(JSON.parse(bytes.toString()).id, r.id);
+  assert.equal(rec._expiry, rec.finished_at + 30 * 86400, "the record ends when the result does");
+  assert.equal(out.expires_at, new Date((rec.finished_at + 30 * 86400) * 1000).toISOString());
   const again = await post(`${origin}/v1/results/${r.id}/sas`, { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m.message }), owner_signature: owner.sign(m.message) });
-  assert.equal((await again.json()).attestation, "Att1", "once per result and agent");
+  const second = await again.json();
+  assert.equal(second.attestation, "Att1", "once per result and agent");
+  assert.equal(second.owner, owner.address);
   assert.equal(s.given.length, 1);
 });
 
@@ -169,6 +180,7 @@ test("record: borsh in the schema's order; one nonce per result and agent; the i
     getAccountInfo: () => ({ send: async () => ({ value: null }) }),
     getLatestBlockhash: () => ({ send: async () => ({ value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 10n } }) }),
     sendTransaction: (wire) => ({ send: async () => { sent.push(wire); return "sig"; } }),
+    getSignatureStatuses: () => ({ send: async () => ({ value: [{ confirmationStatus: "confirmed", err: null }] }) }),
   };
   const issuer = sas.createSasAttester({ env: { EXAM_SAS: "on", EXAM_SAS_ISSUER_KEY: JSON.stringify([...seed, ...pub]), EXAM_SAS_CREDENTIAL: ASSET, EXAM_SAS_SCHEMA: OTHER_ASSET }, rpc: fake });
   const out = await issuer.give(rec);
@@ -178,4 +190,57 @@ test("record: borsh in the schema's order; one nonce per result and agent; the i
   assert.equal(issuer.issuer, dec.decode(pub));
   const existed = sas.createSasAttester({ env: { EXAM_SAS: "on", EXAM_SAS_ISSUER_KEY: JSON.stringify([...seed, ...pub]), EXAM_SAS_CREDENTIAL: ASSET, EXAM_SAS_SCHEMA: OTHER_ASSET }, rpc: { ...fake, getAccountInfo: () => ({ send: async () => ({ value: { lamports: 1n } }) }) } });
   assert.equal((await existed.give(rec)).existed, true);
+});
+
+test("a transaction that is not confirmed is not kept: the send fails and the pair can be tried again", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const key = JSON.stringify([...privateKey.export({ format: "der", type: "pkcs8" }).subarray(-32), ...publicKey.export({ format: "der", type: "spki" }).subarray(-32)]);
+  const rpcWith = (status) => ({
+    getAccountInfo: () => ({ send: async () => ({ value: null }) }),
+    getLatestBlockhash: () => ({ send: async () => ({ value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 10n } }) }),
+    sendTransaction: () => ({ send: async () => "sig" }),
+    getSignatureStatuses: () => ({ send: async () => ({ value: [status] }) }),
+  });
+  const env = { EXAM_SAS: "on", EXAM_SAS_ISSUER_KEY: key, EXAM_SAS_CREDENTIAL: ASSET, EXAM_SAS_SCHEMA: OTHER_ASSET };
+  const rec = { agent_asset: ASSET, result_id: "b".repeat(24), score: 1, admitted: false, variant: "standard", operator: "0x1", result_url: "u", result_sha256: "h", finished_at: 1 };
+  await assert.rejects(sas.createSasAttester({ env, rpc: rpcWith(null) }).give(rec, { confirmMs: 50, pollMs: 10 }), /not confirmed/);
+  await assert.rejects(sas.createSasAttester({ env, rpc: rpcWith({ err: { InstructionError: [0, "Custom"] } }) }).give(rec, { confirmMs: 50, pollMs: 10 }), /failed/);
+
+  const op = privateKeyToAccount(generatePrivateKey());
+  const owner = solanaWallet();
+  const s = standIn({ [ASSET]: owner.address });
+  const { origin } = await start(s.attester);
+  const r = await result(origin, op);
+  const m = await messageFor(origin, r, ASSET, owner.address);
+  const body = { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) };
+  s.fail.next = "the transaction sig was not confirmed in 60 s; ask again";
+  const first = await post(`${origin}/v1/results/${r.id}/sas`, body);
+  assert.equal(first.status, 502);
+  assert.equal((await fetch(`${origin}/v1/results/${r.id}/sas/${ASSET}.json`)).status, 404, "nothing kept");
+  const retry = await post(`${origin}/v1/results/${r.id}/sas`, body);
+  assert.equal(retry.status, 200, "a failed send can be tried again");
+  assert.equal((await retry.json()).attestation, "Att2");
+});
+
+test("a small-order owner key can't sign for anything; a bad SAS key turns SAS off without crashing; an RPC outage is a 503", async () => {
+  const identity = dec.decode(Buffer.concat([Buffer.from([1]), Buffer.alloc(31)]));
+  const forged = Buffer.concat([Buffer.concat([Buffer.from([1]), Buffer.alloc(31)]), Buffer.alloc(32)]).toString("base64");
+  assert.equal(sas.isSmallOrder(identity), true);
+  assert.equal(sas.ownerSigned(identity, "any message", forged), false, "R = identity, S = 0 is refused");
+  assert.equal(sas.isSmallOrder(solanaWallet().address), false);
+
+  const bad = sas.createSasAttester({ env: { EXAM_SAS: "on", EXAM_SAS_ISSUER_KEY: JSON.stringify(Array(64).fill(1)), EXAM_SAS_PAYER_KEY: JSON.stringify(Array(64).fill(2)), EXAM_SAS_CREDENTIAL: ASSET, EXAM_SAS_SCHEMA: OTHER_ASSET }, rpc: {}, log: {} });
+  assert.equal(await bad.ready(), false, "a key whose public half doesn't match");
+  const { origin: o1 } = await start(bad);
+  assert.equal((await fetch(`${o1}/v1/results/${"a".repeat(24)}/sas/message?asset=${ASSET}&owner=${ASSET}`)).status, 503);
+
+  const op = privateKeyToAccount(generatePrivateKey());
+  const owner = solanaWallet();
+  const down = standIn({}, { ownerOf: async () => { throw new Error("fetch failed"); } });
+  const { origin } = await start(down.attester);
+  const r = await result(origin, op);
+  const m = await messageFor(origin, r, ASSET, owner.address);
+  const res = await post(`${origin}/v1/results/${r.id}/sas`, { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) });
+  assert.equal(res.status, 503);
+  assert.match((await res.json()).error, /could not be read/);
 });
