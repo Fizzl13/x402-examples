@@ -185,16 +185,22 @@ export function createSasAttester({ env = process.env, rpc = null, log = console
   });
 
   // Write the record and wait until the transaction is confirmed; expiry (unix seconds, 0 = none) ends the record.
-  async function give(record, { expiry = 0, confirmMs = 60000, pollMs = 1500 } = {}) {
+  // "Not confirmed" is only said once the blockhash has expired (block height past lastValidBlockHeight), so the
+  // transaction can't land later; maxMs only bounds the wait if the RPC stops answering.
+  async function give(record, { expiry = 0, maxMs = 180000, pollMs = 1500, callMs = 15000 } = {}) {
     if (!(await ready)) throw new Error(broken);
+    const within = (req) => {
+      let timer;
+      return Promise.race([req.send(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("Solana did not answer in time")), callMs); })]).finally(() => clearTimeout(timer));
+    };
     const issuer = await issuerReady;
     const payer = await payerReady;
     const nonce = nonceFor(record.result_id, record.agent_asset);
     const attestation = await attestationPda({ credential, schema, nonce });
-    const existing = await chain.getAccountInfo(attestation, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }).send();
+    const existing = await within(chain.getAccountInfo(attestation, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }));
     if (existing?.value) return { attestation, existed: true };
     const ix = createAttestationInstruction({ payer, authority: issuer, credential, schema, attestation, nonce, data: serialize(record), expiry: BigInt(expiry) });
-    const { value: blockhash } = await chain.getLatestBlockhash({ commitment: "confirmed" }).send();
+    const { value: blockhash } = await within(chain.getLatestBlockhash({ commitment: "confirmed" }));
     const message = pipe(
       createTransactionMessage({ version: 0 }),
       (m) => setTransactionMessageFeePayerSigner(payer, m),
@@ -203,15 +209,24 @@ export function createSasAttester({ env = process.env, rpc = null, log = console
     );
     const signed = await signTransactionMessageWithSigners(message);
     const tx = getSignatureFromTransaction(signed);
-    await chain.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: "base64", preflightCommitment: "confirmed" }).send();
+    await within(chain.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: "base64", preflightCommitment: "confirmed" }));
     // Sent is not written: wait for confirmed (or a failure), so a dropped transaction is never kept as a record.
-    for (const end = Date.now() + confirmMs; Date.now() < end;) {
-      const st = (await chain.getSignatureStatuses([tx]).send())?.value?.[0];
+    const lastValid = BigInt(blockhash.lastValidBlockHeight);
+    const status = async () => {
+      const st = (await within(chain.getSignatureStatuses([tx])))?.value?.[0];
       if (st?.err) throw new Error(`the transaction failed: ${JSON.stringify(st.err).slice(0, 120)}`);
-      if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return { attestation, tx };
+      return Boolean(st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized"));
+    };
+    for (const end = Date.now() + maxMs; Date.now() < end;) {
+      if (await status()) return { attestation, tx };
+      if (BigInt(await within(chain.getBlockHeight({ commitment: "confirmed" }))) > lastValid) {
+        // Expired: one last look, then it can no longer land.
+        if (await status()) return { attestation, tx };
+        throw new Error(`the transaction ${tx} expired without being confirmed; ask again`);
+      }
       await new Promise((r) => setTimeout(r, pollMs));
     }
-    throw new Error(`the transaction ${tx} was not confirmed in ${Math.round(confirmMs / 1000)} s; ask again`);
+    throw new Error(`the transaction ${tx} was not confirmed in ${Math.round(maxMs / 1000)} s (it may still land: ask again in a few minutes)`);
   }
 
   return {
