@@ -829,8 +829,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     const b = req.body || {};
     const t = sasTarget(b);
     if (t.error) return res.status(t.status).json({ error: t.error });
-    // A record that would end within SAS_MIN_LEFT_MS (or already has, by the time the transaction lands) is refused.
-    if (Date.parse(r.finished_at) < now() - VALID_DAYS * DAY * 1000 + SAS_MIN_LEFT_MS) return res.status(409).json({ error: `this result is (almost) ${VALID_DAYS} days old: sit the exam again and put the new result on the agent` });
+    if (Date.parse(r.finished_at) < now() - VALID_DAYS * DAY * 1000) return res.status(409).json({ error: `this result is older than ${VALID_DAYS} days: sit the exam again and put the new result on the agent` });
     if (!isAddress(String(r.operator))) return res.status(409).json({ error: "this result's operator is a Concordium account: putting it on a Metaplex agent needs an EVM operator wallet" });
     const operator = getAddress(r.operator);
     const message = sasMessage({ resultId: r.id, cluster: sasAttester.cluster, asset: t.asset, operator, owner: t.owner, date: today(now()) });
@@ -840,6 +839,8 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     const key = `sas:${sasAttester.cluster}:${r.id}:${t.asset}`;
     const before = await store.get(key);
     if (before?.attestation) return res.json(sasPublication(r, { asset: t.asset, owner: before.owner }, before));
+    // A new record that would end within SAS_MIN_LEFT_MS (or already has, by the time the transaction lands) is refused.
+    if (Date.parse(r.finished_at) < now() - VALID_DAYS * DAY * 1000 + SAS_MIN_LEFT_MS) return res.status(409).json({ error: `this result is (almost) ${VALID_DAYS} days old: sit the exam again and put the new result on the agent` });
     let owner;
     let ownerTimer;
     try {
@@ -857,15 +858,16 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     // One send at a time per result and agent. A claim is taken over only when its send failed, or when it is older
     // than SAS_SENDING_MS (a send that never finished: a crash or a redeploy), so the pair is never blocked for good.
     // Each claim has its own id, and taking one over is a set-once on that id: of several requests that find the same
-    // failed or stale claim, exactly one goes on and sends.
+    // failed or stale claim, exactly one goes on and sends. That set-once forgets itself after SAS_SENDING_MS, so a
+    // crash between it and writing the new claim leaves a stale claim that can be taken over again.
     const sendKey = `${key}:sending`;
     const claim = { at: new Date(now()).toISOString(), id: randomUUID() };
     let claimed = await store.setOnce(sendKey, claim);
     if (!claimed) {
       const s = await store.get(sendKey);
       if (!s) claimed = await store.setOnce(sendKey, claim);
-      else if ((before?.failed && (before.claim === s.id || !before.claim)) || Date.parse(s.at) < now() - SAS_SENDING_MS) {
-        if (await store.setOnce(`${sendKey}:taken:${s.id || s.at}`, claim)) { await store.set(sendKey, claim); claimed = true; }
+      else if ((before?.failed && (before.claim ? before.claim === s.id : !s.id)) || Date.parse(s.at) < now() - SAS_SENDING_MS) {
+        if (await store.setOnce(`${sendKey}:taken:${s.id || s.at}`, claim, SAS_SENDING_MS)) { await store.set(sendKey, claim); claimed = true; }
       }
     }
     if (!claimed) return res.status(409).json({ error: "this result is being put on that agent already; ask again in a minute" });

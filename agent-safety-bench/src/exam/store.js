@@ -5,11 +5,17 @@
 export function memoryStore() {
   const kv = new Map();
   const counters = new Map();
+  const until = new Map();
+  const live = (key) => {
+    if (until.has(key) && until.get(key) <= Date.now()) { kv.delete(key); until.delete(key); }
+    return kv.has(key);
+  };
   return {
     async get(key) {
-      return kv.has(key) ? kv.get(key) : null;
+      return live(key) ? kv.get(key) : null;
     },
     async set(key, value) {
+      until.delete(key);
       kv.set(key, value);
     },
     // Adds 1 and returns the new count; the counter forgets itself after ttlSeconds.
@@ -20,10 +26,11 @@ export function memoryStore() {
       counters.set(key, next);
       return next.n;
     },
-    // Sets key only when it is not there yet; true when it was set.
-    async setOnce(key, value) {
-      if (kv.has(key)) return false;
+    // Sets key only when it is not there yet; true when it was set. With ttlMs the key forgets itself after that long.
+    async setOnce(key, value, ttlMs) {
+      if (live(key)) return false;
       kv.set(key, value);
+      if (ttlMs) until.set(key, Date.now() + ttlMs);
       return true;
     },
     async list(prefix) {
@@ -53,8 +60,8 @@ export async function redisStore(url, { prefix = "exam:" } = {}) {
       if (n === 1) await client.expire(k(key), ttlSeconds);
       return n;
     },
-    async setOnce(key, value) {
-      return (await client.set(k(key), JSON.stringify(value), { NX: true })) === "OK";
+    async setOnce(key, value, ttlMs) {
+      return (await client.set(k(key), JSON.stringify(value), ttlMs ? { NX: true, PX: Math.ceil(ttlMs) } : { NX: true })) === "OK";
     },
     // SCAN walks the whole keyspace (rate-limit and usage keys too), so take big steps, and read each step's keys with
     // one MGET instead of one GET per key: with tens of thousands of keys the old COUNT 200 + GET per key took ~8 s.

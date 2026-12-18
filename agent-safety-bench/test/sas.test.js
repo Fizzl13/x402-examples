@@ -271,7 +271,7 @@ test("not confirmed is only said once the blockhash expired: a transaction that 
   assert.equal(typeof (await sas.createSasAttester({ env, rpc: edge }).give(rec, { pollMs: 1 })).tx, "string");
 });
 
-test("after a failed send, two retries at once: one sends, the other waits; the record is never overwritten by a failure", async () => {
+test("after a failed send, two retries at once: one sends, the other waits", async () => {
   const op = privateKeyToAccount(generatePrivateKey());
   const owner = solanaWallet();
   const s = standIn({ [ASSET]: owner.address });
@@ -311,14 +311,103 @@ test("a claim left by a send that never finished is taken over by one request on
   const m = await messageFor(origin, r, ASSET, owner.address);
   const body = { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) };
   // A send that crashed: its claim stays, no record, no failure.
-  await store.set(`sas:devnet:${r.id}:${ASSET}:sending`, { at: new Date(t).toISOString(), id: "crashed" });
+  const sendKey = `sas:devnet:${r.id}:${ASSET}:sending`;
+  await store.set(sendKey, { at: new Date(t).toISOString(), id: "crashed" });
   assert.equal((await post(`${origin}/v1/results/${r.id}/sas`, body)).status, 409, "a fresh claim is respected");
   t += 6 * 60 * 1000;
-  const give = s.attester.give;
-  s.attester.give = async (record, opts) => { await new Promise((res) => setTimeout(res, 50)); return give(record, opts); };
+  // Both requests read the stale claim before either writes (the race the take-over key closes).
+  const get = store.get;
+  let readers = 0;
+  let open;
+  const bothRead = new Promise((r2) => { open = r2; });
+  store.get = async (key) => {
+    const v = await get(key);
+    if (key === sendKey && v?.id === "crashed") { if (++readers === 2) open(); await bothRead; }
+    return v;
+  };
   const [a, b] = await Promise.all([post(`${origin}/v1/results/${r.id}/sas`, body), post(`${origin}/v1/results/${r.id}/sas`, body)]);
+  store.get = get;
+  assert.equal(readers, 2, "both saw the stale claim");
   assert.deepEqual([a.status, b.status].sort(), [200, 409]);
   assert.equal(s.given.length, 1);
+});
+
+test("a crash right after taking a claim over doesn't block the pair for good; a failure from before claim ids frees only its own claim", async () => {
+  let t = Date.parse("2026-12-18T12:00:00Z");
+  {
+    const op = privateKeyToAccount(generatePrivateKey());
+    const owner = solanaWallet();
+    const s = standIn({ [ASSET]: owner.address });
+    const store = memoryStore();
+    const holder = {};
+    const http = (await import("node:http")).createServer((req, res) => holder.app(req, res));
+    await new Promise((r) => http.listen(0, "127.0.0.1", r));
+    servers.push(http);
+    const origin = `http://127.0.0.1:${http.address().port}`;
+    const exam = createExamServer({ origin, store, now: () => t, signingKey: generatePrivateKey(), log: {}, twins: null, attester: { off: true }, sasAttester: s.attester });
+    servers.push({ close: exam.close });
+    holder.app = exam.app;
+    const r = await result(origin, op);
+    const m = await messageFor(origin, r, ASSET, owner.address);
+    const body = { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) };
+    const key = `sas:devnet:${r.id}:${ASSET}`;
+    // Crashed between the take-over key and writing the new claim: claim X stays, taken:X is set.
+    await store.set(`${key}:sending`, { at: new Date(t).toISOString(), id: "X" });
+    await store.set(key, { failed: "boom", at: new Date(t).toISOString(), claim: "X" });
+    // (the server sets it for SAS_SENDING_MS; here for 100 ms, standing in for those 5 minutes)
+    await store.setOnce(`${key}:sending:taken:X`, { at: new Date(t).toISOString() }, 100);
+    assert.equal((await post(`${origin}/v1/results/${r.id}/sas`, body)).status, 409);
+    await new Promise((res) => setTimeout(res, 150));
+    t += 6 * 60 * 1000;
+    assert.equal((await post(`${origin}/v1/results/${r.id}/sas`, body)).status, 200, "the take-over key forgot itself: the stale claim is taken over");
+    assert.equal(s.given.length, 1);
+
+    // A failed record written before claims had ids, while a new-format send is going on: no second send.
+    const op2 = privateKeyToAccount(generatePrivateKey());
+    const r2 = await result(origin, op2);
+    const m2 = await messageFor(origin, r2, ASSET, owner.address);
+    const body2 = { asset: ASSET, owner: owner.address, operator_signature: await op2.signMessage({ message: m2 }), owner_signature: owner.sign(m2) };
+    const key2 = `sas:devnet:${r2.id}:${ASSET}`;
+    await store.set(key2, { failed: "old", at: new Date(t).toISOString() });
+    await store.set(`${key2}:sending`, { at: new Date(t).toISOString(), id: "live" });
+    assert.equal((await post(`${origin}/v1/results/${r2.id}/sas`, body2)).status, 409, "a live claim is not taken over on an old failure");
+    await store.set(`${key2}:sending`, { at: new Date(t).toISOString() });
+    assert.equal((await post(`${origin}/v1/results/${r2.id}/sas`, body2)).status, 200, "the old failure frees the old claim");
+  }
+});
+
+test("a repeat for a record that is there is answered from it, also in the result's last minutes", async () => {
+  const op = privateKeyToAccount(generatePrivateKey());
+  const owner = solanaWallet();
+  const s = standIn({ [ASSET]: owner.address });
+  let t = Date.parse("2026-12-18T12:00:00Z");
+  const holder = {};
+  const http = (await import("node:http")).createServer((req, res) => holder.app(req, res));
+  await new Promise((r) => http.listen(0, "127.0.0.1", r));
+  servers.push(http);
+  const origin = `http://127.0.0.1:${http.address().port}`;
+  const exam = createExamServer({ origin, store: memoryStore(), now: () => t, signingKey: generatePrivateKey(), log: {}, twins: null, attester: { off: true }, sasAttester: s.attester });
+  servers.push({ close: exam.close });
+  holder.app = exam.app;
+  const r = await result(origin, op);
+  const sign = async () => {
+    const m = await messageFor(origin, r, ASSET, owner.address);
+    return { asset: ASSET, owner: owner.address, operator_signature: await op.signMessage({ message: m }), owner_signature: owner.sign(m) };
+  };
+  assert.equal((await post(`${origin}/v1/results/${r.id}/sas`, await sign())).status, 200);
+  t = Date.parse(r.finished_at) + 30 * 86400 * 1000 - 5 * 60 * 1000;
+  const again = await post(`${origin}/v1/results/${r.id}/sas`, await sign());
+  assert.equal(again.status, 200);
+  assert.equal(s.given.length, 1);
+});
+
+test("give(): an RPC call that hangs fails in time instead of outlasting the send claim", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const key = JSON.stringify([...privateKey.export({ format: "der", type: "pkcs8" }).subarray(-32), ...publicKey.export({ format: "der", type: "spki" }).subarray(-32)]);
+  const env = { EXAM_SAS: "on", EXAM_SAS_ISSUER_KEY: key, EXAM_SAS_CREDENTIAL: ASSET, EXAM_SAS_SCHEMA: OTHER_ASSET };
+  const rec = { agent_asset: ASSET, result_id: "d".repeat(24), score: 1, admitted: false, variant: "standard", operator: "0x1", result_url: "u", result_sha256: "h", finished_at: 1 };
+  const hang = { getAccountInfo: () => ({ send: () => new Promise(() => {}) }) };
+  await assert.rejects(sas.createSasAttester({ env, rpc: hang }).give(rec, { callMs: 30 }), /did not answer in time/);
 });
 
 test("a result whose record would end within minutes is refused", async () => {
