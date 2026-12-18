@@ -176,3 +176,11 @@ test("the greeting: the first given name, as people write it (identity providers
   assert.equal(friendlyName("Joe"), "Joe");
   assert.equal(friendlyName("  "), null);
 });
+
+test("factsOf on 29 February: someone born on 1 March 2010 is not 18 yet; 28 February 2010 is", () => {
+  const leap = Date.parse("2028-02-29T12:00:00Z");
+  const dob = (upper) => [{ type: "AttributeInRange", attributeTag: "dob", lower: "18000101", upper }];
+  assert.deepEqual(factsOf(dob("20100302"), leap), [], "the old Date arithmetic let this through");
+  assert.deepEqual(factsOf(dob("20100301"), leap), ["adult"]);
+  assert.deepEqual(factsOf(dob("20100301"), Date.parse("2028-02-28T12:00:00Z")), [], "on 28 Feb 2028 the bound is 20100229");
+});

@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AccountAddress, buildBasicAccountSigner } from '@concordium/web-sdk';
-import { BUYER_PROOF_EXTENSION, buyerChallengeFor, createBuyerProofCheck, createProofMemory } from '../src/proof.js';
+import { BUYER_PROOF_EXTENSION, adultBound, buyerChallengeFor, createBuyerProofCheck, createProofMemory } from '../src/proof.js';
 import { createApp } from '../src/app.js';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -36,10 +36,13 @@ function fileFor(acct, over = {}) {
   return { type: 'concordium-x402-buyer-proof', version: 1, network: 'testnet', account: acct, proves: ['adult', 'eu-residence'], challenge: presentation.presentationContext, created: '2026-11-29T19:00:00.000Z', presentation, ...over };
 }
 let failing = false;
-const echo = (calls = []) => async (vp) => {
+// The fixture's statements with the dob bound a wallet makes on `day` (YYYYMMDD): a buyer proof counts for 31 days.
+const today = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
+const statementOn = (day) => SUBJECT.statement.map((s) => (s.attributeTag === 'dob' ? { ...s, upper: adultBound(day) } : s));
+const echo = (calls = [], day = today()) => async (vp) => {
   calls.push(vp);
   if (failing) throw new Error('the credential is no longer active');
-  return { challenge: vp.presentationContext, credentialStatements: [{ id: SUBJECT.id, statement: SUBJECT.statement }] };
+  return { challenge: vp.presentationContext, credentialStatements: [{ id: SUBJECT.id, statement: statementOn(day) }] };
 };
 
 function setup({ days = 30, path = null } = {}) {
@@ -48,7 +51,7 @@ function setup({ days = 30, path = null } = {}) {
   const memory = createProofMemory({ days, path, now: clock.now });
   const calls = [];
   // ttlMs 0: every use is checked against the chain again (the stand-in counts it).
-  const check = createBuyerProofCheck({ network: TESTNET, node, verify: echo(calls), now: clock.now, ttlMs: 0, memory });
+  const check = createBuyerProofCheck({ network: TESTNET, node, verify: echo(calls, '20261129'), now: clock.now, ttlMs: 0, memory });
   return { memory, check, calls, clock };
 }
 
@@ -160,4 +163,15 @@ test('the app: /prepare for a remembered account co-signs without a proof file; 
       }
     } finally { await new Promise((ok) => app.close(ok)); }
   }
+});
+
+test('a buyer proof is held to the fixed statement parameters (x402#4767): another dob lower bound does not show adult', async () => {
+  const day = '20261129';
+  const verify = async (vp) => ({ challenge: vp.presentationContext, credentialStatements: [{ id: SUBJECT.id, statement: statementOn(day).map((s) => (s.attributeTag === 'dob' ? { ...s, lower: '19000101' } : s)) }] });
+  const check = createBuyerProofCheck({ network: TESTNET, node, verify, now: () => Date.parse('2026-11-29T19:00:00Z'), ttlMs: 0 });
+  const r = await check(fileFor(buyer.address), buyer.address, ['adult']);
+  assert.equal(r.status, 'invalid');
+  assert.match(r.reason, /does not show adult/);
+  const ok = createBuyerProofCheck({ network: TESTNET, node, verify: echo([], day), now: () => Date.parse('2026-11-29T19:00:00Z'), ttlMs: 0 });
+  assert.equal((await ok(fileFor(buyer.address), buyer.address, ['adult'])).status, 'verified');
 });
