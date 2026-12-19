@@ -19,11 +19,11 @@ const STYLE = `
   :root { --bg:#020708; --panel:#0a1513; --mint:#61f5c3; --ccd:#7fb2ff; --amber:#f5b94a; --red:#ff7a7a; --text:#f4f8f7; --muted:#a8b5b2; --line:rgba(97,245,195,.28); --soft:rgba(255,255,255,.08); color-scheme: dark; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  main { max-width: 1160px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); display: grid; gap: 16px; }
-  h1 { font-size: clamp(22px, 4.5vw, 30px); line-height: 1.2; margin: 0; text-wrap: balance; }
+  main { max-width: 1160px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  h1 { font-size: clamp(22px, 4.5vw, 30px); line-height: 1.2; margin: 0; text-wrap: balance; overflow-wrap: anywhere; }
   .chain { display: inline-block; vertical-align: middle; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; border: 1px solid; margin-left: 6px; }
   .chain-mainnet { color: var(--mint); border-color: var(--mint); } .chain-testnet { color: var(--amber); border-color: var(--amber); }
-  p { margin: 0; color: var(--muted); }
+  p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
   a { color: var(--mint); text-decoration: none; } a:hover { text-decoration: underline; }
   form { display: flex; gap: 8px; flex-wrap: wrap; }
   input[type=search] { flex: 1 1 320px; min-width: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font: inherit; }
