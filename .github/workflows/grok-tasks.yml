@@ -6,7 +6,7 @@ name: grok-tasks
 
 on:
   schedule:
-    # Only A on a schedule: its tool calls feed the mail drafts and the Trust Index. B, D, F and H are reports the owner
+    # A, V and E on a schedule (A's tool calls feed the mail drafts and the Trust Index). B, D, F and H are reports the owner
     # only reads, so he runs them in the Grok app (part of his subscription); here they still run by hand.
     - cron: "41 17 * * *"    # A: x402 scan, daily
     - cron: "53 9 * * 3"     # V: does an AI that knows nothing about us recommend us? Wednesdays

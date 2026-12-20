@@ -5,7 +5,7 @@ Read the posts of the last day from the accounts you are given: the chains and p
 Fizzl's services, to match against:
 - x402 Doctor: checks x402 payment endpoints before an agent pays (402 challenge, networks, payee, delivery).
 - presign-guard: checks what an agent is about to sign or send, on EVM, Solana, XRP Ledger, Algorand, Stellar and NEAR.
-- Fizzl Agent Wallet and Fizzl Pay: agent wallets and paying x402 endpoints from other chains.
+- Fizzl Agent Wallet, Fizzl Buy and Fizzl Pay: agent wallets, buying for agents, and paying x402 endpoints from other chains.
 - AgentFuel: rug checks and a launch feed for pump.fun tokens, for Solana trading bots.
 - Trust Index anchors: a daily record anchored on Concordium and Algorand, with post-quantum signatures.
 
