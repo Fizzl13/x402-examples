@@ -33,6 +33,12 @@ Every endpoint Grok checked (at most 8 a run) is also added to the x402 Trust In
 Doctor checks the 402 again and skips what a registry already lists, so a seller seen only on X gets a daily track
 record. The report says how many were new.
 
+When xAI can't reach Fizzl's MCP servers (a 4xx "cannot resolve Server URL", seen 17-19 Dec 2026 while both servers
+answered normally elsewhere), the task is asked once more without the MCP tools, and told that the checks are not available (so it reports
+nothing as checked): the owner still gets the report,
+which then starts with a note that the free Fizzl checks were left out (so no mail drafts or Trust Index submissions
+that run). Any other error still turns the run red.
+
 Setup: add the repository secret `XAI_API_KEY` (an API key from console.x.ai). Without it the runs do nothing.
 
 By hand: Actions → grok-tasks → Run workflow, with the task (A, B, D, F or H). Locally:

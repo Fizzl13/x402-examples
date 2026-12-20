@@ -164,6 +164,28 @@ export async function askXai(request, { key, fetch: fetchImpl = fetch, pauses = 
   }
 }
 
+// xAI's remote MCP sometimes can't reach an MCP server ("cannot resolve Server URL", 17-19 Dec 2026, while both servers
+// answered normally from elsewhere). Then the task runs once more without the MCP tools, so the owner still gets his
+// report; it says the free Fizzl checks were left out, and no mail drafts or Trust Index submissions come from it.
+export const isMcpUnreachable = (err) => /^xAI 4\d\d\b/.test(String(err?.message)) && /cannot resolve server url/i.test(String(err?.message));
+// The tools go, and the task is told so: its text asks for Fizzl's checks, which must not be reported as done.
+export const NO_CHECKS_LINE = "Fizzl's free checks are not available in this run: do not run, quote or claim any x402 Doctor or presign-guard result; say for each candidate that it was not checked.";
+export const withoutMcp = (request) => ({
+  ...request,
+  input: [...(request.input ?? []), { role: "user", content: NO_CHECKS_LINE }],
+  tools: (request.tools ?? []).filter((t) => t?.type !== "mcp"),
+});
+export const MCP_DROPPED_NOTE = "Let op: xAI kon de MCP-servers van Fizzl niet bereiken, dus dit rapport is gemaakt zonder de gratis Fizzl-checks (geen mail-concepten of Trust Index-aanvullingen deze keer).";
+export async function askWithFallback(request, opts = {}) {
+  try {
+    return { body: await askXai(request, opts), mcpDropped: false };
+  } catch (err) {
+    if (!(request.tools ?? []).some((t) => t?.type === "mcp") || !isMcpUnreachable(err)) throw err;
+    (opts.log ?? console.error)(`${err.message}; asking again without the MCP tools`);
+    return { body: await askXai(withoutMcp(request), opts), mcpDropped: true, mcpError: err.message };
+  }
+}
+
 async function main(argv) {
   const id = String(argv[0] ?? "").toUpperCase();
   const flag = (name) => argv.includes(name);
@@ -172,8 +194,9 @@ async function main(argv) {
   if (flag("--dry-run")) { console.log(JSON.stringify(request, null, 2)); return; }
   const key = process.env.XAI_API_KEY?.trim();
   if (!key) throw new Error("XAI_API_KEY is not set");
-  const body = await askXai(request, { key });
+  const { body, mcpDropped } = await askWithFallback(request, { key });
   let report = reportText(body) || "Grok gaf geen rapport terug.";
+  if (mcpDropped) report = `${MCP_DROPPED_NOTE}\n\n${report}`;
   if (TASKS[id].neutral) report = `${visibilityLine(report)}\n\n${report}`;
   const usage = usageLine(body, model);
   const failing = failedQuickChecks(body).slice(0, MAX_DRAFT_CHECKS);
