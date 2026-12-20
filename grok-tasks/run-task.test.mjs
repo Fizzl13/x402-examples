@@ -26,6 +26,12 @@ test("each task: X search from its window, only free MCP tools, the task text an
   assert.equal(buildRequest("F", { now: NOW }).tools.length, 2, "the digest only reads");
   assert.deepEqual(buildRequest("F", { now: NOW }).tools[0].excluded_x_handles, ["x402fizzl"]);
   assert.deepEqual(buildRequest("H", { now: NOW }).tools[0].allowed_x_handles, ["x402fizzl"]);
+  const e = buildRequest("E", { now: NOW });
+  assert.equal(e.tools[0].from_date, "2026-10-28", "E reads the last day");
+  assert.equal(e.tools.length, 2, "E only reads: no MCP tools");
+  assert.ok(e.tools[0].allowed_x_handles.length > 0 && e.tools[0].allowed_x_handles.length <= 20, "x_search takes at most 20 handles");
+  assert.ok(e.tools[0].allowed_x_handles.every((h) => /^[A-Za-z0-9_]{1,15}$/.test(h)), "handles without @");
+  assert.match(e.input[1].content, /Day-one chances for Fizzl/);
   assert.equal(buildRequest("A", { now: NOW }).tools[0].allowed_x_handles, undefined);
   assert.throws(() => buildRequest("Z"), /unknown task/);
 });
