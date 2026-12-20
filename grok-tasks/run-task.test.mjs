@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRequest, reportText, usageLine, failedQuickChecks, quickChecks, trustLine, visibilityLine, askXai, askWithFallback, isMcpUnreachable, withoutMcp, MCP_DROPPED_NOTE, TASKS } from "./run-task.mjs";
+import { buildRequest, reportText, usageLine, failedQuickChecks, quickChecks, trustLine, visibilityLine, askXai, askWithFallback, isMcpUnreachable, withoutMcp, MCP_DROPPED_NOTE, NO_CHECKS_LINE, TASKS } from "./run-task.mjs";
 
 const NOW = Date.parse("2026-10-29T18:00:00Z");
 
@@ -122,6 +122,7 @@ test("xAI can't reach the MCP servers: asked once more without them, with a note
   assert.equal(down.calls.length, 2);
   assert.ok(down.calls[0].tools.some((t) => t.type === "mcp"));
   assert.deepEqual(down.calls[1].tools.map((t) => t.type), ["x_search", "web_search"], "the second ask has no MCP tools");
+  assert.equal(down.calls[1].input.at(-1).content, NO_CHECKS_LINE, "and tells Grok the checks are not available");
   assert.match(logs.at(-1), /without the MCP tools/);
   assert.match(MCP_DROPPED_NOTE, /zonder de gratis Fizzl-checks/);
   // A normal answer: no fallback.
@@ -136,5 +137,7 @@ test("xAI can't reach the MCP servers: asked once more without them, with a note
   assert.equal(isMcpUnreachable(new Error('xAI 400: "cannot resolve Server URL"')), true);
   assert.equal(isMcpUnreachable(new Error('xAI 500: "MCP error"')), false, "5xx is retried by askXai, not here");
   assert.equal(isMcpUnreachable(new Error("xAI 400: \"bad request\"")), false);
+  assert.equal(isMcpUnreachable(new Error('xAI 400: {"message":"tools[2] type mcp is not supported","server_url":"https://x402-doctor.fizzl.eu/mcp"}')), false, "an error that only mentions mcp still fails the run");
+  await assert.rejects(askWithFallback(request, opts(answers([[400, { error: "tools[2]: unknown field allowed_tools for type mcp" }]]))), /xAI 400/);
   assert.deepEqual(withoutMcp({ tools: [{ type: "web_search" }, { type: "mcp" }] }).tools, [{ type: "web_search" }]);
 });

@@ -167,8 +167,14 @@ export async function askXai(request, { key, fetch: fetchImpl = fetch, pauses = 
 // xAI's remote MCP sometimes can't reach an MCP server ("cannot resolve Server URL", 17-19 Dec 2026, while both servers
 // answered normally from elsewhere). Then the task runs once more without the MCP tools, so the owner still gets his
 // report; it says the free Fizzl checks were left out, and no mail drafts or Trust Index submissions come from it.
-export const isMcpUnreachable = (err) => /^xAI 4\d\d\b/.test(String(err?.message)) && /server url|mcp/i.test(String(err?.message)) && !/^xAI 429/.test(String(err?.message));
-export const withoutMcp = (request) => ({ ...request, tools: (request.tools ?? []).filter((t) => t?.type !== "mcp") });
+export const isMcpUnreachable = (err) => /^xAI 4\d\d\b/.test(String(err?.message)) && /cannot resolve server url/i.test(String(err?.message));
+// The tools go, and the task is told so: its text asks for Fizzl's checks, which must not be reported as done.
+export const NO_CHECKS_LINE = "Fizzl's free checks are not available in this run: do not run, quote or claim any x402 Doctor or presign-guard result; say for each candidate that it was not checked.";
+export const withoutMcp = (request) => ({
+  ...request,
+  input: [...(request.input ?? []), { role: "user", content: NO_CHECKS_LINE }],
+  tools: (request.tools ?? []).filter((t) => t?.type !== "mcp"),
+});
 export const MCP_DROPPED_NOTE = "Let op: xAI kon de MCP-servers van Fizzl niet bereiken, dus dit rapport is gemaakt zonder de gratis Fizzl-checks (geen mail-concepten of Trust Index-aanvullingen deze keer).";
 export async function askWithFallback(request, opts = {}) {
   try {
