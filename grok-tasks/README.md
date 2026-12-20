@@ -7,13 +7,15 @@ Frits's scheduled Grok tasks, run by `.github/workflows/grok-tasks.yml` through 
 | A | x402 scan: new x402 sellers on X, checked with x402 Doctor's free check | daily 17:41 |
 | B | Scam watch: risky tokens and claim links on X, checked with presign-guard's free checks | by hand |
 | D | Help desk: people with x402 payment problems on X, with reply drafts | by hand |
+| E | Day-one chances: announcements by the chains and platforms Fizzl runs on (18 accounts) that a Fizzl service can act on first, with a first step and a post idea | daily 05:37 |
 | F | x402 ecosystem digest: releases, complaints and what overlaps with Fizzl, from a week of X | by hand |
 | H | Review of @x402fizzl's posts of the week, with 3 post ideas | by hand |
 | V | Findability: four plain developer questions, asked with web search only; which answers name our services | Wednesdays 09:53 |
 
 V runs weekly too: through the API Grok has no memory and no connectors, so it answers as for any developer (the
 prompt never names Fizzl), and the report starts with one line saying which of the four answers named our service.
-Besides that, only A runs on a schedule: what its tool calls find feeds the mail drafts and the Trust Index below, which only works
+E runs daily too (Frits, 20 Dec 2026): it reads only the posts of a fixed list of accounts, so it stays small, and
+it has no MCP tools. Besides that, only A runs on a schedule: what its tool calls find feeds the mail drafts and the Trust Index below, which only works
 through the API. B, D, F and H are reports the owner only reads, so he runs them in the Grok app, which his
 subscription covers; here they can still be started by hand.
 
@@ -35,7 +37,7 @@ record. The report says how many were new.
 
 Setup: add the repository secret `XAI_API_KEY` (an API key from console.x.ai). Without it the runs do nothing.
 
-By hand: Actions → grok-tasks → Run workflow, with the task (A, B, D, F or H). Locally:
+By hand: Actions → grok-tasks → Run workflow, with the task (A, B, D, E, F, H or V). Locally:
 
 ```sh
 node run-task.mjs B --dry-run          # the request, without calling xAI

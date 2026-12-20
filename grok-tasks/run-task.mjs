@@ -27,6 +27,11 @@ export const TASKS = {
   D: { title: "Grok taak D: helpdesk", days: 3, mcp: ["doctor", "presign"] },
   // xSearch: extra x_search settings (docs.x.ai: allowed_x_handles or excluded_x_handles, at most 20, without the @).
   F: { title: "Grok taak F: x402-weekoverzicht", days: 7, mcp: [], xSearch: { excluded_x_handles: ["x402fizzl"] } },
+  // Day-one chances: announcements by the chains and platforms Fizzl runs on (at most 20 handles, the x_search limit).
+  E: { title: "Grok taak E: dag-één-kansen", days: 1, mcp: [], xSearch: { allowed_x_handles: [
+    "algodevs", "Algorand", "ConcordiumNet", "base", "CoinbaseDev", "solana", "solana_devs", "metaplex", "XRPLF",
+    "StellarOrg", "NEARProtocol", "monad", "arbitrum", "avax", "Celo", "0xPolygon", "XLayerOfficial", "pumpdotfun",
+  ] } },
   // Only @x402fizzl's own posts; Grok looks wider for the post ideas with web_search.
   H: { title: "Grok taak H: review @x402fizzl", days: 7, mcp: [], xSearch: { allowed_x_handles: ["x402fizzl"] } },
   // Does an AI that knows nothing about us recommend our services? Asked through the API, so no memory and no
