@@ -161,7 +161,8 @@ export function usageLine(response, model) {
 // with "fetch failed" after exactly 5 minutes (the log had no cause code; reproduced locally: UND_ERR_HEADERS_TIMEOUT
 // at 300 s). node:https has no such limit; this bounds the whole request.
 export const XAI_TIMEOUT_MS = 480_000;
-// The whole run (retries and the fallback included) stays under this, well inside the job's 30-minute timeout.
+// The whole run (retries, the fallback and the Doctor/Trust calls after it) stays under this; only the report send
+// (at most 30 s) comes after. The job may run 30 minutes.
 export const RUN_BUDGET_MS = 25 * 60_000;
 export function postJson(url, { headers = {}, body = "", timeoutMs = XAI_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
@@ -204,7 +205,7 @@ export async function askXai(request, { key, url = API, fetch: fetchImpl = https
     if (res.ok) return body;
     const why = `xAI ${res.status}: ${JSON.stringify(body.error ?? body).slice(0, 300)}`;
     if ((res.status !== 429 && res.status < 500) || attempt >= pauses.length) throw new Error(why);
-    if (deadline - now() < pauses[attempt] + MIN_REQUEST_MS) throw new Error(`${why} (no time left to ask again)`);
+    if (deadline - now() < pauses[attempt] + MIN_REQUEST_MS + 1_000) throw new Error(`${why} (no time left to ask again)`);
     log(`${why}; asking again in ${pauses[attempt] / 1000} s`);
     await sleep(pauses[attempt]);
   }
@@ -232,7 +233,13 @@ export async function askWithFallback(request, opts = {}) {
   } catch (err) {
     if (!(request.tools ?? []).some((t) => t?.type === "mcp") || !(isMcpUnreachable(err) || isNoAnswer(err))) throw err;
     (opts.log ?? console.error)(`${err.message}; asking again without the MCP tools`);
-    return { body: await askXai(withoutMcp(request), opts), mcpDropped: true, mcpError: err.message, noAnswer: isNoAnswer(err) };
+    let body;
+    try {
+      body = await askXai(withoutMcp(request), opts);
+    } catch (err2) {
+      throw new Error(`${err2.message} (after: ${err.message})`);
+    }
+    return { body, mcpDropped: true, mcpError: err.message, noAnswer: isNoAnswer(err) };
   }
 }
 
@@ -244,7 +251,8 @@ async function main(argv) {
   if (flag("--dry-run")) { console.log(JSON.stringify(request, null, 2)); return; }
   const key = process.env.XAI_API_KEY?.trim();
   if (!key) throw new Error("XAI_API_KEY is not set");
-  const { body, mcpDropped, noAnswer } = await askWithFallback(request, { key, deadline: Date.now() + RUN_BUDGET_MS });
+  const deadline = Date.now() + RUN_BUDGET_MS;
+  const { body, mcpDropped, noAnswer } = await askWithFallback(request, { key, deadline });
   let report = reportText(body) || "Grok gaf geen rapport terug.";
   if (mcpDropped) report = `${noAnswer ? NO_ANSWER_NOTE : MCP_DROPPED_NOTE}\n\n${report}`;
   if (TASKS[id].neutral) report = `${visibilityLine(report)}\n\n${report}`;
@@ -258,6 +266,8 @@ async function main(argv) {
   if (failing.length && flag("--send")) {
     const done = [];
     for (const c of failing) {
+      // Inside the run budget too: a check only when its full 90 s still fits (the report goes out after these).
+      if (deadline - Date.now() < 90_000) { done.push(`${new URL(c.url).host} (overgeslagen: geen tijd meer)`); continue; }
       const res = await fetch(DOCTOR_CHECK, { method: "POST", headers: { "content-type": "application/json", "user-agent": "fizzl-grok-tasks/1" }, body: JSON.stringify(c), signal: AbortSignal.timeout(90_000) }).catch(() => null);
       done.push(`${new URL(c.url).host}${res?.ok ? "" : ` (check ${res ? `HTTP ${res.status}` : "niet bereikt"})`}`);
     }
@@ -267,6 +277,7 @@ async function main(argv) {
   if (checked.length && flag("--send")) {
     const results = [];
     for (const c of checked) {
+      if (deadline - Date.now() < 60_000) { results.push({ host: new URL(c.url).host, status: 0 }); continue; }
       const res = await fetch(TRUST_SUBMIT, { method: "POST", headers: { "content-type": "application/json", "user-agent": "fizzl-grok-tasks/1" }, body: JSON.stringify({ url: c.url }), signal: AbortSignal.timeout(60_000) }).catch(() => null);
       results.push({ host: new URL(c.url).host, status: res?.status ?? 0 });
     }

@@ -214,7 +214,7 @@ test("no answer at all (a timeout, a dropped connection): 'xAI gave no answer'; 
   assert.equal(r2.noAnswer, false);
 });
 
-test("askXai's own transport (no fetch injected): headers and a multibyte body arrive whole; a drop mid-answer rejects and leaves no timer", async () => {
+test("askXai's own transport (no fetch injected): headers and a multibyte body arrive whole; a drop mid-answer rejects and leaves no timer", { timeout: 10_000 }, async () => {
   assert.equal(XAI_TIMEOUT_MS, 480_000);
   assert.equal(RUN_BUDGET_MS, 25 * 60_000);
   const server = createServer((req, res) => {
@@ -228,6 +228,7 @@ test("askXai's own transport (no fetch injected): headers and a multibyte body a
     });
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  server.unref(); // if a regression makes a request hang, the test times out instead of the process hanging
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const request = { model: "m", input: [{ role: "user", content: "Prüfe één endpoint — €0,01 ✓" }] };
@@ -235,10 +236,23 @@ test("askXai's own transport (no fetch injected): headers and a multibyte body a
     assert.deepEqual(body.got, request, "multibyte text arrives intact (content-length in bytes)");
     assert.equal(body.len, Buffer.byteLength(JSON.stringify(request)));
     assert.equal(body.auth, "Bearer k");
-    const timersBefore = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
-    await assert.rejects(askXai(request, { key: "k", url: `${base}/drop`, pauses: [] }), /^Error: xAI gave no answer/);
-    const timersAfter = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
-    assert.ok(timersAfter <= timersBefore, "the 8-minute timer is cleared, so the job doesn't sit waiting for it");
+    // The 8-minute timer: unref'd and cleared on every path (here a drop mid-answer, and a normal answer).
+    const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+    const made = [], cleared = new Set();
+    globalThis.setTimeout = (fn, ms, ...a) => { const h = realSet(fn, ms, ...a); if (ms === XAI_TIMEOUT_MS) made.push(h); return h; };
+    globalThis.clearTimeout = (h) => { cleared.add(h); return realClear(h); };
+    try {
+      await assert.rejects(askXai(request, { key: "k", url: `${base}/drop`, pauses: [] }), /^Error: xAI gave no answer/);
+      await askXai(request, { key: "k", url: `${base}/ok`, pauses: [] });
+    } finally {
+      globalThis.setTimeout = realSet;
+      globalThis.clearTimeout = realClear;
+    }
+    assert.equal(made.length, 2);
+    for (const h of made) {
+      assert.ok(cleared.has(h), "the timer is cleared, so the job doesn't sit waiting for it");
+      assert.equal(h.hasRef(), false, "and unref'd");
+    }
   } finally {
     server.close();
   }
@@ -261,9 +275,15 @@ test("run budget: each request gets at most the time left; no retry or fallback 
   await assert.rejects(askXai({}, { key: "k", fetch: busy, pauses: [60_000, 180_000], sleep: async (ms) => { slept.push(ms); t += ms; }, deadline: 300_000, now }), /xAI 429: "busy" \(no time left to ask again\)/);
   assert.deepEqual(slept, [60_000], "one pause fitted, the second did not");
   assert.equal(n, 2);
-  // The fallback after a timeout also stops when the run is out of time.
+  // Time left after a 429 more than the pause but less than the pause plus a minute: not slept on either.
+  t = 0;
+  const slept2 = [];
+  const busy2 = async () => { t += 10_000; return new Response(JSON.stringify({ error: "busy" }), { status: 429 }); };
+  await assert.rejects(askXai({}, { key: "k", fetch: busy2, pauses: [60_000], sleep: async (ms) => { slept2.push(ms); t += ms; }, deadline: 110_000, now }), /no time left to ask again/);
+  assert.deepEqual(slept2, [], "100 s left: a 60 s pause would leave less than a minute for the request");
+  // The fallback after a timeout also stops when the run is out of time, and says what happened first.
   t = 0;
   const slow = async () => { t += 480_000; throw new Error("no answer within 480 s"); };
-  await assert.rejects(askWithFallback(buildRequest("A", { now: NOW }), { key: "k", fetch: slow, pauses: [], deadline: 500_000, now, log: () => {} }), /xAI not asked: only 20 s left/);
+  await assert.rejects(askWithFallback(buildRequest("A", { now: NOW }), { key: "k", fetch: slow, pauses: [], deadline: 500_000, now, log: () => {} }), /xAI not asked: only 20 s left of the run's time \(after: xAI gave no answer: no answer within 480 s\)/);
 });
 
