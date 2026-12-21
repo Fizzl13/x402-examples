@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRequest, reportText, usageLine, failedQuickChecks, quickChecks, trustLine, visibilityLine, askXai, askWithFallback, isMcpUnreachable, isNoAnswer, withoutMcp, postJson, MCP_DROPPED_NOTE, NO_ANSWER_NOTE, NO_CHECKS_LINE, TASKS } from "./run-task.mjs";
+import { buildRequest, reportText, usageLine, failedQuickChecks, quickChecks, trustLine, visibilityLine, askXai, askWithFallback, isMcpUnreachable, isNoAnswer, withoutMcp, postJson, XAI_TIMEOUT_MS, RUN_BUDGET_MS, MCP_DROPPED_NOTE, NO_ANSWER_NOTE, NO_CHECKS_LINE, TASKS } from "./run-task.mjs";
 import { createServer } from "node:http";
 
 const NOW = Date.parse("2026-10-29T18:00:00Z");
@@ -155,6 +155,7 @@ test("postJson: no 5-minute fetch limit; its own time limit; the body and status
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
       if (req.url === "/slow") return setTimeout(() => res.end("{}"), 300);
+      if (req.url === "/moved") { res.writeHead(302, { location: "/ok" }); return res.end(); }
       res.writeHead(req.url === "/busy" ? 429 : 200, { "content-type": "application/json" });
       res.end(JSON.stringify({ got: JSON.parse(body), auth: req.headers.authorization }));
     });
@@ -169,6 +170,9 @@ test("postJson: no 5-minute fetch limit; its own time limit; the body and status
     const busy = await postJson(`${base}/busy`, { body: "{}" });
     assert.equal(busy.ok, false);
     assert.equal(busy.status, 429);
+    const moved = await postJson(`${base}/moved`, { body: "{}" });
+    assert.equal(moved.ok, false, "a redirect is not an answer");
+    assert.equal(moved.status, 302);
     await assert.rejects(postJson(`${base}/slow`, { body: "{}", timeoutMs: 50 }), /no answer within 0\.05 s/);
     assert.equal(await (await postJson(`${base}/slow`, { body: "{}", timeoutMs: 2000 })).json().then(JSON.stringify), "{}", "a slow answer inside the limit is kept");
   } finally {
@@ -197,7 +201,10 @@ test("no answer at all (a timeout, a dropped connection): 'xAI gave no answer'; 
   const once = [];
   await assert.rejects(askWithFallback(buildRequest("F", { now: NOW }), { key: "k", fetch: async (_u, init) => { once.push(init); throw new Error("socket hang up"); }, pauses: [] }), /xAI gave no answer: socket hang up/);
   assert.equal(once.length, 1);
-  // Not retried by askXai itself: one ask per attempt in askWithFallback.
+  // Not retried by askXai itself, even with retry pauses set.
+  const tries = [];
+  await assert.rejects(askXai({}, { key: "k", fetch: async () => { tries.push(1); throw new Error("socket hang up"); }, pauses: [5, 7], sleep: async () => {} }), /xAI gave no answer/);
+  assert.equal(tries.length, 1);
   assert.equal(calls.length, 2);
   assert.equal(isNoAnswer(new Error("xAI gave no answer: x")), true);
   assert.equal(isNoAnswer(new Error('xAI 400: "cannot resolve Server URL"')), false);
@@ -205,5 +212,58 @@ test("no answer at all (a timeout, a dropped connection): 'xAI gave no answer'; 
   const down = [[400, { error: "cannot resolve Server URL" }], [200, { output: [] }]];
   const r2 = await askWithFallback(request, { key: "k", fetch: async () => { const [status, body] = down.shift(); return new Response(JSON.stringify(body), { status }); }, pauses: [], log: () => {} });
   assert.equal(r2.noAnswer, false);
+});
+
+test("askXai's own transport (no fetch injected): headers and a multibyte body arrive whole; a drop mid-answer rejects and leaves no timer", async () => {
+  assert.equal(XAI_TIMEOUT_MS, 480_000);
+  assert.equal(RUN_BUDGET_MS, 25 * 60_000);
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      if (req.url === "/drop") { res.writeHead(200, { "content-type": "application/json" }); res.write('{"output":['); return setTimeout(() => res.socket.destroy(), 20); }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ got: JSON.parse(raw), auth: req.headers.authorization, len: Number(req.headers["content-length"]) }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const request = { model: "m", input: [{ role: "user", content: "Prüfe één endpoint — €0,01 ✓" }] };
+    const body = await askXai(request, { key: "k", url: `${base}/ok`, pauses: [] });
+    assert.deepEqual(body.got, request, "multibyte text arrives intact (content-length in bytes)");
+    assert.equal(body.len, Buffer.byteLength(JSON.stringify(request)));
+    assert.equal(body.auth, "Bearer k");
+    const timersBefore = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    await assert.rejects(askXai(request, { key: "k", url: `${base}/drop`, pauses: [] }), /^Error: xAI gave no answer/);
+    const timersAfter = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    assert.ok(timersAfter <= timersBefore, "the 8-minute timer is cleared, so the job doesn't sit waiting for it");
+  } finally {
+    server.close();
+  }
+});
+
+test("run budget: each request gets at most the time left; no retry or fallback that can't finish in time", async () => {
+  let t = 0;
+  const now = () => t;
+  const seen = [];
+  const ok = async (_u, init) => { seen.push(init.timeoutMs); return new Response("{}", { status: 200 }); };
+  await askXai({}, { key: "k", fetch: ok, deadline: 300_000, now });
+  assert.deepEqual(seen, [300_000], "less than 8 minutes left: the request gets what is left");
+  await askXai({}, { key: "k", fetch: ok, deadline: Infinity, now });
+  assert.equal(seen.at(-1), XAI_TIMEOUT_MS);
+  await assert.rejects(askXai({}, { key: "k", fetch: ok, deadline: 30_000, now }), /xAI not asked: only 30 s left/);
+  // A 429 with too little time left for the pause plus a request: thrown, not slept on.
+  let n = 0;
+  const busy = async () => { n++; t += 100_000; return new Response(JSON.stringify({ error: "busy" }), { status: 429 }); };
+  const slept = [];
+  await assert.rejects(askXai({}, { key: "k", fetch: busy, pauses: [60_000, 180_000], sleep: async (ms) => { slept.push(ms); t += ms; }, deadline: 300_000, now }), /xAI 429: "busy" \(no time left to ask again\)/);
+  assert.deepEqual(slept, [60_000], "one pause fitted, the second did not");
+  assert.equal(n, 2);
+  // The fallback after a timeout also stops when the run is out of time.
+  t = 0;
+  const slow = async () => { t += 480_000; throw new Error("no answer within 480 s"); };
+  await assert.rejects(askWithFallback(buildRequest("A", { now: NOW }), { key: "k", fetch: slow, pauses: [], deadline: 500_000, now, log: () => {} }), /xAI not asked: only 20 s left/);
 });
 
