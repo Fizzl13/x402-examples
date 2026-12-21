@@ -232,7 +232,11 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
   const dropAlias = async (x) => g.putAccount({ id: x, deletedAt: now(), ...paymentsKept(await g.getAccount(x)) });
   const withdrawn = (a) => Boolean(a?.withdrawal) && paidCount(a) <= a.withdrawal.paidCount;
   // Pro lasts until the later of what was paid by hand and what the subscription contract took.
-  const proUntil = (a) => { const end = Math.max(a?.paidUntil ?? 0, a?.auto?.paidThrough ?? 0); return withdrawn(a) ? Math.min(end, a.withdrawal.at) : end; };
+  // The contract goes on counting a period that was refunded: with the wallet linked to another account, only what it
+  // took after that counts (refundedThrough).
+  const autoUntil = (a) => ((a?.auto?.paidThrough ?? 0) > (a?.refundedThrough ?? 0) ? a.auto.paidThrough : 0);
+  const refundedThrough = (w) => (w ? w.paidThrough ?? w.at + PERIOD_MS : 0);
+  const proUntil = (a) => { const end = Math.max(a?.paidUntil ?? 0, autoUntil(a)); return withdrawn(a) ? Math.min(end, a.withdrawal.at) : end; };
   function planOf(a) {
     if (!a) return PLANS.free;
     if (a.admin) return PLANS.admin;
@@ -555,7 +559,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
         const other = await g.getAccount(walletId);
         if (other && !other.deletedAt && other.alias !== id) throw Object.assign(new Error("That wallet has its own Fizzl account. Sign in with the wallet and add your e-mail there instead."), { status: 409 });
         await g.putAccount({ id: walletId, alias: id, at: now(), ...paymentsKept(other) });
-        await g.putAccount({ ...a, address: pending.address, payChain: pending.chain === "solana" ? "solana" : "ethereum", aliases: [...new Set([...(a.aliases ?? []), walletId])] });
+        await g.putAccount({ ...a, address: pending.address, payChain: pending.chain === "solana" ? "solana" : "ethereum", ...(other?.withdrawal ? { refundedThrough: Math.max(a.refundedThrough ?? 0, refundedThrough(other.withdrawal)) } : {}), aliases: [...new Set([...(a.aliases ?? []), walletId])] });
         return api.me(id);
       });
     },
@@ -920,10 +924,11 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     // because the subscription lives on-chain and only the customer can cancel it.
     async deleteAccount(id) {
       if (id === ADMIN) throw Object.assign(new Error("the owner's account can't be deleted here"), { status: 400 });
-      const a = await syncAuto(await account(id), { maxAgeMs: 0 }).catch(() => null) ?? (await account(id));
-      if (!a) return { ok: true };
-      if ((a.auto?.dueAt ?? 0) > 0) throw Object.assign(new Error("Turn off automatic payment first (it lives on-chain, so only your wallet can stop it)."), { status: 409 });
+      // Read inside the queue: a withdrawal or payment that is being written at this moment is kept too.
       return serial(id, async () => {
+        const a = await syncAuto(await account(id), { maxAgeMs: 0 }).catch(() => null) ?? (await account(id));
+        if (!a) return { ok: true };
+        if ((a.auto?.dueAt ?? 0) > 0) throw Object.assign(new Error("Turn off automatic payment first (it lives on-chain, so only your wallet can stop it)."), { status: 409 });
         await store.wipe(id);
         wallets.delete(id);
         for (const x of a.aliases ?? []) await dropAlias(x);
@@ -951,7 +956,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
         // Paid only in RLUSD (or no wallet connected): the refund goes back to the XRPL account it came from.
         const xrplFrom = [...paid].reverse().find((p) => p.chain === "xrpl" && p.from)?.from ?? null;
         const to = paid.every((p) => p.chain === "xrpl") && xrplFrom ? xrplFrom : a.address ?? xrplFrom;
-        await touch(a, { withdrawal: { at: now(), refundUsdc: w.refundUsdc, to, network, paidCount: paidCount(a) } });
+        await touch(a, { withdrawal: { at: now(), refundUsdc: w.refundUsdc, to, network, paidCount: paidCount(a), paidThrough: a.auto?.paidThrough ?? 0 } });
         await store.scope(id).addEvent({ at: now(), type: "plan", summary: `Withdrew from Pro: ${w.refundUsdc} USDC will be refunded to ${to}` });
         usage.record("pro_withdrawn", { account: id, ref: a.ref, usd: w.refundUsdc, input: { network } });
         if (telegram && adminChatId) await telegram.send(adminChatId, `Withdrawal (EU 14-day right): refund ${w.refundUsdc} USDC on ${network} to ${to} within 14 days. Pro has ended for this account. Mark it refunded on the owner dashboard once sent.`).catch(() => {});
@@ -1046,7 +1051,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
           await g.putAccount({ ...rec, promos: rec.promos.map((x) => (x.code === clean ? { ...x, used: x.used + 1 } : x)) });
           return p.days;
         });
-        const from = Math.max(now(), fresh.paidUntil ?? 0, fresh.auto?.paidThrough ?? 0);
+        const from = Math.max(now(), fresh.paidUntil ?? 0, autoUntil(fresh));
         await g.putAccount({ ...fresh, paidUntil: from + days * DAY, promo: { code: clean, days, at: now() }, reminded: null });
         await store.scope(id).addEvent({ at: now(), type: "plan", summary: `Tester code: ${days} days of Pro, until ${date(from + days * DAY)}` });
         return days;
@@ -1412,8 +1417,8 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     async allPayments() {
       const rows = [];
       for (const a of await g.listAccounts()) {
-        for (const p of a.payments ?? []) rows.push({ account: a.address, ...p });
-        for (const p of a.autoPayments ?? []) rows.push({ account: a.address, months: 1, paidUntil: p.paidThrough, auto: true, ...p });
+        for (const p of a.payments ?? []) rows.push({ account: a.address ?? a.id, ...p });
+        for (const p of a.autoPayments ?? []) rows.push({ account: a.address ?? a.id, months: 1, paidUntil: p.paidThrough, auto: true, ...p });
       }
       return rows.sort((x, y) => x.at - y.at);
     },

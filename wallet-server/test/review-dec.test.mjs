@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { createHash, randomBytes } from "node:crypto";
-import { encodeFunctionData, erc20Abi } from "viem";
+import { encodeFunctionData, erc20Abi, toFunctionSelector } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { canonicalJson, inputHash } from "x402-safe-fetch";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -275,6 +275,37 @@ test("with the subscription contract on: withdrawing and adding an e-mail don't 
   await soon(accounts.setFollow(id, []));
 });
 
+test("deleting an account keeps what was written at the same moment, and refunded Pro doesn't come back through another account", async () => {
+  // A withdrawal still being written while the account is deleted: the refund stays on the owner's list.
+  const store = memoryStore(), g = store.global, read = g.getAccount;
+  g.getAccount = async (id) => { await sleep(1); const a = await read(id); return a ? structuredClone(a) : a; };
+  const accounts = createAccounts({ store, publicUrl: "https://wallet.test", billing: billing(), adminChatId: "1", telegram: { send: async () => { await sleep(5); } } });
+  const { id } = await signedIn(accounts);
+  await g.putAccount({ ...(await g.getAccount(id)), payments: [{ tx: "0x1", amount: "5", months: 1, at: Date.now() - 1000 }], paidUntil: Date.now() + 30 * 86_400_000 });
+  await Promise.all([accounts.withdraw(id), accounts.deleteAccount(id)]);
+  assert.equal((await accounts.withdrawals()).length, 1);
+
+  // The subscription contract still counts the refunded period.
+  const mail = [], store2 = memoryStore();
+  let through = Math.floor(Date.now() / 1000) + 29 * 86_400;
+  const paidThrough = toFunctionSelector("function paidThrough(address)");
+  const rpc = async (_u, init) => { const d = JSON.parse(init.body).params?.[0]?.data ?? ""; return Response.json({ jsonrpc: "2.0", id: 1, result: `0x${(d.startsWith(paidThrough) ? through : 0).toString(16).padStart(64, "0")}` }); };
+  const two = createAccounts({ store: store2, publicUrl: "https://wallet.test", mailer: { send: async (_t, _s, x) => { mail.push(x); } }, billing: billing({ subscription: "0x4444444444444444444444444444444444444444", fetch: rpc }) });
+  const old = await signedIn(two);
+  await store2.global.putAccount({ ...(await store2.global.getAccount(old.id)), autoPayments: [{ tx: "0x1", amount: "5", at: Date.now() - 1000, paidThrough: through * 1000 }] });
+  assert.notEqual((await two.me(old.id, { fresh: true })).plan, "free");
+  assert.equal((await two.withdraw(old.id)).plan, "free");
+  await two.deleteAccount(old.id);
+  await two.emailCode("a@example.com");
+  const em = await two.emailSignIn("a@example.com", /\b(\d{6})\b/.exec(mail.at(-1))[1]);
+  const m = await two.signInMessage(old.wallet.address, "https://wallet.test");
+  assert.equal((await two.walletLink(em, m.nonce, await old.wallet.signMessage({ message: m.message }))).plan, "free");
+  assert.ok((await two.allPayments()).every((p) => p.account), "the bookkeeping still says whose payment it was");
+  // A period the contract takes after that counts.
+  through += 30 * 86_400;
+  assert.notEqual((await two.me(em, { fresh: true })).plan, "free");
+});
+
 test("the owner's settings saved at the same moment all stick", async () => {
   const store = memoryStore();
   const g = store.global, read = g.getAccount;
@@ -320,9 +351,10 @@ async function shop(answer) {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   return { server, ccd, url: `http://127.0.0.1:${server.address().port}` };
 }
-async function connectorBoot({ used = () => false, balanceWait = () => null, clock = { ahead: 0 } } = {}) {
+async function connectorBoot({ used = () => false, balanceWait = () => null, clock = { ahead: 0 }, chain = () => [] } = {}) {
   const services = async (url, init) => {
     const u = String(url);
+    if (u.startsWith("https://proxy.test")) { const t = chain(); return t ? Response.json({ transactions: t }) : new Response("{}", { status: 503 }); }
     if (u.endsWith("/v1/sanctions")) return Response.json({ addresses: [] });
     if (u.startsWith("https://doctor.test")) return Response.json({ days_checked: 3, days_payable: 3, last_scan: { verdict: "go" } });
     if (u === "https://base.test") {
@@ -337,7 +369,7 @@ async function connectorBoot({ used = () => false, balanceWait = () => null, clo
   const accounts = createAccounts({ store, publicUrl: "https://wallet.test", billing: billing(), walletOptions: { authority: null } });
   accounts.tellOwner = async () => {};
   const app = createApp({ accounts, auth: createAuth({ password: PASSWORD, secure: false }), usage: { record: () => {} }, oauthStore: store.global,
-    connector: { now: () => Date.now() + clock.ahead, fetch: services, presignUrl: "https://presign.test", doctorUrl: "https://doctor.test", baseRpc: "https://base.test", allowPrivate: true, statusWaitMs: 50, paidTimeoutMs: 400, retryPauseMs: 0 } });
+    connector: { now: () => Date.now() + clock.ahead, fetch: services, presignUrl: "https://presign.test", doctorUrl: "https://doctor.test", baseRpc: "https://base.test", allowPrivate: true, statusWaitMs: 50, paidTimeoutMs: 400, retryPauseMs: 0, walletProxy: { mainnet: "https://proxy.test" } } });
   const server = app.listen(0), base = `http://127.0.0.1:${server.address().port}`;
   const cookie = (await fetch(`${base}/api/login`, json({ password: PASSWORD }))).headers.get("set-cookie").split(";")[0];
   const reg = await (await fetch(`${base}/oauth/register`, json({ redirect_uris: [REDIRECT], client_name: "Claude" }))).json();
@@ -358,12 +390,18 @@ async function sign(base, id, wallet, t) {
   return (await fetch(`${base}/connector/payments/${id}/sign`, json({ signature }))).json();
 }
 
+const ccdTx = (s, hash, over = {}) => ({ transactionHash: hash, blockTime: Date.now() / 1000, details: { type: "tokenUpdate", outcome: "success", tokenId: "USDR", transferSource: s.ccd.sender, transferDestination: s.ccd.payTo, ...over } });
+const settled = (network, transaction = "0xok") => Buffer.from(JSON.stringify({ success: true, transaction, network })).toString("base64");
+const view = async (b, id) => (await fetch(`${b.base}/connector/payments/${id}`)).json();
+const askAll = async (b, url) => (await b.client.callTool({ name: "pay_x402", arguments: { url } })).structuredContent;
+
 test("a payment the owner's Concordium wallet already sent is never reported as not paid, whatever the seller answers", async () => {
-  const b = await connectorBoot(), s = await shop((res) => { res.statusCode = 500; res.end("oops"); });
+  const hash = randomBytes(32).toString("hex");
+  const b = await connectorBoot({ chain: () => [ccdTx(s, hash)] }), s = await shop((res) => { res.statusCode = 500; res.end("oops"); });
   try {
     const id = await b.ask(`${s.url}/ccd`);
     await (await fetch(`${b.base}/connector/payments/${id}/concordium`, json({ from: s.ccd.sender }))).json();
-    const out = await (await fetch(`${b.base}/connector/payments/${id}/concordium/sent`, json({ hash: randomBytes(32).toString("hex") }))).json();
+    const out = await (await fetch(`${b.base}/connector/payments/${id}/concordium/sent`, json({ hash }))).json();
     assert.equal(out.status, "settled_no_answer");
     assert.match(out.error, /Your wallet sent the payment .*HTTP 500/);
     assert.equal(out.result.receipt, true, "with a receipt to ask the seller with");
@@ -445,6 +483,85 @@ test("a second tab that asks for the typed data can't put a paid request back to
     assert.equal((await b.status(id)).status, "paid", "not waiting again: the agent would ask for a second payment");
     assert.equal((await (await fetch(`${b.base}/connector/payments/${id}/deny`, json({}))).json()).error, "done");
   } finally { await b.client.close(); b.server.close(); s.server.close(); }
+});
+
+test("a Concordium hash the page reports is looked up before it counts as sent", async () => {
+  const hash = randomBytes(32).toString("hex");
+  for (const [chain, status, words, receipts] of [
+    [() => [], "outcome_unknown", /can't be seen on Concordium right now/, 0],
+    [() => null, "outcome_unknown", /can't be seen on Concordium right now/, 0],
+    [(s) => [ccdTx(s, hash, { outcome: "reject" })], "failed", /isn't a payment to this seller that went through/, 0],
+    [(s) => [ccdTx(s, hash, { transferDestination: ccdAccount() })], "failed", /isn't a payment to this seller that went through/, 0],
+    [(s) => [ccdTx(s, hash)], "settled_no_answer", /Your wallet sent the payment/, 1],
+  ]) for (const code of [402, 500]) {
+    const s = await shop((res) => { res.statusCode = code; res.end("{}"); }), b = await connectorBoot({ chain: () => chain(s) });
+    try {
+      const id = await b.ask(`${s.url}/ccd`);
+      await fetch(`${b.base}/connector/payments/${id}/concordium`, json({ from: s.ccd.sender }));
+      const out = await (await fetch(`${b.base}/connector/payments/${id}/concordium/sent`, json({ hash }))).json();
+      assert.equal(out.status, status, `HTTP ${code}`);
+      assert.match(out.error, words);
+      assert.equal((await b.accounts.walletFor("admin").purchases()).length, receipts, "a receipt only for money that moved");
+    } finally { await b.client.close(); b.server.close(); s.server.close(); }
+  }
+});
+
+test("a seller that confirms the settlement but answers an error: asked again, the owner is warned", async () => {
+  const wallet = privateKeyToAccount(generatePrivateKey());
+  let code = 500;
+  const b = await connectorBoot({ used: () => true }), s = await shop((res) => { res.statusCode = code; res.setHeader("payment-response", settled("eip155:8453")); res.end("oops"); });
+  try {
+    const id = await b.ask(`${s.url}/x`);
+    const out = await sign(b.base, id, wallet, await typed(b.base, id, wallet));
+    assert.equal(out.status, "settled_no_answer");
+    assert.match((await b.status(id)).error, /The payment went through, but the API answered HTTP 500/);
+    const again = await askAll(b, `${s.url}/x`);
+    assert.match(again.warning, /was paid .* paying again pays twice/);
+    // Paid again anyway, and answered: that doesn't take the first one's warning away.
+    code = 200;
+    assert.equal((await sign(b.base, again.payment_id, wallet, await typed(b.base, again.payment_id, wallet))).status, "done");
+    assert.match((await askAll(b, `${s.url}/x`)).warning, /pays twice/);
+  } finally { await b.client.close(); b.server.close(); s.server.close(); }
+});
+
+test("two open requests for the same call: once one is paid without an answer, the other shows it before signing", async () => {
+  const wallet = privateKeyToAccount(generatePrivateKey());
+  const b = await connectorBoot({ used: () => true }), s = await shop((res) => { res.statusCode = 500; res.end("oops"); });
+  try {
+    const one = await b.ask(`${s.url}/x`), two = await b.ask(`${s.url}/x`);
+    const before = await view(b, two);
+    assert.equal(before.warning, null);
+    assert.equal((await sign(b.base, one, wallet, await typed(b.base, one, wallet))).status, "settled_no_answer");
+    const asked = await fetch(`${b.base}/connector/payments/${two}/typed`, json({ from: wallet.address, seen: before.seen }));
+    assert.equal(asked.status, 409);
+    const stop = await asked.json();
+    assert.equal(stop.error, "paid_meanwhile");
+    assert.match(stop.view.warning, /pays twice/);
+    assert.match((await b.status(two)).warning, /pays twice/, "the agent hears it too");
+    // Read, and still wanted: it can be signed.
+    assert.ok((await (await fetch(`${b.base}/connector/payments/${two}/typed`, json({ from: wallet.address, seen: stop.view.seen }))).json()).typedData);
+    assert.equal((await view(b, one)).warning, null, "a request doesn't warn about itself");
+  } finally { await b.client.close(); b.server.close(); s.server.close(); }
+});
+
+test("with a Concordium payment made ready, 'No' and 'expired' don't say that nothing was paid", async () => {
+  for (const how of ["denied", "expired"]) {
+    const clock = { ahead: 0 };
+    const b = await connectorBoot({ clock }), s = await shop((res) => { res.setHeader("payment-response", settled(CONCORDIUM_MAINNET, "ab")); res.end("{}"); });
+    try {
+      const id = await b.ask(`${s.url}/ccd`);
+      await fetch(`${b.base}/connector/payments/${id}/concordium`, json({ from: s.ccd.sender }));
+      if (how === "denied") await fetch(`${b.base}/connector/payments/${id}/deny`, json({})); else clock.ahead = 16 * 60_000;
+      const st = await b.status(id);
+      assert.equal(st.status, how);
+      assert.doesNotMatch(st.note, /Nothing was paid/);
+      assert.match(st.note, /the wallet may have sent it/);
+      assert.equal((await view(b, id)).maybeSent, true);
+      assert.match((await askAll(b, `${s.url}/ccd`)).warning, /the wallet may have sent it/);
+      assert.equal((await (await fetch(`${b.base}/connector/payments/${id}/concordium/sent`, json({ hash: randomBytes(32).toString("hex") }))).json()).status, "done");
+      assert.equal((await askAll(b, `${s.url}/ccd`)).warning, undefined, "it arrived and was answered: no warning any more");
+    } finally { await b.client.close(); b.server.close(); s.server.close(); }
+  }
 });
 
 // ---------- swaps ----------

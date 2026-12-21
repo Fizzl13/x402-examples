@@ -262,14 +262,14 @@ test("concordium: a seller that asks a buyer proof gets it (asked once, then rem
 });
 
 test("concordium: a seller that refuses a payment the wallet already sent: not 'nothing was paid', a receipt", async () => {
-  const s = await boot();
+  const hash = randomBytes(32).toString("hex");
+  const s = await boot({ chain: () => [{ transactionHash: hash, blockTime: Date.now() / 1000, details: { type: "tokenUpdate", outcome: "success", tokenId: "USDR", transferSource: OWNER, transferDestination: PAY_TO } }] });
   const fac = await facilitator();
   const shop = await seller(fac, { refuse: true });
   try {
     const client = await connect(s.base);
     const id = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } })).structuredContent.payment_id;
     await (await fetch(`${s.base}/connector/payments/${id}/concordium`, json({ from: OWNER }))).json();
-    const hash = randomBytes(32).toString("hex");
     const out = await (await fetch(`${s.base}/connector/payments/${id}/concordium/sent`, json({ hash }))).json();
     assert.equal(out.status, "settled_no_answer");
     assert.match(out.error, /Your wallet sent the payment .* but the API refused it .*receipt/);
@@ -403,6 +403,38 @@ test("concordium: the wallet's answer is lost (same-phone app); the payment is f
     assert.equal(shop.seen.filter((p) => p.payload?.submittedTransaction?.hash === hash).length, 1);
     await client.close();
   } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+});
+
+test("concordium: a payment prepared twice (the page was reloaded): whichever the wallet sent is paid with its own ticket", async () => {
+  for (const how of ["find", "prepare", "sent"]) {
+    let chain = [];
+    const s = await boot({ chain: () => chain });
+    const fac = await facilitator({ receipts: how !== "sent" });
+    const shop = await seller(fac);
+    try {
+      const client = await connect(s.base);
+      const id = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } })).structuredContent.payment_id;
+      const post = async (path, body = {}) => (await fetch(`${s.base}/connector/payments/${id}/concordium${path}`, json(body))).json();
+      const first = await post("", { from: OWNER }), second = await post("", { from: OWNER });
+      assert.ok(first.transaction && second.transaction);
+      assert.notEqual(first.made, second.made);
+      const hash = randomBytes(32).toString("hex");
+      if (how !== "sent") {
+        fac.landed.set(hash, fac.made.at(-2).ticket);
+        chain = [{ transactionHash: hash, blockTime: Date.now() / 1000, details: { type: "tokenUpdate", outcome: "success", tokenId: "USDR", transferSource: OWNER, transferDestination: PAY_TO } }];
+      }
+      const out = how === "find" ? await post("/find") : how === "prepare" ? await post("", { from: OWNER }) : await post("/sent", { hash, made: first.made });
+      assert.ok(out.agent, `${how}: paid`);
+      const paid = shop.seen.at(-1).payload.submittedTransaction;
+      assert.equal(paid.hash, hash);
+      assert.equal(paid.ticket, [...fac.tickets][0], "the first one's ticket");
+      const again = await post("/sent", { hash, made: second.made });
+      assert.notEqual(again.error, undefined, "once");
+      assert.equal(shop.seen.filter((x) => x.payload?.submittedTransaction).length, 1);
+      assert.equal(fac.asked.length, 2, "nothing new made ready once the first is on chain");
+      await client.close();
+    } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+  }
 });
 
 test("findSent: a CCD payment by its memo on the wallet proxy; older transactions are not read", async () => {

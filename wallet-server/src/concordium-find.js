@@ -48,4 +48,16 @@ export async function findSent({ walletProxy, from, memo, asset, payTo, receipt 
   return null;
 }
 
+// Whether a transaction hash the page reports is a payment from this account to this payTo: true, false (it failed
+// on chain, or it is another transaction), or null while the chain doesn't show it (yet) or can't be read. Anyone with
+// the page's link can report a hash, so it is not taken as "sent" on its own.
+export async function sentOnChain({ walletProxy, from, hash, payTo, fetch: fetchImpl, timeoutMs = 8000 }) {
+  if (!walletProxy || !from || !hash) return null;
+  const res = await fetchImpl(`${walletProxy.replace(/\/+$/, "")}/v3/accTransactions/${encodeURIComponent(from)}?limit=20&order=descending`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) return null;
+  const t = ((await res.json())?.transactions ?? []).find((x) => x?.transactionHash === hash);
+  if (!t) return null;
+  return t.details?.outcome === "success" && t.details.transferDestination === payTo;
+}
+
 export { memoText };
