@@ -9,6 +9,7 @@
 // The owner of the server signs in with ADMIN_PASSWORD as "admin": unlimited,
 // with the Telegram chat from TELEGRAM_CHAT_ID. That is the original
 // single-owner setup, unchanged.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { cleanSwapSettings } from "./swap.js";
 import { issuerFor } from "./mandate.js";
 import { friendlyName } from "./concordium-id.js";
@@ -150,7 +151,18 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
   const wallets = new Map();
   const queues = new Map(); // account -> promise: account changes run one at a time
   const telegramTests = new Map(); // account -> when the last setup-check message went out
-  const serial = (id, fn) => { const run = (queues.get(id) ?? Promise.resolve()).then(fn, fn); queues.set(id, run.catch(() => {})); return run; };
+  // A change that needs the same account's queue from inside its own turn (reading the account syncs its subscription,
+  // which saves it) runs right there: waiting for its own turn to end would hang that account for good.
+  const turn = new AsyncLocalStorage(); // { id, open, outer }: the queues this call is in
+  const inTurn = (id) => { for (let t = turn.getStore(); t; t = t.outer) if (t.id === id && t.open) return true; return false; };
+  const serial = (id, fn) => {
+    if (inTurn(id)) return (async () => fn())();
+    const mine = { id, open: true, outer: turn.getStore() ?? null };
+    const start = () => turn.run(mine, async () => { try { return await fn(); } finally { mine.open = false; } });
+    const run = (queues.get(id) ?? Promise.resolve()).then(start, start);
+    queues.set(id, run.catch(() => {}));
+    return run;
+  };
   const site = new URL(publicUrl || "http://localhost");
   // An origin from the request (scheme + Host), if it looks like one; otherwise PUBLIC_URL.
   const siteFor = (origin) => {
@@ -210,6 +222,14 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
   // The withdrawal goes along when a deleted account signs in again: it is once per account, and the owner's list of
   // refunds still to send reads it from the record.
   const withdrawalKept = (existing) => (existing?.withdrawal ? { withdrawal: existing.withdrawal } : {});
+  // The same for a record that becomes another way into an account, or stops being one: a deleted account's payments
+  // are kept 7 years, whatever its address or e-mail is used for next.
+  const paymentsKept = (existing) => ({
+    ...(existing?.payments?.length ? { payments: existing.payments } : {}),
+    ...(existing?.autoPayments?.length ? { autoPayments: existing.autoPayments } : {}),
+    ...withdrawalKept(existing),
+  });
+  const dropAlias = async (x) => g.putAccount({ id: x, deletedAt: now(), ...paymentsKept(await g.getAccount(x)) });
   const withdrawn = (a) => Boolean(a?.withdrawal) && paidCount(a) <= a.withdrawal.paidCount;
   // Pro lasts until the later of what was paid by hand and what the subscription contract took.
   const proUntil = (a) => { const end = Math.max(a?.paidUntil ?? 0, a?.auto?.paidThrough ?? 0); return withdrawn(a) ? Math.min(end, a.withdrawal.at) : end; };
@@ -507,8 +527,8 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
         const a = await g.getAccount(id);
         if (a.chain === "email") throw Object.assign(new Error("This account already signs in with e-mail."), { status: 400 });
         const old = (a.aliases ?? []).find((x) => x.startsWith("em:"));
-        if (old && old !== key) await g.putAccount({ id: old, deletedAt: now() });
-        await g.putAccount({ id: key, alias: id, at: now() });
+        if (old && old !== key) await dropAlias(old);
+        await g.putAccount({ id: key, alias: id, at: now(), ...paymentsKept(await g.getAccount(key)) });
         await g.putAccount({ ...a, emailHint: emailHint(email), aliases: [...new Set([...(a.aliases ?? []).filter((x) => x !== old), key])] });
         return api.me(id);
       });
@@ -517,7 +537,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       return serial(id, async () => {
         const a = await g.getAccount(id);
         if (!a || a.chain === "email") throw Object.assign(new Error("This account signs in with e-mail; that can't be removed."), { status: 400 });
-        for (const x of (a.aliases ?? []).filter((x) => x.startsWith("em:"))) await g.putAccount({ id: x, deletedAt: now() });
+        for (const x of (a.aliases ?? []).filter((x) => x.startsWith("em:"))) await dropAlias(x);
         const { emailHint: _h, ...rest } = a;
         await g.putAccount({ ...rest, aliases: (a.aliases ?? []).filter((x) => !x.startsWith("em:")) });
         return api.me(id);
@@ -534,7 +554,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
         if (a.address) throw Object.assign(new Error("A wallet is connected already."), { status: 409 });
         const other = await g.getAccount(walletId);
         if (other && !other.deletedAt && other.alias !== id) throw Object.assign(new Error("That wallet has its own Fizzl account. Sign in with the wallet and add your e-mail there instead."), { status: 409 });
-        await g.putAccount({ id: walletId, alias: id, at: now() });
+        await g.putAccount({ id: walletId, alias: id, at: now(), ...paymentsKept(other) });
         await g.putAccount({ ...a, address: pending.address, payChain: pending.chain === "solana" ? "solana" : "ethereum", aliases: [...new Set([...(a.aliases ?? []), walletId])] });
         return api.me(id);
       });
@@ -906,7 +926,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       return serial(id, async () => {
         await store.wipe(id);
         wallets.delete(id);
-        for (const x of a.aliases ?? []) await g.putAccount({ id: x, deletedAt: now() });
+        for (const x of a.aliases ?? []) await dropAlias(x);
         usage.record("account_deleted", { account: id });
         const kept = { id, address: a.address, deletedAt: now(), payments: a.payments ?? [], autoPayments: a.autoPayments ?? [], paidUntil: 0, ...(a.withdrawal ? { withdrawal: a.withdrawal } : {}) };
         await g.putAccount(kept);

@@ -150,7 +150,8 @@ export function createSolanaReader({ rpcUrl = "https://api.mainnet-beta.solana.c
         const s = (await rpc("getSignatureStatuses", [[signature], { searchTransactionHistory: true }]))?.value?.[0];
         if (s === null) return false;
         if (!s) return null;
-        return !s.err && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized");
+        if (s.confirmationStatus !== "confirmed" && s.confirmationStatus !== "finalized") return null; // seen, not settled yet
+        return !s.err;
       } catch { return null; }
     },
   };

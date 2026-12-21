@@ -97,6 +97,38 @@ test("pausing or removing an agent while it reserves a payment is not undone", a
   }
 });
 
+test("an agent removed while its request waited its turn signs nothing and stays removed", async () => {
+  for (const ask of [async (w, a) => w.reserve(a, await reserveArgs(1)), async (w, a) => w.ask(a, { kind: "paypal", tool: "refund", summary: "Refund $5" })]) {
+    const store = memoryStore().scope("admin");
+    const w = walletOn(store);
+    const { agent } = await w.addAgent("a");
+    const known = structuredClone(await store.getAgent(agent.id)); // the request was let in with the agent's key
+    await w.removeAgent(agent.id);
+    const out = await ask(w, known);
+    assert.equal(out.status, "denied");
+    assert.match(out.summary, /removed by its owner/);
+    assert.equal(await store.getAgent(agent.id), null);
+    assert.equal((await store.listEntries(0)).length, 0);
+  }
+});
+
+test("two reports on one receipt at the same moment both stay on it", async () => {
+  const { proxy, stop } = slow(memoryStore().scope("admin"));
+  const w = walletOn(proxy);
+  const { agent } = await w.addAgent("a");
+  const a = await proxy.getAgent(agent.id);
+  const r = await w.reserve(a, await reserveArgs(1));
+  const { h, go } = stop("putPurchase");
+  const first = w.annotate(a, [r.purchaseId], { httpStatus: 200 });
+  await until(() => h.reached);
+  const second = w.spent(a, r.entries, "0xsigned", { purchaseId: r.purchaseId });
+  await sleep(20);
+  go();
+  await Promise.all([first, second]);
+  const p = await proxy.getPurchase(r.purchaseId);
+  assert.deepEqual([p.status, p.outcome?.httpStatus], ["signed", 200]);
+});
+
 test("an agent's wallet address is learned once; after that only the owner changes it", async () => {
   const store = memoryStore().scope("admin");
   const w = walletOn(store);
@@ -194,6 +226,55 @@ test("deleting the account and signing in again doesn't open a second refund, an
   assert.equal(list[0].paidCount, 1);
 });
 
+test("an address or e-mail with paid Pro on a deleted account keeps those payments when it becomes another way in", async () => {
+  const mail = [];
+  const store = memoryStore(), g = store.global;
+  const accounts = createAccounts({ store, publicUrl: "https://wallet.test", billing: billing(), mailer: { send: async (_to, _s, text) => { mail.push(text); } } });
+  const code = () => /\b(\d{6})\b/.exec(mail.at(-1))[1];
+  const byMail = async (email) => { await accounts.emailCode(email); return accounts.emailSignIn(email, code()); };
+  const paid = [{ tx: "0x1", amount: "5", months: 1, at: Date.now() - 1000, paidUntil: Date.now() + 30 * 86_400_000 }];
+  // A wallet account: paid, withdrawn, deleted; then linked to an e-mail account.
+  const old = await signedIn(accounts);
+  await g.putAccount({ ...(await g.getAccount(old.id)), payments: paid, paidUntil: paid[0].paidUntil });
+  await accounts.withdraw(old.id);
+  await accounts.deleteAccount(old.id);
+  const em = await byMail("a@example.com");
+  const m = await accounts.signInMessage(old.wallet.address, "https://wallet.test");
+  await accounts.walletLink(em, m.nonce, await old.wallet.signMessage({ message: m.message }));
+  assert.equal((await accounts.withdrawals()).length, 1, "the refund still to send stays on the owner's list");
+  assert.equal((await g.getAccount(old.id)).payments.length, 1);
+  await accounts.deleteAccount(em);
+  assert.equal((await g.getAccount(old.id)).payments.length, 1, "also when that account goes");
+  assert.equal(await old.signIn(), old.id);
+  assert.equal((await accounts.me(old.id)).withdrawal.done, true, "no second refund");
+  // An e-mail account: paid, deleted; then added to a wallet account and taken off again.
+  const em2 = await byMail("b@example.com");
+  await g.putAccount({ ...(await g.getAccount(em2)), payments: paid });
+  await accounts.deleteAccount(em2);
+  const other = await signedIn(accounts);
+  await accounts.emailCode("b@example.com", { purpose: "link", id: other.id });
+  await accounts.emailLink(other.id, "b@example.com", code());
+  assert.equal((await g.getAccount(em2)).payments.length, 1);
+  await accounts.emailUnlink(other.id);
+  assert.equal((await g.getAccount(em2)).payments.length, 1);
+});
+
+test("with the subscription contract on: withdrawing and adding an e-mail don't wait for themselves", async () => {
+  const mail = [];
+  const zero = `0x${"0".repeat(64)}`;
+  const store = memoryStore(), g = store.global;
+  const accounts = createAccounts({ store, publicUrl: "https://wallet.test", mailer: { send: async (_to, _s, text) => { mail.push(text); } },
+    billing: billing({ subscription: "0x4444444444444444444444444444444444444444", fetch: async () => Response.json({ jsonrpc: "2.0", id: 1, result: zero }) }) });
+  const { id } = await signedIn(accounts);
+  await g.putAccount({ ...(await g.getAccount(id)), payments: [{ tx: "0x1", amount: "5", months: 1, at: Date.now() - 1000 }], paidUntil: Date.now() + 30 * 86_400_000 });
+  const soon = (p) => Promise.race([p, sleep(3000).then(() => { throw new Error("hangs"); })]);
+  await accounts.emailCode("c@example.com", { purpose: "link", id });
+  assert.equal((await soon(accounts.emailLink(id, "c@example.com", /\b(\d{6})\b/.exec(mail.at(-1))[1]))).email, "c…@example.com");
+  assert.equal((await soon(accounts.withdraw(id))).withdrawal.done, true);
+  assert.equal((await g.getAccount(id)).auto.dueAt, 0, "the contract was read");
+  await soon(accounts.setFollow(id, []));
+});
+
 test("the owner's settings saved at the same moment all stick", async () => {
   const store = memoryStore();
   const g = store.global, read = g.getAccount;
@@ -239,7 +320,7 @@ async function shop(answer) {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   return { server, ccd, url: `http://127.0.0.1:${server.address().port}` };
 }
-async function connectorBoot({ used = () => false, balanceWait = () => null } = {}) {
+async function connectorBoot({ used = () => false, balanceWait = () => null, clock = { ahead: 0 } } = {}) {
   const services = async (url, init) => {
     const u = String(url);
     if (u.endsWith("/v1/sanctions")) return Response.json({ addresses: [] });
@@ -256,7 +337,7 @@ async function connectorBoot({ used = () => false, balanceWait = () => null } = 
   const accounts = createAccounts({ store, publicUrl: "https://wallet.test", billing: billing(), walletOptions: { authority: null } });
   accounts.tellOwner = async () => {};
   const app = createApp({ accounts, auth: createAuth({ password: PASSWORD, secure: false }), usage: { record: () => {} }, oauthStore: store.global,
-    connector: { fetch: services, presignUrl: "https://presign.test", doctorUrl: "https://doctor.test", baseRpc: "https://base.test", allowPrivate: true, statusWaitMs: 50, paidTimeoutMs: 400, retryPauseMs: 0 } });
+    connector: { now: () => Date.now() + clock.ahead, fetch: services, presignUrl: "https://presign.test", doctorUrl: "https://doctor.test", baseRpc: "https://base.test", allowPrivate: true, statusWaitMs: 50, paidTimeoutMs: 400, retryPauseMs: 0 } });
   const server = app.listen(0), base = `http://127.0.0.1:${server.address().port}`;
   const cookie = (await fetch(`${base}/api/login`, json({ password: PASSWORD }))).headers.get("set-cookie").split(";")[0];
   const reg = await (await fetch(`${base}/oauth/register`, json({ redirect_uris: [REDIRECT], client_name: "Claude" }))).json();
@@ -293,7 +374,7 @@ test("a payment the owner's Concordium wallet already sent is never reported as 
 
 test("a seller that takes the payment and answers an error or a new 402: the chain decides, not the seller", async () => {
   const wallet = privateKeyToAccount(generatePrivateKey());
-  for (const code of [500, 402]) for (const [used, status, words] of [[true, "settled_no_answer", /payment went through/], [false, "failed", /othing was paid|took no payment/], [null, "outcome_unknown", /look for .* in your wallet/]]) {
+  for (const code of [500, 402]) for (const [used, status, words] of [[true, "settled_no_answer", /payment went through/], [false, code === 500 ? "outcome_unknown" : "failed", /Nothing has been taken so far, but what you signed can still be used until/], [null, "outcome_unknown", /look for .* in your wallet/]]) {
     const b = await connectorBoot({ used: () => used }), s = await shop((res) => { res.statusCode = code; res.end("{}"); });
     try {
       const id = await b.ask(`${s.url}/x`);
@@ -301,7 +382,47 @@ test("a seller that takes the payment and answers an error or a new 402: the cha
       assert.equal(out.status, status, `HTTP ${code}, on chain: ${used}`);
       assert.match(out.error, words);
       assert.equal((await b.accounts.walletFor("admin").purchases()).length, used === true ? 1 : 0);
-      if (used !== false) assert.ok((await b.client.callTool({ name: "pay_x402", arguments: { url: `${s.url}/x` } })).structuredContent.warning, "asked again: warned");
+      assert.ok((await b.client.callTool({ name: "pay_x402", arguments: { url: `${s.url}/x` } })).structuredContent.warning, "asked again: warned");
+    } finally { await b.client.close(); b.server.close(); s.server.close(); }
+  }
+});
+
+test("'nothing was paid' only once the signature can't be used any more; a settlement that shows late still counts", async () => {
+  const wallet = privateKeyToAccount(generatePrivateKey());
+  for (const code of [500, 402]) {
+    const clock = { ahead: 0 };
+    let reads = 0;
+    const b = await connectorBoot({ clock, used: () => reads++ >= 2 && !clock.ahead }), s = await shop((res) => { clock.ahead = late; res.statusCode = code; res.end("{}"); });
+    let late = 0;
+    try {
+      const id = await b.ask(`${s.url}/x`);
+      const out = await sign(b.base, id, wallet, await typed(b.base, id, wallet));
+      assert.equal(out.status, "settled_no_answer", `HTTP ${code}: the chain showed it on the third read`);
+      late = 11 * 60_000; // past validBefore
+      const id2 = await b.ask(`${s.url}/y`);
+      const t = await typed(b.base, id2, wallet);
+      const over = await sign(b.base, id2, wallet, t);
+      assert.equal(over.status, "failed");
+      assert.match(over.error, /Nothing was paid|took no payment/);
+    } finally { await b.client.close(); b.server.close(); s.server.close(); }
+  }
+});
+
+test("money the owner's Concordium wallet sent still reaches the seller after 'No' or after the 15 minutes", async () => {
+  for (const how of ["denied", "expired"]) {
+    const clock = { ahead: 0 };
+    const b = await connectorBoot({ clock }), s = await shop((res) => { res.setHeader("payment-response", Buffer.from(JSON.stringify({ success: true, transaction: "ab", network: CONCORDIUM_MAINNET })).toString("base64")); res.end("{}"); });
+    try {
+      const id = await b.ask(`${s.url}/ccd`);
+      const sent = () => fetch(`${b.base}/connector/payments/${id}/concordium/sent`, json({ hash: randomBytes(32).toString("hex") }));
+      assert.equal((await sent()).status, 409, "nothing prepared yet");
+      await (await fetch(`${b.base}/connector/payments/${id}/concordium`, json({ from: s.ccd.sender }))).json();
+      if (how === "denied") await fetch(`${b.base}/connector/payments/${id}/deny`, json({})); else clock.ahead = 16 * 60_000;
+      assert.equal((await b.status(id)).status, how);
+      assert.equal((await (await sent()).json()).status, "done");
+      assert.equal((await sent()).status, 409, "once");
+      assert.equal((await b.status(id)).status, "paid");
+      assert.equal((await b.accounts.walletFor("admin").purchases()).length, 1);
     } finally { await b.client.close(); b.server.close(); s.server.close(); }
   }
 });

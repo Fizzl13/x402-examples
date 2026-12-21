@@ -25,7 +25,7 @@ const PAY_TO = account(), SPONSOR = account(), OWNER = account();
 // The seller's facilitator: /prepare answers with a sponsored transaction as Transaction.toJSON shapes it.
 // receipts: true answers with a receipt as the facilitator does since receipts (its memo), "tampered" with one for
 // another amount.
-function facilitator({ change = null, receipts = false, poor = [] } = {}) {
+function facilitator({ change = null, receipts = false, poor = [], wait = () => null } = {}) {
   const asked = [];
   const made = [];
   const tickets = new Set();
@@ -40,7 +40,9 @@ function facilitator({ change = null, receipts = false, poor = [] } = {}) {
       return res.end(JSON.stringify(ok ? { valid: true, payer: OWNER } : { valid: false, reason: "the transaction's memo is not this receipt's" }));
     }
     asked.push(body);
-    if (poor.includes(body.paymentRequirements?.asset)) { res.statusCode = 400; return res.end(JSON.stringify({ error: "insufficient_funds" })); }
+    const short = poor.includes(body.paymentRequirements?.asset);
+    await wait();
+    if (short) { res.statusCode = 400; return res.end(JSON.stringify({ error: "insufficient_funds" })); }
     if (body.paymentRequirements?.extra?.buyerProof && !body.extensions?.["concordium-buyer-proof"]) { res.statusCode = 403; return res.end(JSON.stringify({ error: "buyer_proof_required", message: "prove adult" })); }
     const ticket = randomBytes(24).toString("base64url");
     tickets.add(ticket);
@@ -475,6 +477,33 @@ test("concordium: a seller that asks only CCD while the chain's rate can't be re
     const r = await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } });
     assert.match(JSON.stringify(r), /doesn't take/);
     assert.equal(fac.asked.length, 0);
+    await client.close();
+  } finally { s.server.close(); fac.server.close(); shop.server.close(); }
+});
+
+test("two tabs that prepare at once: the request keeps the offer its ticket is for", async () => {
+  const s = await boot();
+  const poor = [];
+  let hold = null, waiting = 0;
+  const fac = await facilitator({ receipts: true, poor, wait: () => { if (!hold) return null; waiting++; return hold; } });
+  const shop = await seller(fac, { assets: [["USDR", "50000"], ["CCD", "16000000"]] });
+  try {
+    const client = await connect(s.base);
+    const id = (await client.callTool({ name: "pay_x402", arguments: { url: `${shop.url}/fix` } })).structuredContent.payment_id;
+    const prepare = async () => (await fetch(`${s.base}/connector/payments/${id}/concordium`, json({ from: OWNER }))).json();
+    let go; hold = new Promise((r) => { go = r; });
+    const slow = prepare(); // enough USDR, but the answer takes a while
+    for (let i = 0; i < 200 && !waiting; i++) await new Promise((r) => setTimeout(r, 5));
+    hold = null;
+    poor.push("USDR");
+    assert.equal((await prepare()).expect.asset, "CCD", "the other tab went on to CCD");
+    go();
+    assert.equal((await slow).expect.asset, "USDR");
+    const v = await (await fetch(`${s.base}/connector/payments/${id}`)).json();
+    assert.deepEqual([v.token, v.price], ["USDR", 0.05]);
+    assert.equal((await (await fetch(`${s.base}/connector/payments/${id}/concordium/sent`, json({ hash: randomBytes(32).toString("hex") }))).json()).status, "done");
+    assert.equal(shop.seen[0].accepted.asset, "USDR", "the ticket and the offer belong together");
+    assert.deepEqual((await s.accounts.walletFor("admin").purchases())[0].amounts, ["0.05 USDR"]);
     await client.close();
   } finally { s.server.close(); fac.server.close(); shop.server.close(); }
 });

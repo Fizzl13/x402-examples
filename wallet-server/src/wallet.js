@@ -324,7 +324,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       const badge = p.seller?.concordium ?? (sellerBadges?.enabled && p.what?.url ? await sellerBadges.check(p.what.url, [{ network: r.network, payTo: r.payTo, asset: r.asset }]).catch(() => null) : null);
       const pll = pllWhatIf(badge ? { ...p, seller: { ...(p.seller ?? {}), concordium: badge } } : p);
       if (!pll || JSON.stringify(pll) === JSON.stringify(p.pll ?? null)) continue;
-      await updatePurchase(agent, p.id, { pll });
+      await receiptChange(agent, p.id, { pll });
       safeTrack("pll_sim", { input: { host: hostOf(p.what?.url) ?? null }, result: { state: pll.state, reason: pll.reason ?? null } });
     }
   }
@@ -345,7 +345,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
         const reason = refundReason(p);
         if (!reason) continue;
         const refund = await refunds.ask(p, reason);
-        await updatePurchase(agent, p.id, { refund });
+        await receiptChange(agent, p.id, { refund });
         await log("refund", { agent: agent.name, purchase: p.id, state: refund.state, reason, what: p.what?.description ?? p.what?.url ?? null });
         safeTrack("refund", { input: { host: hostOf(p.what?.url) ?? null }, result: { state: refund.state, reason } });
       }
@@ -359,7 +359,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     const r = await refunds.check(p).catch(() => p.refund);
     if (!r || JSON.stringify(r) === JSON.stringify(p.refund)) return p;
     const agent = { id: p.agent };
-    const next = (await updatePurchase(agent, p.id, { refund: r })) ?? p;
+    const next = (await receiptChange(agent, p.id, { refund: r })) ?? p;
     if (r.state === "refunded") {
       const host = hostOf(p.what?.url) ?? "the seller";
       onAlert({ kind: "refunded", agentName: p.agentName, purchaseId: p.id, host, text: `💸 ${host} refunded ${p.agentName ?? "your agent"}'s payment (${p.amounts?.join(" + ") || "the amount"}). The money is back in your Concordium account. See the receipt.` }).catch(() => {});
@@ -368,14 +368,19 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     return next;
   }
 
+  // change: the new fields, or a function of the receipt as it is now. Inside the lock (receiptChange elsewhere): two
+  // reports on one receipt at the same moment must not write over each other.
   async function updatePurchase(agent, purchaseId, change) {
     if (typeof purchaseId !== "string") return null;
     const p = await store.getPurchase(purchaseId);
     if (!p || p.agent !== agent.id) return null;
-    const next = { ...p, ...change, updatedAt: now() };
+    const fields = typeof change === "function" ? change(p) : change;
+    if (!fields) return p;
+    const next = { ...p, ...fields, updatedAt: now() };
     await store.putPurchase(next, (await plan()).receiptDays);
     return next;
   }
+  const receiptChange = (agent, purchaseId, change) => locked(() => updatePurchase(agent, purchaseId, change));
 
   async function summarize(policy, used) {
     return [...policy.budgets.values()].map((b) => {
@@ -407,10 +412,17 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     return true;
   }
 
+  // The owner removed the agent while its request waited its turn: nothing is signed, and it isn't written back.
+  const removed = (agent) => {
+    const summary = `${agent.name} was removed by its owner`;
+    return { status: "denied", reasons: [{ code: "agent_removed", message: summary }], summary };
+  };
+
   const reserveLocked = (agent, { method, request, verdict, purchase: rawPurchase }, ruleHit = null, badge = null) => locked(async () => {
       // The stored agent, read inside the lock: its mandate total must not be counted from a stale copy.
       const stored = await store.getAgent(agent.id);
-      if (stored) Object.assign(agent, stored);
+      if (!stored) return removed(agent);
+      Object.assign(agent, stored);
       if (await store.getPaused() || agent.paused) {
         const summary = agent.paused ? `${agent.name} is paused` : "all agents are paused";
         safeTrack("purchase", { input: { host: bought(method, cleanPurchase(rawPurchase)), method }, result: { outcome: "paused" } });
@@ -529,7 +541,8 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       const reasons = (Array.isArray(raw.reasons) ? raw.reasons : []).slice(0, 8)
         .map((r) => ({ code: str(r?.code, 40) || null, message: str(r?.message, 300) })).filter((r) => r.message);
       const stored = await store.getAgent(agent.id);
-      if (stored) Object.assign(agent, stored);
+      if (!stored) return removed(agent);
+      Object.assign(agent, stored);
       if (await store.getPaused() || agent.paused) {
         const pausedSummary = agent.paused ? `${agent.name} is paused` : "all agents are paused";
         await notePaused(agent, pausedSummary, `${kind}:${tool}`, { description: summary });
@@ -648,10 +661,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       if (!o || !Array.isArray(ids)) return { updated: 0 };
       let updated = 0;
       for (const pid of ids.slice(0, 20)) {
-        const p = await store.getPurchase(String(pid));
-        if (!p || p.agent !== agent.id) continue;
-        await updatePurchase(agent, p.id, { outcome: { ...(p.outcome ?? {}), ...o } });
-        updated++;
+        if (await receiptChange(agent, String(pid), (p) => ({ outcome: { ...(p.outcome ?? {}), ...o } }))) updated++;
       }
       // What came back, checked once per report (src/jev-answer.js): on the receipt, and returned so the
       // agent's wallet can warn the agent before it reads an answer with instructions aimed at it.
@@ -660,8 +670,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       const check = await answerChecker.check({ url: first?.what?.url ?? null, description: first?.what?.description ?? null, httpStatus: o.httpStatus ?? null, contentType: o.content?.contentType ?? null, body: o.content?.body ?? "" }).catch(() => null);
       if (!check) { await afterAnswer(agent, ids); return { updated }; }
       for (const pid of ids.slice(0, 20)) {
-        const p = await store.getPurchase(String(pid));
-        if (p && p.agent === agent.id) await updatePurchase(agent, p.id, { outcome: { ...(p.outcome ?? {}), check } });
+        await receiptChange(agent, String(pid), (p) => ({ outcome: { ...(p.outcome ?? {}), check } }));
       }
       const host = hostOf(first?.what?.url) ?? null;
       safeTrack("answer_check", { input: { host }, result: { delivered: check.delivered?.verdict ?? null, injection: check.injection?.flagged ?? null, decidedBy: [check.delivered?.decidedBy, check.injection?.decidedBy].filter(Boolean).join(",") || null } });
@@ -713,7 +722,7 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       if (p.refund && p.refund.state !== "not_filed") return p;
       const reason = refundReason(p) ?? "not_delivered";
       const refund = await refunds.ask(p, reason);
-      const next = await updatePurchase({ id: p.agent }, p.id, { refund: { ...refund, byOwner: true } });
+      const next = await receiptChange({ id: p.agent }, p.id, { refund: { ...refund, byOwner: true } });
       await log("refund", { agent: p.agentName ?? null, purchase: p.id, state: refund.state, reason, by: "owner" });
       return next ?? p;
     },

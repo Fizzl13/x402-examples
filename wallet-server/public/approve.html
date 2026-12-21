@@ -372,7 +372,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
           const j = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/find`);
           if (stopped) return;
           if (j.found && j.agent) { stopped = true; msg("Your wallet's answer didn't come back; found your payment on chain by its memo. Getting your answer from the API…"); return resolve({ answer: j }); }
-          if (j.status && !["signing", "paying"].includes(j.status) && j.view) { stopped = true; return resolve({ answer: { view: j.view, message: "This payment is already handled." } }); }
+          if (j.status && j.status !== "paying" && j.view) { stopped = true; return resolve({ answer: { view: j.view, message: "This payment is already handled." } }); }
         } catch { /* ask again */ }
         if (!stopped) timer = setTimeout(look, 4000);
       };
