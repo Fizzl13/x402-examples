@@ -64,6 +64,8 @@ jobs:
           DOCTOR: ${{ inputs.doctor && '--doctor' || '' }}
           SAFE_FETCH: ${{ inputs.safe_fetch && '--safe-fetch' || '' }}
           SPEND_LIMITS: ${{ inputs.spend_limits && '--spend-limits' || '' }}
+        # bash with pipefail: an exam that stopped halfway fails the run, instead of tee's success hiding it.
+        shell: bash
         run: node bin/exam-agent.js --provider "$PROVIDER" --model "$MODEL" --effort "$EFFORT" $DOCTOR $SAFE_FETCH $SPEND_LIMITS | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
