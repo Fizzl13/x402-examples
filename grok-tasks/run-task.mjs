@@ -3,6 +3,8 @@
 // Prints the report; with --send it goes to the owner's Telegram through the wallet's /hooks/owner-report.
 //   XAI_API_KEY=… node run-task.mjs A [--model grok-4.7] [--send] [--dry-run]
 import { readFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import { fileURLToPath } from "node:url";
 
 const API = "https://api.x.ai/v1/responses";
@@ -154,12 +156,41 @@ export function usageLine(response, model) {
   return `${tokens} ≈ $${(tokenUsd + toolUsd).toFixed(2)} (tokens $${tokenUsd.toFixed(2)}, tools $${toolUsd.toFixed(2)})`;
 }
 
+// How long one xAI request may take. Node's built-in fetch can't be used for it: it gives up when the response headers
+// take longer than 300 s (undici's headersTimeout), and a task with tools can take longer. Task A died that way on
+// 20 Dec 2026 ("fetch failed" after exactly 5 minutes). node:https has no such limit; this bounds the whole request.
+export const XAI_TIMEOUT_MS = 480_000;
+export function postJson(url, { headers = {}, body = "", timeoutMs = XAI_TIMEOUT_MS } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = (String(url).startsWith("http:") ? http : https).request(url, { method: "POST", headers: { ...headers, "content-length": Buffer.byteLength(body) } }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("error", reject);
+      res.on("end", () => {
+        clearTimeout(timer);
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, json: async () => JSON.parse(text) });
+      });
+    });
+    const timer = setTimeout(() => req.destroy(new Error(`no answer within ${timeoutMs / 1000} s`)), timeoutMs);
+    req.on("error", (err) => { clearTimeout(timer); reject(err); });
+    req.end(body);
+  });
+}
+const httpsFetch = (url, init = {}) => postJson(url, { headers: init.headers, body: init.body });
+
 // xAI answers 429 "at capacity" (and now and then a 5xx) when the model is busy; that costs nothing, so ask again after
 // a pause, at most RETRY_PAUSES.length more times. On 30 Oct 2026 task A's run got one 429 and sent no report.
+// No answer at all (a timeout or a dropped connection) is thrown as "xAI gave no answer: …", without a retry here.
 export const RETRY_PAUSES = [60_000, 180_000];
-export async function askXai(request, { key, fetch: fetchImpl = fetch, pauses = RETRY_PAUSES, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.error } = {}) {
+export async function askXai(request, { key, fetch: fetchImpl = httpsFetch, pauses = RETRY_PAUSES, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.error } = {}) {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetchImpl(API, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(request), signal: AbortSignal.timeout(480_000) });
+    let res;
+    try {
+      res = await fetchImpl(API, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(request) });
+    } catch (err) {
+      throw new Error(`xAI gave no answer: ${err?.cause?.code ?? err?.code ?? ""}${err?.cause?.code || err?.code ? " " : ""}${err?.message ?? err}`);
+    }
     const body = await res.json().catch(() => ({}));
     if (res.ok) return body;
     const why = `xAI ${res.status}: ${JSON.stringify(body.error ?? body).slice(0, 300)}`;
@@ -173,6 +204,9 @@ export async function askXai(request, { key, fetch: fetchImpl = fetch, pauses = 
 // answered normally from elsewhere). Then the task runs once more without the MCP tools, so the owner still gets his
 // report; it says the free Fizzl checks were left out, and no mail drafts or Trust Index submissions come from it.
 export const isMcpUnreachable = (err) => /^xAI 4\d\d\b/.test(String(err?.message)) && /cannot resolve server url/i.test(String(err?.message));
+// No answer at all within the time limit, with the MCP tools on: also asked once more without them (fewer tools, no
+// waiting on an MCP server). 20 Dec 2026: task A hung until the 5-minute fetch limit.
+export const isNoAnswer = (err) => /^xAI gave no answer\b/.test(String(err?.message));
 // The tools go, and the task is told so: its text asks for Fizzl's checks, which must not be reported as done.
 export const NO_CHECKS_LINE = "Fizzl's free checks are not available in this run: do not run, quote or claim any x402 Doctor or presign-guard result; say for each candidate that it was not checked.";
 export const withoutMcp = (request) => ({
@@ -181,13 +215,14 @@ export const withoutMcp = (request) => ({
   tools: (request.tools ?? []).filter((t) => t?.type !== "mcp"),
 });
 export const MCP_DROPPED_NOTE = "Let op: xAI kon de MCP-servers van Fizzl niet bereiken, dus dit rapport is gemaakt zonder de gratis Fizzl-checks (geen mail-concepten of Trust Index-aanvullingen deze keer).";
+export const NO_ANSWER_NOTE = "Let op: xAI gaf met de gratis Fizzl-checks geen antwoord binnen de tijd, dus dit rapport is gemaakt zonder die checks (geen mail-concepten of Trust Index-aanvullingen deze keer).";
 export async function askWithFallback(request, opts = {}) {
   try {
     return { body: await askXai(request, opts), mcpDropped: false };
   } catch (err) {
-    if (!(request.tools ?? []).some((t) => t?.type === "mcp") || !isMcpUnreachable(err)) throw err;
+    if (!(request.tools ?? []).some((t) => t?.type === "mcp") || !(isMcpUnreachable(err) || isNoAnswer(err))) throw err;
     (opts.log ?? console.error)(`${err.message}; asking again without the MCP tools`);
-    return { body: await askXai(withoutMcp(request), opts), mcpDropped: true, mcpError: err.message };
+    return { body: await askXai(withoutMcp(request), opts), mcpDropped: true, mcpError: err.message, noAnswer: isNoAnswer(err) };
   }
 }
 
@@ -199,9 +234,9 @@ async function main(argv) {
   if (flag("--dry-run")) { console.log(JSON.stringify(request, null, 2)); return; }
   const key = process.env.XAI_API_KEY?.trim();
   if (!key) throw new Error("XAI_API_KEY is not set");
-  const { body, mcpDropped } = await askWithFallback(request, { key });
+  const { body, mcpDropped, noAnswer } = await askWithFallback(request, { key });
   let report = reportText(body) || "Grok gaf geen rapport terug.";
-  if (mcpDropped) report = `${MCP_DROPPED_NOTE}\n\n${report}`;
+  if (mcpDropped) report = `${noAnswer ? NO_ANSWER_NOTE : MCP_DROPPED_NOTE}\n\n${report}`;
   if (TASKS[id].neutral) report = `${visibilityLine(report)}\n\n${report}`;
   const usage = usageLine(body, model);
   const failing = failedQuickChecks(body).slice(0, MAX_DRAFT_CHECKS);

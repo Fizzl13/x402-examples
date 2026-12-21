@@ -39,7 +39,9 @@ When xAI can't reach Fizzl's MCP servers (a 4xx "cannot resolve Server URL", see
 answered normally elsewhere), the task is asked once more without the MCP tools, and told that the checks are not available (so it reports
 nothing as checked): the owner still gets the report,
 which then starts with a note that the free Fizzl checks were left out (so no mail drafts or Trust Index submissions
-that run). Any other error still turns the run red.
+that run). The same happens when xAI gives no answer at all within 8 minutes while the MCP tools are on (20 Dec 2026:
+task A hung until Node's built-in fetch gave up after 5 minutes; requests to xAI now go through `node:https`, which has
+no such limit). Any other error still turns the run red.
 
 Setup: add the repository secret `XAI_API_KEY` (an API key from console.x.ai). Without it the runs do nothing.
 

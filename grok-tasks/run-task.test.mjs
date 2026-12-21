@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRequest, reportText, usageLine, failedQuickChecks, quickChecks, trustLine, visibilityLine, askXai, askWithFallback, isMcpUnreachable, withoutMcp, MCP_DROPPED_NOTE, NO_CHECKS_LINE, TASKS } from "./run-task.mjs";
+import { buildRequest, reportText, usageLine, failedQuickChecks, quickChecks, trustLine, visibilityLine, askXai, askWithFallback, isMcpUnreachable, isNoAnswer, withoutMcp, postJson, MCP_DROPPED_NOTE, NO_ANSWER_NOTE, NO_CHECKS_LINE, TASKS } from "./run-task.mjs";
+import { createServer } from "node:http";
 
 const NOW = Date.parse("2026-10-29T18:00:00Z");
 
@@ -147,3 +148,62 @@ test("xAI can't reach the MCP servers: asked once more without them, with a note
   await assert.rejects(askWithFallback(request, opts(answers([[400, { error: "tools[2]: unknown field allowed_tools for type mcp" }]]))), /xAI 400/);
   assert.deepEqual(withoutMcp({ tools: [{ type: "web_search" }, { type: "mcp" }] }).tools, [{ type: "web_search" }]);
 });
+
+test("postJson: no 5-minute fetch limit; its own time limit; the body and status come back", async () => {
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      if (req.url === "/slow") return setTimeout(() => res.end("{}"), 300);
+      res.writeHead(req.url === "/busy" ? 429 : 200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ got: JSON.parse(body), auth: req.headers.authorization }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const ok = await postJson(`${base}/ok`, { headers: { authorization: "Bearer k", "content-type": "application/json" }, body: JSON.stringify({ a: 1 }) });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { got: { a: 1 }, auth: "Bearer k" });
+    const busy = await postJson(`${base}/busy`, { body: "{}" });
+    assert.equal(busy.ok, false);
+    assert.equal(busy.status, 429);
+    await assert.rejects(postJson(`${base}/slow`, { body: "{}", timeoutMs: 50 }), /no answer within 0\.05 s/);
+    assert.equal(await (await postJson(`${base}/slow`, { body: "{}", timeoutMs: 2000 })).json().then(JSON.stringify), "{}", "a slow answer inside the limit is kept");
+  } finally {
+    server.close();
+  }
+});
+
+test("no answer at all (a timeout, a dropped connection): 'xAI gave no answer'; with MCP tools asked once more without them", async () => {
+  const logs = [];
+  const timeout = Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_HEADERS_TIMEOUT" } });
+  await assert.rejects(askXai({}, { key: "k", fetch: async () => { throw timeout; }, pauses: [] }), /^Error: xAI gave no answer: UND_ERR_HEADERS_TIMEOUT fetch failed$/);
+  const calls = [];
+  const flaky = async (_url, init) => {
+    calls.push(JSON.parse(init.body));
+    if (calls.length === 1) throw new Error("no answer within 480 s");
+    return new Response(JSON.stringify({ output: [] }), { status: 200 });
+  };
+  const request = buildRequest("A", { now: NOW });
+  const r = await askWithFallback(request, { key: "k", fetch: flaky, pauses: [], log: (m) => logs.push(m) });
+  assert.equal(r.mcpDropped, true);
+  assert.equal(r.noAnswer, true);
+  assert.deepEqual(calls[1].tools.map((t) => t.type), ["x_search", "web_search"]);
+  assert.match(logs.at(-1), /xAI gave no answer: no answer within 480 s; asking again without the MCP tools/);
+  assert.match(NO_ANSWER_NOTE, /zonder die checks/);
+  // A task without MCP tools: thrown, no second ask.
+  const once = [];
+  await assert.rejects(askWithFallback(buildRequest("F", { now: NOW }), { key: "k", fetch: async (_u, init) => { once.push(init); throw new Error("socket hang up"); }, pauses: [] }), /xAI gave no answer: socket hang up/);
+  assert.equal(once.length, 1);
+  // Not retried by askXai itself: one ask per attempt in askWithFallback.
+  assert.equal(calls.length, 2);
+  assert.equal(isNoAnswer(new Error("xAI gave no answer: x")), true);
+  assert.equal(isNoAnswer(new Error('xAI 400: "cannot resolve Server URL"')), false);
+  // The MCP-unreachable fallback still says so, and is not a no-answer.
+  const down = [[400, { error: "cannot resolve Server URL" }], [200, { output: [] }]];
+  const r2 = await askWithFallback(request, { key: "k", fetch: async () => { const [status, body] = down.shift(); return new Response(JSON.stringify(body), { status }); }, pauses: [], log: () => {} });
+  assert.equal(r2.noAnswer, false);
+});
+
