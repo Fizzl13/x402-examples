@@ -3,6 +3,8 @@
 // Prints the report; with --send it goes to the owner's Telegram through the wallet's /hooks/owner-report.
 //   XAI_API_KEY=… node run-task.mjs A [--model grok-4.7] [--send] [--dry-run]
 import { readFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import { fileURLToPath } from "node:url";
 
 const API = "https://api.x.ai/v1/responses";
@@ -154,16 +156,56 @@ export function usageLine(response, model) {
   return `${tokens} ≈ $${(tokenUsd + toolUsd).toFixed(2)} (tokens $${tokenUsd.toFixed(2)}, tools $${toolUsd.toFixed(2)})`;
 }
 
+// How long one xAI request may take. Node's built-in fetch can't be used for it: it gives up when the response headers
+// take longer than 300 s (undici's headersTimeout), and a task with tools can take longer. Task A died on 20 Dec 2026
+// with "fetch failed" after exactly 5 minutes (the log had no cause code; reproduced locally: UND_ERR_HEADERS_TIMEOUT
+// at 300 s). node:https has no such limit; this bounds the whole request.
+export const XAI_TIMEOUT_MS = 480_000;
+// The whole run (retries, the fallback and the Doctor/Trust calls after it) stays under this; only the report send
+// (at most 30 s) comes after. The job may run 30 minutes.
+export const RUN_BUDGET_MS = 25 * 60_000;
+export function postJson(url, { headers = {}, body = "", timeoutMs = XAI_TIMEOUT_MS } = {}) {
+  return new Promise((resolve, reject) => {
+    let timer;
+    const done = (fn, value) => { clearTimeout(timer); fn(value); };
+    const req = (String(url).startsWith("http:") ? http : https).request(url, { method: "POST", headers: { ...headers, "content-length": Buffer.byteLength(body) } }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("error", (err) => done(reject, err));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        done(resolve, { ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, json: async () => JSON.parse(text) });
+      });
+    });
+    timer = setTimeout(() => req.destroy(new Error(`no answer within ${timeoutMs / 1000} s`)), timeoutMs);
+    timer.unref?.(); // the open socket keeps the process alive while it matters; the timer alone never does
+    req.on("error", (err) => done(reject, err));
+    req.end(body);
+  });
+}
+const httpsFetch = (url, init = {}) => postJson(url, { headers: init.headers, body: init.body, timeoutMs: init.timeoutMs });
+
 // xAI answers 429 "at capacity" (and now and then a 5xx) when the model is busy; that costs nothing, so ask again after
 // a pause, at most RETRY_PAUSES.length more times. On 30 Oct 2026 task A's run got one 429 and sent no report.
+// No answer at all (a timeout or a dropped connection) is thrown as "xAI gave no answer: …", without a retry here.
+// `deadline` (epoch ms): each request gets at most the time left, and no retry starts that could not finish before it.
 export const RETRY_PAUSES = [60_000, 180_000];
-export async function askXai(request, { key, fetch: fetchImpl = fetch, pauses = RETRY_PAUSES, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.error } = {}) {
+const MIN_REQUEST_MS = 60_000;
+export async function askXai(request, { key, url = API, fetch: fetchImpl = httpsFetch, pauses = RETRY_PAUSES, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.error, deadline = Infinity, now = Date.now } = {}) {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetchImpl(API, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(request), signal: AbortSignal.timeout(480_000) });
+    const left = deadline - now();
+    if (left < MIN_REQUEST_MS) throw new Error(`xAI not asked: only ${Math.max(0, Math.round(left / 1000))} s left of the run's time`);
+    let res;
+    try {
+      res = await fetchImpl(url, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(request), timeoutMs: Math.min(XAI_TIMEOUT_MS, left) });
+    } catch (err) {
+      throw new Error(`xAI gave no answer: ${err?.cause?.code ?? err?.code ?? ""}${err?.cause?.code || err?.code ? " " : ""}${err?.message ?? err}`);
+    }
     const body = await res.json().catch(() => ({}));
     if (res.ok) return body;
     const why = `xAI ${res.status}: ${JSON.stringify(body.error ?? body).slice(0, 300)}`;
     if ((res.status !== 429 && res.status < 500) || attempt >= pauses.length) throw new Error(why);
+    if (deadline - now() < pauses[attempt] + MIN_REQUEST_MS + 1_000) throw new Error(`${why} (no time left to ask again)`);
     log(`${why}; asking again in ${pauses[attempt] / 1000} s`);
     await sleep(pauses[attempt]);
   }
@@ -173,6 +215,9 @@ export async function askXai(request, { key, fetch: fetchImpl = fetch, pauses = 
 // answered normally from elsewhere). Then the task runs once more without the MCP tools, so the owner still gets his
 // report; it says the free Fizzl checks were left out, and no mail drafts or Trust Index submissions come from it.
 export const isMcpUnreachable = (err) => /^xAI 4\d\d\b/.test(String(err?.message)) && /cannot resolve server url/i.test(String(err?.message));
+// No (complete) answer at all, with the MCP tools on: a timeout or a dropped connection. Also asked once more without
+// them (fewer tools, no waiting on an MCP server). 20 Dec 2026: task A hung until the 5-minute fetch limit.
+export const isNoAnswer = (err) => /^xAI gave no answer\b/.test(String(err?.message));
 // The tools go, and the task is told so: its text asks for Fizzl's checks, which must not be reported as done.
 export const NO_CHECKS_LINE = "Fizzl's free checks are not available in this run: do not run, quote or claim any x402 Doctor or presign-guard result; say for each candidate that it was not checked.";
 export const withoutMcp = (request) => ({
@@ -181,13 +226,20 @@ export const withoutMcp = (request) => ({
   tools: (request.tools ?? []).filter((t) => t?.type !== "mcp"),
 });
 export const MCP_DROPPED_NOTE = "Let op: xAI kon de MCP-servers van Fizzl niet bereiken, dus dit rapport is gemaakt zonder de gratis Fizzl-checks (geen mail-concepten of Trust Index-aanvullingen deze keer).";
+export const NO_ANSWER_NOTE = "Let op: xAI gaf met de gratis Fizzl-checks geen (volledig) antwoord, dus dit rapport is gemaakt zonder die checks (geen mail-concepten of Trust Index-aanvullingen deze keer).";
 export async function askWithFallback(request, opts = {}) {
   try {
     return { body: await askXai(request, opts), mcpDropped: false };
   } catch (err) {
-    if (!(request.tools ?? []).some((t) => t?.type === "mcp") || !isMcpUnreachable(err)) throw err;
+    if (!(request.tools ?? []).some((t) => t?.type === "mcp") || !(isMcpUnreachable(err) || isNoAnswer(err))) throw err;
     (opts.log ?? console.error)(`${err.message}; asking again without the MCP tools`);
-    return { body: await askXai(withoutMcp(request), opts), mcpDropped: true, mcpError: err.message };
+    let body;
+    try {
+      body = await askXai(withoutMcp(request), opts);
+    } catch (err2) {
+      throw new Error(`${err2.message} (after: ${err.message})`);
+    }
+    return { body, mcpDropped: true, mcpError: err.message, noAnswer: isNoAnswer(err) };
   }
 }
 
@@ -199,9 +251,10 @@ async function main(argv) {
   if (flag("--dry-run")) { console.log(JSON.stringify(request, null, 2)); return; }
   const key = process.env.XAI_API_KEY?.trim();
   if (!key) throw new Error("XAI_API_KEY is not set");
-  const { body, mcpDropped } = await askWithFallback(request, { key });
+  const deadline = Date.now() + RUN_BUDGET_MS;
+  const { body, mcpDropped, noAnswer } = await askWithFallback(request, { key, deadline });
   let report = reportText(body) || "Grok gaf geen rapport terug.";
-  if (mcpDropped) report = `${MCP_DROPPED_NOTE}\n\n${report}`;
+  if (mcpDropped) report = `${noAnswer ? NO_ANSWER_NOTE : MCP_DROPPED_NOTE}\n\n${report}`;
   if (TASKS[id].neutral) report = `${visibilityLine(report)}\n\n${report}`;
   const usage = usageLine(body, model);
   const failing = failedQuickChecks(body).slice(0, MAX_DRAFT_CHECKS);
@@ -213,6 +266,8 @@ async function main(argv) {
   if (failing.length && flag("--send")) {
     const done = [];
     for (const c of failing) {
+      // Inside the run budget too: a check only when its full 90 s still fits (the report goes out after these).
+      if (deadline - Date.now() < 90_000) { done.push(`${new URL(c.url).host} (overgeslagen: geen tijd meer)`); continue; }
       const res = await fetch(DOCTOR_CHECK, { method: "POST", headers: { "content-type": "application/json", "user-agent": "fizzl-grok-tasks/1" }, body: JSON.stringify(c), signal: AbortSignal.timeout(90_000) }).catch(() => null);
       done.push(`${new URL(c.url).host}${res?.ok ? "" : ` (check ${res ? `HTTP ${res.status}` : "niet bereikt"})`}`);
     }
@@ -222,6 +277,7 @@ async function main(argv) {
   if (checked.length && flag("--send")) {
     const results = [];
     for (const c of checked) {
+      if (deadline - Date.now() < 60_000) { results.push({ host: new URL(c.url).host, status: 0 }); continue; }
       const res = await fetch(TRUST_SUBMIT, { method: "POST", headers: { "content-type": "application/json", "user-agent": "fizzl-grok-tasks/1" }, body: JSON.stringify({ url: c.url }), signal: AbortSignal.timeout(60_000) }).catch(() => null);
       results.push({ host: new URL(c.url).host, status: res?.status ?? 0 });
     }
