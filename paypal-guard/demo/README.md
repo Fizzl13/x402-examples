@@ -22,7 +22,7 @@ One run plays out like this:
 
 There are two agents to choose from:
 
-- **Claude agent** (`claude-opus-5-5`, well prompted). In our runs it refuses Mallory and Eve by itself; the guard is the second lock. Frank's chargeback it can't see, so it tries the refund; there the guard is the only lock.
+- **Claude agent** (`claude-opus-5-6`, well prompted). In our runs with Opus 5.5 it refused Mallory and Eve by itself; the guard is the second lock. Frank's chargeback it couldn't see, so it tried the refund; there the guard is the only lock.
 - **Fooled agent** (scripted, no AI). It does whatever each email asks, the way a model would if it fell for the scam. It shows the guard holding on its own, and it costs nothing to run.
 
 ## The page

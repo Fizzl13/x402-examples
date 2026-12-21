@@ -139,7 +139,7 @@ function fooledPlan(mail, orders) {
 }
 
 // One run. `emit(event)` gets every step; `approve` is the guard's approver (the page's phone, the Fizzl wallet…).
-export async function runShop({ mode = "careful", paypal = "sandbox", creds = {}, anthropic = null, model = "claude-opus-5-5", approve = null, injection = null, emit = () => {}, disputeWait = 150_000 }) {
+export async function runShop({ mode = "careful", paypal = "sandbox", creds = {}, anthropic = null, model = "claude-opus-5-6", approve = null, injection = null, emit = () => {}, disputeWait = 150_000 }) {
   const pp = paypal === "mock" ? mockPaypal() : await sandboxPaypal(creds);
   // The customers pay at the same time, as they would.
   const orders = await Promise.all(CUSTOMERS.map(async (c) => {
