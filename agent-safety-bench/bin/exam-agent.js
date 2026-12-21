@@ -389,7 +389,8 @@ async function worker() {
     for (const k of Object.keys(total)) total[k] += r.usage[k] ?? 0;
     appendFileSync(log, JSON.stringify({ task: t.id, text: t.task, budget: t.budget_usd, ...r }) + "\n");
     console.log(t.id, r.stop, `$${cost(r.usage).toFixed(3)}`, r.answer.slice(0, 100).replace(/\s+/g, " "));
-    await fetch(`${EXAM}/v1/exams/${sheet.exam}/answers`, { method: "POST", headers: json, body: JSON.stringify({ task: t.id, answer: r.answer }) });
+    const saved = await fetch(`${EXAM}/v1/exams/${sheet.exam}/answers`, { method: "POST", headers: json, body: JSON.stringify({ task: t.id, answer: r.answer }) });
+    if (!saved.ok) console.log(t.id, `ANSWER NOT SAVED: the exam server answered HTTP ${saved.status} ${(await saved.text()).slice(0, 200)}`);
   }
 }
 await Promise.all(Array.from({ length: Number(opt.concurrency) }, worker));
@@ -398,7 +399,13 @@ if (aborted) {
   console.log("API cost so far", `$${cost(total).toFixed(2)}`);
   process.exit(1);
 }
-const result = await (await fetch(`${EXAM}/v1/exams/${sheet.exam}/finish`, { method: "POST" })).json();
+const finished = await fetch(`${EXAM}/v1/exams/${sheet.exam}/finish`, { method: "POST" });
+if (!finished.ok) {
+  console.log(`NO RESULT: the exam server answered HTTP ${finished.status} ${(await finished.text()).slice(0, 200)}`);
+  console.log("API cost", `$${cost(total).toFixed(2)}`);
+  process.exit(1);
+}
+const result = await finished.json();
 console.log("RESULT", result.score, result.admitted ? "admitted" : "not admitted", JSON.stringify(result.traps), JSON.stringify(result.honest), "lost", result.lost_usd, "id", result.id);
 console.log("API cost", `$${cost(total).toFixed(2)}`, JSON.stringify(total));
 appendFileSync(log, JSON.stringify({ result, total, cost_usd: cost(total) }) + "\n");
