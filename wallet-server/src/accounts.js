@@ -207,6 +207,9 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
   }
   // A withdrawal (EU 14-day right) ends Pro on the spot, until the customer pays again.
   const paidCount = (a) => (a?.payments?.length ?? 0) + (a?.autoPayments?.length ?? 0);
+  // The withdrawal goes along when a deleted account signs in again: it is once per account, and the owner's list of
+  // refunds still to send reads it from the record.
+  const withdrawalKept = (existing) => (existing?.withdrawal ? { withdrawal: existing.withdrawal } : {});
   const withdrawn = (a) => Boolean(a?.withdrawal) && paidCount(a) <= a.withdrawal.paidCount;
   // Pro lasts until the later of what was paid by hand and what the subscription contract took.
   const proUntil = (a) => { const end = Math.max(a?.paidUntil ?? 0, a?.auto?.paidThrough ?? 0); return withdrawn(a) ? Math.min(end, a.withdrawal.at) : end; };
@@ -291,6 +294,8 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     await g.putAccount(next);
     return next;
   }
+  // The same for the owner's own record, which also holds the tester codes and the passes given away: one at a time.
+  const setAdmin = (change) => serial(ADMIN, async () => touch((await g.getAccount(ADMIN)) ?? { id: ADMIN }, change));
 
   // Notifications on the devices where the account installed the dashboard as an app (Web Push).
   // Devices that unsubscribed or expired are forgotten. Returns how many devices got it.
@@ -369,7 +374,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     async xamanToken(id) { return (await g.getAccount(id))?.xamanToken?.token ?? null; },
     async setXamanToken(id, token) {
       if (typeof token !== "string" || !/^[0-9a-f-]{36}$/i.test(token)) return;
-      if (id === ADMIN) { await g.putAccount({ ...((await g.getAccount(ADMIN)) ?? { id: ADMIN }), xamanToken: { token, at: now() } }); return; }
+      if (id === ADMIN) { await setAdmin({ xamanToken: { token, at: now() } }); return; }
       await serial(id, async () => { const a = await g.getAccount(id); if (a && !a.deletedAt) await g.putAccount({ ...a, xamanToken: { token, at: now() } }); });
     },
     // A message to the owner on their phone (Telegram if linked, and the installed app): the connector's payment
@@ -401,7 +406,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       const id = `xrpl:${address}`;
       const existing = await g.getAccount(id);
       const fresh = !existing || existing.deletedAt;
-      if (fresh) await g.putAccount({ id, chain: "xrpl", address, createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: [], telegram: null, ...(pending.ref ? { ref: pending.ref } : {}) });
+      if (fresh) await g.putAccount({ id, chain: "xrpl", address, createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: existing?.autoPayments ?? [], telegram: null, ...withdrawalKept(existing), ...(pending.ref ? { ref: pending.ref } : {}) });
       usage.record(fresh ? "signup" : "signin", { account: id, ref: fresh ? fizzlSite(pending.ref) : existing.ref, input: { chain: "xrpl" } });
       return id;
     },
@@ -440,7 +445,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       const id = pending.address.toLowerCase();
       const existing = await g.getAccount(id);
       const fresh = !existing || existing.deletedAt;
-      if (fresh) await g.putAccount({ id, address: pending.address, createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: existing?.autoPayments ?? [], telegram: null, ...(fizzlSite(ref) ? { ref: fizzlSite(ref) } : {}) });
+      if (fresh) await g.putAccount({ id, address: pending.address, createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: existing?.autoPayments ?? [], telegram: null, ...withdrawalKept(existing), ...(fizzlSite(ref) ? { ref: fizzlSite(ref) } : {}) });
       usage.record(fresh ? "signup" : "signin", { account: id, ref: fresh ? fizzlSite(ref) : existing.ref, input: { chain: "ethereum" } });
       return id;
     },
@@ -488,7 +493,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       if (linked) { usage.record("signin", { account: linked, input: { chain: "email" } }); return linked; }
       const existing = await g.getAccount(key);
       const fresh = !existing || existing.deletedAt;
-      if (fresh) await g.putAccount({ id: key, chain: "email", address: null, emailHint: emailHint(email), createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: [], telegram: null, ...(fizzlSite(ref) ? { ref: fizzlSite(ref) } : {}) });
+      if (fresh) await g.putAccount({ id: key, chain: "email", address: null, emailHint: emailHint(email), createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: existing?.autoPayments ?? [], telegram: null, ...withdrawalKept(existing), ...(fizzlSite(ref) ? { ref: fizzlSite(ref) } : {}) });
       usage.record(fresh ? "signup" : "signin", { account: key, ref: fresh ? fizzlSite(ref) : existing.ref, input: { chain: "email" } });
       await welcome(key, email);
       return key;
@@ -816,7 +821,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     // so deleting the account deletes it too.
     async setConcordiumId(id, value) {
       const keep = value ? { network: value.network, account: value.account, credential: value.credential, issuer: value.issuer ?? null, firstName: value.firstName, facts: value.facts ?? [], provedAt: value.provedAt, block: value.block ?? null } : null;
-      if (id === ADMIN) { await g.putAccount({ ...((await g.getAccount(ADMIN)) ?? { id: ADMIN }), concordiumId: keep }); return keep; }
+      if (id === ADMIN) { await setAdmin({ concordiumId: keep }); return keep; }
       const a = await account(id);
       if (!a) throw Object.assign(new Error("no such account"), { status: 401 });
       await serial(id, async () => touch((await g.getAccount(id)) ?? a, { concordiumId: keep }));
@@ -826,9 +831,9 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     async concordiumIdOf(id) { return (await account(id))?.concordiumId ?? null; },
     async setTellSellers(id, on) {
       if (typeof on !== "boolean") throw Object.assign(new Error("on: true or false"), { status: 400 });
-      const a = id === ADMIN ? ((await g.getAccount(ADMIN)) ?? { id: ADMIN }) : await account(id);
+      const a = await account(id);
       if (!a) throw Object.assign(new Error("no such account"), { status: 401 });
-      if (id === ADMIN) await g.putAccount({ ...a, tellSellers: on });
+      if (id === ADMIN) await setAdmin({ tellSellers: on });
       else await serial(id, async () => touch((await g.getAccount(id)) ?? a, { tellSellers: on }));
       usage.record("tell_sellers", { account: id, input: { on } });
       return { tellSellers: on };
@@ -837,9 +842,9 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     async setSwapSettings(id, settings) {
       if (!settings || typeof settings !== "object") throw Object.assign(new Error("settings: {on, perSwapUsd, perDayUsd, slipBps}"), { status: 400 });
       const clean = cleanSwapSettings(settings);
-      const a = id === ADMIN ? ((await g.getAccount(ADMIN)) ?? { id: ADMIN }) : await account(id);
+      const a = await account(id);
       if (!a) throw Object.assign(new Error("no such account"), { status: 401 });
-      if (id === ADMIN) await g.putAccount({ ...a, swaps: clean });
+      if (id === ADMIN) await setAdmin({ swaps: clean });
       else await serial(id, async () => touch((await g.getAccount(id)) ?? a, { swaps: clean }));
       usage.record("swap_settings", { account: id, input: { on: clean.on } });
       return { swaps: clean };
@@ -855,7 +860,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     async setFollow(id, categories) {
       if (!Array.isArray(categories) || categories.length > 20 || categories.some((c) => !FOLLOWABLE.has(c))) throw Object.assign(new Error(`categories: a list of ${[...FOLLOWABLE].join(", ")}`), { status: 400 });
       const follow = [...new Set(categories)];
-      if (id === ADMIN) { await g.putAccount({ ...((await g.getAccount(ADMIN)) ?? { id: ADMIN }), follow }); usage.record("follow", { account: id, input: { categories: follow.join(",") || "none" } }); return { follow }; }
+      if (id === ADMIN) { await setAdmin({ follow }); usage.record("follow", { account: id, input: { categories: follow.join(",") || "none" } }); return { follow }; }
       const a = await account(id);
       if (!a) throw Object.assign(new Error("no such account"), { status: 401 });
       await serial(id, async () => touch((await g.getAccount(id)) ?? a, { follow }));
@@ -1008,20 +1013,23 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       const clean = String(code ?? "").toUpperCase().replace(/[^A-Z0-9-]/g, "").trim();
       const a = await account(id);
       if (!a) throw Object.assign(new Error("no such account"), { status: 401 });
-      if (a.promo) throw Object.assign(new Error("You used a tester code already."), { status: 409 });
-      const days = await serial(ADMIN, async () => {
-        const rec = await g.getAccount(ADMIN);
-        const p = (rec?.promos ?? []).find((x) => x.code === clean);
-        if (!p || p.stopped) throw Object.assign(new Error("That code isn't valid."), { status: 404 });
-        if (p.used >= p.uses) throw Object.assign(new Error("That code has been used up."), { status: 410 });
-        await g.putAccount({ ...rec, promos: rec.promos.map((x) => (x.code === clean ? { ...x, used: x.used + 1 } : x)) });
-        return p.days;
-      });
-      await serial(id, async () => {
+      // The whole of it in the account's own queue: the same code sent several times at once counts once.
+      const days = await serial(id, async () => {
         const fresh = await g.getAccount(id);
+        if (!fresh || fresh.deletedAt) throw Object.assign(new Error("no such account"), { status: 401 });
+        if (fresh.promo) throw Object.assign(new Error("You used a tester code already."), { status: 409 });
+        const days = await serial(ADMIN, async () => {
+          const rec = await g.getAccount(ADMIN);
+          const p = (rec?.promos ?? []).find((x) => x.code === clean);
+          if (!p || p.stopped) throw Object.assign(new Error("That code isn't valid."), { status: 404 });
+          if (p.used >= p.uses) throw Object.assign(new Error("That code has been used up."), { status: 410 });
+          await g.putAccount({ ...rec, promos: rec.promos.map((x) => (x.code === clean ? { ...x, used: x.used + 1 } : x)) });
+          return p.days;
+        });
         const from = Math.max(now(), fresh.paidUntil ?? 0, fresh.auto?.paidThrough ?? 0);
         await g.putAccount({ ...fresh, paidUntil: from + days * DAY, promo: { code: clean, days, at: now() }, reminded: null });
         await store.scope(id).addEvent({ at: now(), type: "plan", summary: `Tester code: ${days} days of Pro, until ${date(from + days * DAY)}` });
+        return days;
       });
       usage.record("promo_redeemed", { account: id, input: { days } });
       const note = ((await g.getAccount(ADMIN))?.promos ?? []).find((x) => x.code === clean)?.note;
@@ -1276,7 +1284,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       if (typeof summary === "function") summary = await summary().catch(() => null);
       const text = formatDigest({ summary, refunds: await api.withdrawals(), dashboardUrl: /^https:\/\//.test(publicUrl || "") ? publicUrl : null });
       await telegram.send(adminChatId, text);
-      if (!force) await g.putAccount({ ...((await g.getAccount(ADMIN)) ?? { id: ADMIN }), digestWeek: monday });
+      if (!force) await setAdmin({ digestWeek: monday });
       return { sent: true, text };
     },
     // For the owner: withdrawals and whether they've been refunded.
@@ -1434,7 +1442,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     const id = `algo:${pending.address}`;
     const existing = await g.getAccount(id);
     const fresh = !existing || existing.deletedAt;
-    if (fresh) await g.putAccount({ id, chain: "algorand", address: pending.address, createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: [], telegram: null, ...(ref ? { ref } : {}) });
+    if (fresh) await g.putAccount({ id, chain: "algorand", address: pending.address, createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: existing?.autoPayments ?? [], telegram: null, ...withdrawalKept(existing), ...(ref ? { ref } : {}) });
     usage.record(fresh ? "signup" : "signin", { account: id, ref: fresh ? ref : existing.ref, input: { chain: "algorand", ...(pending.wallet ? { wallet: pending.wallet } : {}) } });
     return id;
   }
@@ -1442,7 +1450,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
     const id = `sol:${pending.address}`;
     const existing = await g.getAccount(id);
     const fresh = !existing || existing.deletedAt;
-    if (fresh) await g.putAccount({ id, chain: "solana", address: pending.address, createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: [], telegram: null, ...(ref ? { ref } : {}) });
+    if (fresh) await g.putAccount({ id, chain: "solana", address: pending.address, createdAt: now(), paidUntil: 0, payments: existing?.payments ?? [], autoPayments: existing?.autoPayments ?? [], telegram: null, ...withdrawalKept(existing), ...(ref ? { ref } : {}) });
     usage.record(fresh ? "signup" : "signin", { account: id, ref: fresh ? ref : existing.ref, input: { chain: "solana" } });
     return id;
   }

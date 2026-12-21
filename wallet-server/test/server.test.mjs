@@ -77,7 +77,7 @@ async function boot({ whatsapp: waOn = false, approvalTtlMs, rpc = async () => n
     ...(mailer ? { mailer } : {}),
     ...(xaman ? { xaman } : {}),
   });
-  const app = createApp({ accounts, auth: createAuth({ password: PASSWORD, secure: false }), telegram, whatsapp, operator, catalog, allowance, onramp, ...(usage ? { usage } : {}), ...(stats ? { stats } : {}) });
+  const app = createApp({ knownHosts: ["wallet.fizzl.eu", "wallet.example"], accounts, auth: createAuth({ password: PASSWORD, secure: false }), telegram, whatsapp, operator, catalog, allowance, onramp, ...(usage ? { usage } : {}), ...(stats ? { stats } : {}) });
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
   const loginRes = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });

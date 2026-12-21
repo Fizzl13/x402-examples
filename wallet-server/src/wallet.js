@@ -148,8 +148,9 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     return ok.valid ? verdict : null;
   }
 
-  async function book(agent, charges, info) {
-    const entries = charges.filter((c) => BigInt(c.amount) > 0n).map((c) => ({ id: id("sp"), at: now(), budget: c.budget, amount: String(c.amount), agent: agent.id, method: info.method, chainId: info.chainId ?? null, to: info.to ?? null }));
+  // purchase: the id of the receipt these entries belong to, so what was signed can't be given back (release).
+  async function book(agent, charges, info, purchase) {
+    const entries = charges.filter((c) => BigInt(c.amount) > 0n).map((c) => ({ id: id("sp"), at: now(), budget: c.budget, amount: String(c.amount), agent: agent.id, method: info.method, chainId: info.chainId ?? null, to: info.to ?? null, purchase }));
     await store.addEntries(entries);
     return entries;
   }
@@ -169,9 +170,9 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
   }
 
   // A receipt for one signature: what, how much, to whom, the verdict, the approval, and later the result.
-  async function openPurchase(agent, { method, chainId, to, entries, verdict, purchase, approval = null, mandate = null, seller = null }) {
+  async function openPurchase(agent, { id: purchaseId, method, chainId, to, entries, verdict, purchase, approval = null, mandate = null, seller = null }) {
     const p = {
-      id: id("pu"), agent: agent.id, agentName: agent.name, method, chainId: chainId ?? null, to: to ?? null,
+      id: purchaseId, agent: agent.id, agentName: agent.name, method, chainId: chainId ?? null, to: to ?? null,
       amounts: entries.map((e) => `${fmt(e.amount)} ${e.budget}`), entries: entries.map((e) => e.id),
       what: purchase ?? null, verdict: verdict ?? null, approval, status: "signing", result: null, outcome: null,
       createdAt: now(), updatedAt: now(), ...(mandate ? { mandate } : {}), ...(seller ? { seller } : {}),
@@ -454,11 +455,20 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       const info = { method, chainId, to: shownTo ?? spend.items[0]?.to ?? request.to ?? null };
       agent.lastSeen = now();
       const from = request.type === "signature" ? request.typedData?.message?.from : null;
-      if (typeof from === "string" && /^0x[0-9a-fA-F]{40}$/.test(from)) agent.address = from; // its wallet, learned from what it signs
+      // Its wallet, learned from the first thing it signs. After that only the owner changes it (setAgentAddress): the
+      // address is where card money and top-ups go, so an agent's key alone must not be able to point it elsewhere.
+      if (typeof from === "string" && /^0x[0-9a-fA-F]{40}$/.test(from)) {
+        if (!agent.address) agent.address = from;
+        else if (agent.address.toLowerCase() !== from.toLowerCase() && agent.otherAddress !== from.toLowerCase()) {
+          agent.otherAddress = from.toLowerCase();
+          await log("other_address", { agent: agent.name, address: from, summary: `signs with ${from.slice(0, 6)}…${from.slice(-4)}, not the wallet set for it (${agent.address.slice(0, 6)}…${agent.address.slice(-4)})` });
+        }
+      }
       await store.putAgent(agent);
       if (!result.reasons.length) {
-        const entries = await book(agent, charges, info);
-        const p = await openPurchase(agent, { method, chainId, to: info.to, entries, verdict: verdictView(trusted), purchase, mandate: countMandate(agent, mandateAmount), seller });
+        const pid = id("pu");
+        const entries = await book(agent, charges, info, pid);
+        const p = await openPurchase(agent, { id: pid, method, chainId, to: info.to, entries, verdict: verdictView(trusted), purchase, mandate: countMandate(agent, mandateAmount), seller });
         await store.putAgent(agent);
         await log("signed", { agent: agent.name, method, amounts: p.amounts, to: info.to, verdict: trusted?.verdict ?? null, purchase: p.id, what: purchase?.description ?? purchase?.url ?? null });
         safeTrack("purchase", { usd: usdcOf(charges), input: { host: bought(method, purchase), method }, result: { outcome: "ok", verdict: trusted?.verdict ?? "none" } });
@@ -560,11 +570,12 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       }
       if (approved) {
         const agent = (await store.getAgent(a.agent)) ?? { id: a.agent, name: a.agentName };
-        const booked = await book(agent, a.charges, a);
+        const pid = id("pu");
+        const booked = await book(agent, a.charges, a, pid);
         entries = booked.map((e) => e.id);
         const counted = a.mandate && agent.mandate?.nonce === a.mandate.nonce ? countMandate(agent, a.mandate.amount) : null;
         if (counted) await store.putAgent(agent);
-        const p = await openPurchase(agent, { method: a.method, chainId: a.chainId, to: a.to, entries: booked, verdict: a.verdict, purchase: a.purchase ?? null, approval: { id: a.id, summary: a.summary, by, at: now() }, mandate: counted, seller: a.seller ?? null });
+        const p = await openPurchase(agent, { id: pid, method: a.method, chainId: a.chainId, to: a.to, entries: booked, verdict: a.verdict, purchase: a.purchase ?? null, approval: { id: a.id, summary: a.summary, by, at: now() }, mandate: counted, seller: a.seller ?? null });
         purchaseId = p.id;
       }
       const next = { ...a, status: approved ? "approved" : "denied", decidedAt: now(), decidedBy: by, entries, purchaseId };
@@ -581,9 +592,13 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       const read = async () => {
         const found = await store.getApproval(approvalId);
         if (!found || found.agent !== agent.id) throw Object.assign(new Error("no such approval"), { status: 404 });
-        const a = expire(found);
-        if (a !== found) { await store.putApproval(a); await log("expired", { agent: a.agentName, method: a.method, summary: a.summary }); safeTrack("approval", { usd: usdcOf(a.charges ?? []), input: { host: bought(a.method, a.purchase) }, result: { decision: "expired" } }); Promise.resolve(onSettled(a)).catch(() => {}); }
-        return a;
+        if (expire(found) === found) return found;
+        // Past its time: read again in the lock, since the owner may be saying yes at this very moment.
+        return locked(async () => {
+          const last = (await store.getApproval(approvalId)) ?? found, a = expire(last);
+          if (a !== last) { await store.putApproval(a); await log("expired", { agent: a.agentName, method: a.method, summary: a.summary }); safeTrack("approval", { usd: usdcOf(a.charges ?? []), input: { host: bought(a.method, a.purchase) }, result: { decision: "expired" } }); Promise.resolve(onSettled(a)).catch(() => {}); }
+          return a;
+        });
       };
       let a = await read();
       if (a.status === "pending" && waitMs > 0) {
@@ -600,8 +615,18 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
     },
 
     // Signing failed: give the spending back. Only an agent's own entries.
+    // What was signed stays spent: a signature can be used, whatever the agent says later. Entries of another purchase
+    // than the one named stay too.
     release: (agent, ids, { purchaseId, error } = {}) => locked(async () => {
-      const mine = (await store.listEntries(0)).filter((e) => ids.includes(e.id) && e.agent === agent.id).map((e) => e.id);
+      const entries = (await store.listEntries(0)).filter((e) => ids.includes(e.id) && e.agent === agent.id);
+      const named = typeof purchaseId === "string" ? await store.getPurchase(purchaseId) : null;
+      if (named && named.agent === agent.id && named.status === "signed") return { released: 0 };
+      const mine = [];
+      for (const e of entries) {
+        const of = e.purchase ? await store.getPurchase(e.purchase) : null;
+        if (of?.status === "signed" || (purchaseId && e.purchase && e.purchase !== purchaseId)) continue;
+        mine.push(e.id);
+      }
       await store.removeEntries(mine);
       const p = await updatePurchase(agent, purchaseId, { status: "failed", outcome: { error: cleanText(error) ?? "signing failed" } });
       if (p?.mandate && mine.length) { const fresh = await store.getAgent(agent.id); if (uncountMandate(fresh, p.mandate)) await store.putAgent(fresh); }
@@ -609,13 +634,13 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       return { released: mine.length };
     }),
 
-    async spent(agent, ids, result, { purchaseId } = {}) {
+    spent: (agent, ids, result, { purchaseId } = {}) => locked(async () => {
       const mine = (await store.listEntries(0)).filter((e) => ids.includes(e.id) && e.agent === agent.id);
       const res = typeof result === "string" ? result.slice(0, 200) : null;
-      const p = await updatePurchase(agent, purchaseId, { status: "signed", result: res });
+      const p = await updatePurchase(agent, purchaseId ?? mine[0]?.purchase, { status: "signed", result: res });
       if (mine.length) await log("spent", { agent: agent.name, amounts: mine.map((e) => `${fmt(e.amount)} ${e.budget}`), result: res ? res.slice(0, 80) : null, ...(p ? { purchase: p.id, what: p.what?.description ?? p.what?.url ?? null } : {}) });
       return { ok: true };
-    },
+    }),
 
     // What happened after signing (the API's answer, the x402 settlement, an error), on the agent's own receipts.
     async annotate(agent, ids, outcome) {
@@ -657,10 +682,11 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       const scaled = (BigInt(amount) * 10n ** BigInt(SCALE - decimals)).toString();
       return locked(async () => {
         const info = { method, chainId, to };
-        const entries = await book(agent, [{ budget, amount: scaled }], info);
+        const pid = id("pu");
+        const entries = await book(agent, [{ budget, amount: scaled }], info, pid);
         const clean = cleanPurchase(purchase);
         const short = typeof from === "string" ? `${from.slice(0, 6)}…${from.slice(-4)}` : "your wallet";
-        const p = await openPurchase(agent, { ...info, entries, verdict: null, purchase: clean, approval: { by: "your wallet", summary: `You signed this payment in your own wallet (${short}).`, at: now() } });
+        const p = await openPurchase(agent, { id: pid, ...info, entries, verdict: null, purchase: clean, approval: { by: "your wallet", summary: `You signed this payment in your own wallet (${short}).`, at: now() } });
         const signed = await updatePurchase(agent, p.id, { status: "signed", ...(keep ? { proof: keep } : {}) });
         await log("signed", { agent: agent.name, method: info.method, amounts: p.amounts, to, verdict: null, purchase: p.id, what: clean?.description ?? clean?.url ?? null });
         safeTrack("purchase", { usd: usdcOf([{ budget, amount: scaled }]), input: { host: bought(info.method, clean), method: info.method }, result: { outcome: "ok", verdict: "owner" } });
@@ -747,19 +773,25 @@ export function createWallet({ store, now = () => Date.now(), notify = async () 
       safeTrack("agent_added", { result: { agents: count + 1 } });
       return { agent: publicAgent(agent), key };
     },
+    // Inside the lock, like every other change to an agent: a payment being reserved at the same moment writes the
+    // agent back, which would undo the pause or the removal.
     async setAgentPaused(agentId, v) {
-      const a = await store.getAgent(agentId);
-      if (!a) throw Object.assign(new Error("no such agent"), { status: 404 });
-      a.paused = !!v; await store.putAgent(a);
-      await log(v ? "agent_paused" : "agent_resumed", { agent: a.name });
-      return publicAgent(a);
+      return locked(async () => {
+        const a = await store.getAgent(agentId);
+        if (!a) throw Object.assign(new Error("no such agent"), { status: 404 });
+        a.paused = !!v; await store.putAgent(a);
+        await log(v ? "agent_paused" : "agent_resumed", { agent: a.name });
+        return publicAgent(a);
+      });
     },
     async removeAgent(agentId) {
-      const a = await store.getAgent(agentId);
-      if (!a) throw Object.assign(new Error("no such agent"), { status: 404 });
-      await store.deleteAgent(agentId);
-      await log("agent_removed", { agent: a.name });
-      safeTrack("agent_removed", {});
+      return locked(async () => {
+        const a = await store.getAgent(agentId);
+        if (!a) throw Object.assign(new Error("no such agent"), { status: 404 });
+        await store.deleteAgent(agentId);
+        await log("agent_removed", { agent: a.name });
+        safeTrack("agent_removed", {});
+      });
     },
     // Any call from an agent counts as contact (written at most once a minute).
     async seen(agent) {

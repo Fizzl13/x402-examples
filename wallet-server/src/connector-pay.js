@@ -29,6 +29,7 @@ import { createRefusalSender, refusalTarget, refusalReport } from "./refusal.js"
 import { createHash, randomBytes } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { verifyTypedData, getAddress, encodeFunctionData } from "viem";
+import { oneAtATime } from "./one-at-a-time.js";
 import { isPrivateAddress } from "./catalog.js";
 import { xrplOffer, signWindow, paymentTx, checkSigned, createXaman, createXrplReader, XRPL_MAINNET } from "./connector-xaman.js";
 import { solanaOffer, paymentMessage, unsignedTransaction, checkSigned as checkSolana, createSolanaReader, signatureOf, SOLANA_MAINNET } from "./connector-solana.js";
@@ -315,6 +316,26 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     return r && OPEN.has(r.status) && now() > r.expiresAt ? { ...r, status: "expired" } : r;
   };
   const putReq = (r) => store.putOnce("conpay", r.id, r, KEEP_TTL_S);
+  // Changes to a request that is still open, one at a time and on what is stored now: preparing a payment takes a
+  // while (balances, the chain, Xaman), and a second tab that finishes late must not put a request that was paid
+  // meanwhile back to waiting. change(stored) gives the new request, or null to leave it. Returns { ok, r }.
+  const perRequest = oneAtATime();
+  const updateOpen = (id, change) => perRequest(id, async () => {
+    const cur = await getReq(id);
+    const next = cur && OPEN.has(cur.status) ? change(cur) : null;
+    if (!next) return { ok: false, r: cur };
+    await putReq(next);
+    return { ok: true, r: next };
+  });
+  // From open to paying: once per request, whichever wallet signs first. null: someone else was first, or it's over.
+  const startPaying = (r, change) => perRequest(r.id, async () => {
+    const cur = await getReq(r.id);
+    if (!cur || !OPEN.has(cur.status) || !(await store.claimTx(`connector:${r.id}`))) return null;
+    const next = { ...r, ...change, status: "paying" };
+    await putReq(next);
+    return next;
+  });
+  const overBy = (res, r) => (r ? res.status(409).json({ error: r.status, message: `This payment request is ${r.status}.`, view: ownerView(r) }) : res.status(404).json({ error: "not_found", message: "This payment request doesn't exist or has expired." }));
   // A request whose payment may have gone through without an answer, kept an hour under its request key.
   const markUncertain = (r, status) => store.putOnce("conpay-uncertain", requestKey(r.account, r.method, r.url, r.body), { id: r.id, status, at: now(), price: r.price }, KEEP_TTL_S);
 
@@ -535,6 +556,9 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     return { name: "payment-signature", value, network: r.ccd.network, token: r.ccd.asset, payTo: r.ccd.payTo, sent: hash, receipt: { chainId: r.ccd.network, to: r.ccd.payTo, amount: r.ccd.amount, decimals: Number.isInteger(r.ccd.accepted.extra?.decimals) ? r.ccd.accepted.extra.decimals : 6, budget: r.ccd.testnet ? `${r.ccd.asset}-testnet` : r.ccd.asset, from: r.ccdTx.from, method: "concordiumTransfer", ...(proof ? { proof } : {}) }, landed: async () => true };
   }
 
+  // Whether a signed payment settled, as the chain says: true, false, or null when it can't be read.
+  const took = async (p) => { try { return (await p.landed()) ?? null; } catch { return null; } };
+
   // The paid request, with the owner's signature as the x402 payment; sent once more with the same payment when the
   // API doesn't answer (see the top of this file).
   async function pay(r, p) {
@@ -569,16 +593,32 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
         await markUncertain(r, "settled_no_answer");
         return { status: "settled_no_answer", error: `Your wallet sent the payment (${p.sent.slice(0, 12)}…), but the API refused it${why ? ` (${String(why).slice(0, 200)})` : ""}. The receipt is in your Purchases; ask the seller for the answer or a refund with it.`, result: { httpStatus: 402, settlement: { transaction: p.sent, network: p.network }, purchaseId: await receipt(r, p, { error: `the API refused a payment that was sent${why ? `: ${why}` : ""}` }) } };
       }
-      // The retry refused: the first try may have settled the payment before its answer got lost.
-      const landed = retried ? await p.landed?.().catch(() => null) ?? null : false;
+      // Refused: the chain says whether it took the money anyway. After a retry the first try may have settled before
+      // its answer got lost; a seller can also settle first and answer 402 after.
+      const landed = await took(p);
       if (landed) await markUncertain(r, "settled_no_answer");
       if (landed === null) await markUncertain(r, "outcome_unknown");
-      if (landed) return { status: "settled_no_answer", error: "The payment went through on the first try, but the API's answer got lost, and the API doesn't give it again for the same payment. The receipt is in your Purchases; ask the seller for the answer with it.", result: { httpStatus: null, settlement: null, purchaseId: await receipt(r, p, { error: "paid, but the answer got lost" }) } };
-      if (landed === null) return { status: "outcome_unknown", error: `The API didn't answer the first try and refused the same payment the second time${why ? ` (${why})` : ""}. The first try may have taken the payment, once at most: look for ${r.price} ${p.token} to ${short(p.payTo)} in your wallet.` };
+      if (landed && retried) return { status: "settled_no_answer", error: "The payment went through on the first try, but the API's answer got lost, and the API doesn't give it again for the same payment. The receipt is in your Purchases; ask the seller for the answer with it.", result: { httpStatus: null, settlement: null, purchaseId: await receipt(r, p, { error: "paid, but the answer got lost" }) } };
+      if (landed) return { status: "settled_no_answer", error: `The payment went through, but the API answered that it wasn't paid${why ? ` (${String(why).slice(0, 200)})` : ""}. The receipt is in your Purchases; ask the seller for the answer or a refund with it.`, result: { httpStatus: 402, settlement, purchaseId: await receipt(r, p, { httpStatus: 402, error: "paid, but the API answered 402" }) } };
+      if (landed === null && retried) return { status: "outcome_unknown", error: `The API didn't answer the first try and refused the same payment the second time${why ? ` (${why})` : ""}. The first try may have taken the payment, once at most: look for ${r.price} ${p.token} to ${short(p.payTo)} in your wallet.` };
+      if (landed === null) return { status: "outcome_unknown", error: `The API refused the payment${why ? ` (${String(why).slice(0, 200)})` : ""}, and the chain can't be read right now to see whether it took it anyway. To be sure, look for ${r.price} ${p.token} to ${short(p.payTo)} in your wallet before you pay again.` };
       return { status: "failed", error: `The API refused the payment${why ? `: ${why}` : ""}. Nothing was paid.` };
     }
     const ok = res.status >= 200 && res.status < 300;
-    if (!ok && !response?.success) return { status: "failed", error: `The API answered HTTP ${res.status} and took no payment.`, result: { httpStatus: res.status, contentType: res.headers.get("content-type"), body: text.slice(0, SHOWN_LIMIT) } };
+    if (!ok && !response?.success) {
+      const got = { httpStatus: res.status, contentType: res.headers.get("content-type"), body: text.slice(0, SHOWN_LIMIT) };
+      // An error page doesn't say whether the money moved: the wallet that sent it, or else the chain, does.
+      const landed = p.sent ? true : await took(p);
+      if (landed) {
+        await markUncertain(r, "settled_no_answer");
+        return { status: "settled_no_answer", error: `${p.sent ? `Your wallet sent the payment (${p.sent.slice(0, 12)}…)` : "The payment went through"}, but the API answered HTTP ${res.status}. The receipt is in your Purchases; ask the seller for the answer or a refund with it.`, result: { ...got, settlement: p.sent ? { transaction: p.sent, network: p.network } : settlement, purchaseId: await receipt(r, p, { httpStatus: res.status, error: `HTTP ${res.status} after the payment` }) } };
+      }
+      if (landed === null) {
+        await markUncertain(r, "outcome_unknown");
+        return { status: "outcome_unknown", error: `The API answered HTTP ${res.status}, and the chain can't be read right now to see whether it took the payment. Before you pay again, look for ${r.price} ${p.token} to ${short(p.payTo)} in your wallet.`, result: got };
+      }
+      return { status: "failed", error: `The API answered HTTP ${res.status} and took no payment.`, result: got };
+    }
     // Paid: a receipt in the owner's Purchases, and the answer checked like every other purchase.
     const wallet = accounts.walletFor(r.account);
     const agent = { id: r.agentId, name: r.agentName };
@@ -610,10 +650,11 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
       txjson: paymentTx(r.xrpl, lastLedger), expireMinutes: Math.max(1, Math.floor(seconds / 60)), returnUrl: `${r.origin}/approve/${r.id}`, userToken,
       instruction: `${r.agentName} pays $${r.xrpl.price} to ${new URL(r.url).host}${r.reason ? ` for "${r.reason}"` : ""}. Valid for ${seconds} seconds; Fizzl sends it to the API once you sign.`,
     });
-    if (r.xaman?.uuid) xm.cancel(r.xaman.uuid);
-    const next = { ...r, status: "signing", note: null, xamanTries: (r.xamanTries ?? 0) + 1, xaman: { ...x, lastLedger, until: now() + seconds * 1000 } };
-    await putReq(next);
-    return next;
+    let before = null;
+    const out = await updateOpen(r.id, (cur) => { before = cur.xaman?.uuid; return { ...cur, status: "signing", note: null, xamanTries: (cur.xamanTries ?? 0) + 1, xaman: { ...x, lastLedger, until: now() + seconds * 1000 } }; });
+    if (!out.ok) xm.cancel(x.uuid); // paid or declined another way meanwhile
+    else if (before) xm.cancel(before);
+    return out.r ?? r;
   }
   // Asked by the agent's payment_status, the owner's page, or both: at most every 1.5 s, and one payment per request.
   async function checkXaman(r) {
@@ -623,28 +664,29 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     let s;
     try { s = await xm.get(r.xaman.uuid); } catch (err) { console.warn(`[connector] xaman: ${err.message}`); return r; }
     if (s.state === "open") return r;
-    const again = async (note) => { const n = { ...r, xaman: null, status: r.typed ? "signing" : "waiting", note }; await putReq(n); return n; };
+    // Only while this sign request is still the current one: a newer one, or a payment made another way, stays.
+    const change = async (fields) => updateOpen(r.id, (cur) => (cur.xaman?.uuid === r.xaman.uuid ? { ...cur, xaman: null, ...fields } : null));
+    const again = async (note) => (await change({ status: r.typed ? "signing" : "waiting", note })).r ?? r;
     if (s.state === "declined") {
-      const n = { ...r, xaman: null, status: "denied" };
-      await putReq(n);
+      const { ok, r: n } = await change({ status: "denied" });
+      if (!ok) return n ?? r;
       usage.record("connector", { account: r.account, input: { tool: "denied", host: new URL(r.url).host, via: "xaman" }, usd: r.price });
       return n;
     }
     if (s.state === "expired") return again("The request in Xaman expired. Nothing was paid; sign again if you still want to.");
     if (s.userToken) await accounts.setXamanToken(r.account, s.userToken).catch(() => {});
     const c = checkSigned(s.blob, r.xrpl, r.xaman.lastLedger);
-    if (c.error) { const n = { ...r, xaman: null, status: "failed", error: c.error }; await putReq(n); return n; }
+    if (c.error) return (await change({ status: "failed", error: c.error })).r ?? r;
     const signer = c.tx.Account;
     // The ledger refuses a Payment from an account to itself, so the seller couldn't settle it.
     if (signer === r.xrpl.payTo) return again(`You signed with ${short(signer)}, the account this API is paid to, and an XRPL account can't pay itself. Nothing was paid; sign with another account.`);
     const current = await xrplLedger.ledger().catch(() => null);
     if (current !== null && current >= r.xaman.lastLedger) return again("You signed after the time limit, so nothing was paid. Sign again; it takes a few seconds in Xaman.");
     const [listed, balance] = await Promise.all([sanctioned(signer), xrplLedger.rlusd(signer)]);
-    if (listed) { const n = { ...r, xaman: null, status: "failed", error: `${short(signer)} is on the OFAC sanctions list. Nothing was paid.` }; await putReq(n); return n; }
+    if (listed) return (await change({ status: "failed", error: `${short(signer)} is on the OFAC sanctions list. Nothing was paid.` })).r ?? r;
     if (balance !== null && balance < BigInt(r.xrpl.units)) return again(`${short(signer)} has $${usd(balance)} RLUSD, less than $${r.xrpl.price}. Nothing was paid. Add RLUSD to it, or sign with another account.`);
     // One payment per request, also when the page and the agent ask at the same time or a Base signature came first.
-    if (!(await store.claimTx(`connector:${r.id}`))) return (await getReq(r.id)) ?? r;
-    await putReq({ ...r, status: "paying", from: signer, paidWith: "xrpl" });
+    if (!(await startPaying(r, { from: signer, paidWith: "xrpl" }))) return (await getReq(r.id)) ?? r;
     const out = await pay(r, xrplPayment(r, s.blob, signer, c.hash));
     const done = { ...r, ...out, from: signer, paidWith: "xrpl", xaman: { ...r.xaman, hash: c.hash }, paidAt: now() };
     await putReq(done);
@@ -681,11 +723,13 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     }
     if (r.offer.escrow) {
       const { typed, payload } = await escrowTyped(r.offer, from);
-      await putReq({ ...r, from, status: "signing", typed, escrowPayload: payload });
+      const put = await updateOpen(r.id, (cur) => ({ ...cur, from, status: "signing", typed, escrowPayload: payload }));
+      if (!put.ok) return overBy(res, put.r);
       return res.json({ from, typedData: typed });
     }
     const typed = typedData({ ...r, from }, Math.floor(now() / 1000));
-    await putReq({ ...r, from, status: "signing", typed });
+    const put = await updateOpen(r.id, (cur) => ({ ...cur, from, status: "signing", typed }));
+    if (!put.ok) return overBy(res, put.r);
     res.json({ from, typedData: typed });
   });
   router.post("/connector/payments/:id/sign", async (req, res) => {
@@ -702,8 +746,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     }).catch(() => false);
     if (!valid) return res.status(400).json({ error: "bad_signature", message: `That signature isn't from ${m.from}. Sign with that wallet${r.pick ? "" : " (the one you sign in to Fizzl with)"}; a smart wallet's signature doesn't work here yet.` });
     // One payment per request, also when the page sends the signature twice.
-    if (!(await store.claimTx(`connector:${r.id}`))) return res.status(409).json({ error: "paying", message: "This payment is already being sent.", view: ownerView(r) });
-    await putReq({ ...r, status: "paying" });
+    if (!(await startPaying(r, {}))) return res.status(409).json({ error: "paying", message: "This payment is already being sent.", view: ownerView(r) });
     const out = await pay(r, basePayment(r, signature));
     const done = { ...r, ...out, paidWith: "base", paidAt: now() };
     await putReq(done);
@@ -728,7 +771,8 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
       if (onList) return res.status(403).json({ error: "sanctioned", message: `${short(from)} is on the OFAC sanctions list. Nothing was paid.` });
       if (balance !== null && balance < BigInt(r.sol.amount)) return res.status(400).json({ error: "low_balance", message: `${short(from)} has $${usd(balance)} USDC on Solana, less than $${r.sol.price}. Add USDC on Solana to it, or pick another way.` });
       const message = paymentMessage(r.sol, from, await solana.blockhash());
-      await putReq({ ...r, status: "signing", solTx: { from, message: Buffer.from(message).toString("base64") } });
+      const put = await updateOpen(r.id, (cur) => ({ ...cur, status: "signing", solTx: { from, message: Buffer.from(message).toString("base64") } }));
+      if (!put.ok) return overBy(res, put.r);
       res.json({ from, transaction: Buffer.from(unsignedTransaction(message)).toString("base64") });
     } catch (err) {
       console.warn(`[connector] solana: ${err.message}`);
@@ -743,8 +787,7 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     if (typeof req.body?.transaction !== "string" || req.body.transaction.length > 4000) return res.status(400).json({ error: "bad_transaction", message: "That isn't a signed transaction." });
     const c = checkSolana(req.body.transaction, Buffer.from(r.solTx.message, "base64"), r.solTx.from);
     if (c.error) return res.status(400).json({ error: "bad_transaction", message: c.error });
-    if (!(await store.claimTx(`connector:${r.id}`))) return res.status(409).json({ error: "paying", message: "This payment is already being sent.", view: ownerView(r) });
-    await putReq({ ...r, status: "paying", from: r.solTx.from, paidWith: "solana" });
+    if (!(await startPaying(r, { from: r.solTx.from, paidWith: "solana" }))) return res.status(409).json({ error: "paying", message: "This payment is already being sent.", view: ownerView(r) });
     const out = await pay(r, solanaPayment(r, c.transaction, r.solTx.from));
     const done = { ...r, ...out, from: r.solTx.from, paidWith: "solana", paidAt: now() };
     await putReq(done);
@@ -816,13 +859,13 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     // memo and at: to find the payment on chain if the page never reports it (/concordium/find, src/concordium-find.js).
     const switched = offer !== r.ccd ? { ccd: offer, ccdMore: (r.ccdMore ?? []).filter((o) => o !== offer && o.asset !== offer.asset), price: offer.price } : {};
     const badge = await accounts.walletFor(r.account).badgeFor(r.agentId, from, (switched.ccd ?? r.ccd).networkKey).catch(() => null);
-    await putReq({ ...r, ...switched, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry, receipt: p.receipt ?? null, memo: typeof p.memo === "string" && /^x402r?:[0-9a-f]{64}$/.test(p.memo) ? p.memo : null, ...(badge ? { badge } : {}), at: now() } });
+    const put = await updateOpen(r.id, (cur) => ({ ...cur, ...switched, status: "signing", ccdTx: { from, ticket: p.ticket, proof, expiry: p.expiry, receipt: p.receipt ?? null, memo: typeof p.memo === "string" && /^x402r?:[0-9a-f]{64}$/.test(p.memo) ? p.memo : null, ...(badge ? { badge } : {}), at: now() } }));
+    if (!put.ok) return overBy(res, put.r);
     res.json({ from, transaction: p.transaction, expect: { payTo: offer.payTo, amount: offer.amount, asset: offer.asset, feePayer: offer.feePayer, ...(p.memo ? { memo: p.memo } : {}) } });
   });
   // The hash of the transaction the owner's wallet sent: the seller is paid with it and the ticket. Once per request.
   async function sentWith(r, hash, res, { found = false } = {}) {
-    if (!(await store.claimTx(`connector:${r.id}`))) return res.status(409).json({ error: "paying", message: "This payment is already being sent.", view: ownerView(r) });
-    await putReq({ ...r, status: "paying", from: r.ccdTx.from, paidWith: "concordium" });
+    if (!(await startPaying(r, { from: r.ccdTx.from, paidWith: "concordium" }))) return res.status(409).json({ error: "paying", message: "This payment is already being sent.", view: ownerView(r) });
     const out = await pay(r, concordiumPayment(r, hash));
     const done = { ...r, ...out, from: r.ccdTx.from, paidWith: "concordium", ccdHash: hash, paidAt: now() };
     await putReq(done);
@@ -864,8 +907,9 @@ export function createPayments({ accounts, store, usage, csp, approveHtml, presi
     const r = await getReq(req.params.id);
     if (!r) return res.status(404).json({ error: "not_found", message: "This payment request doesn't exist or has expired." });
     if (!OPEN.has(r.status)) return res.status(409).json({ error: r.status, message: `This payment request is ${r.status}.`, view: ownerView(r) });
-    const denied = { ...r, status: "denied" };
-    await putReq(denied);
+    const put = await updateOpen(r.id, (cur) => ({ ...cur, status: "denied" }));
+    if (!put.ok) return overBy(res, put.r);
+    const denied = put.r;
     if (r.xaman?.uuid && xm) xm.cancel(r.xaman.uuid);
     usage.record("connector", { account: r.account, input: { tool: "denied", host: new URL(r.url).host }, usd: r.price });
     res.json(ownerView(denied));

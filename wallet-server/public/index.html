@@ -3401,7 +3401,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       if (g) api("PUT", `/api/agents/${encodeURIComponent(a.id)}/site`, { site: g }).then(() => refresh(), () => {});
     }
     // events
-    const kind = { signed: "", spent: "", approved: "", asked: "asked-ev", denied: "bad", blocked: "bad", paused_attempt: "bad", expired: "bad", unusual: "asked-ev", price_jump: "asked-ev", price_ratchet: "asked-ev", over_scan: "asked-ev", split: "asked-ev" };
+    const kind = { signed: "", spent: "", approved: "", asked: "asked-ev", denied: "bad", blocked: "bad", paused_attempt: "bad", expired: "bad", unusual: "asked-ev", price_jump: "asked-ev", price_ratchet: "asked-ev", over_scan: "asked-ev", split: "asked-ev", other_address: "asked-ev" };
     const line = (e) => ({
       signed: [`${e.agent} signed${e.amounts?.length ? ` · ${e.amounts.join(", ")}` : ""}${e.what ? ` · ${e.what}` : ""}`, `${methodWord(e.method)}${e.to ? ` to ${e.to}` : ""}${e.verdict ? ` · ${verdictWord(e.verdict)}` : ""}`],
       spent: [`${e.agent} spent ${e.amounts?.join(", ") ?? ""}${e.what ? ` · ${e.what}` : ""}`, /^0x[0-9a-fA-F]{64}$/.test(e.result ?? "") ? `transaction ${short(e.result)}` : ""],
@@ -3415,6 +3415,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       policy: ["Rules changed", e.by], plan: ["Plan", e.summary], paused: ["All agents paused", e.by], resumed: ["All agents resumed", e.by],
       agent_badge_linked: [`✓ Concordium badge linked: ${e.agent}`, `agent #${e.tokenId ?? "?"} (${e.network ?? ""}), owned by your Concordium ID`], agent_badge_removed: [`Concordium badge removed: ${e.agent}`, e.why ?? ""],
       refund: [`↩️ Refund ${e.state === "asked" ? "asked" : "not filed"}${e.agent ? ` · ${e.agent}` : ""}${e.what ? ` · ${e.what}` : ""}`, e.state === "asked" ? `${REFUND_WHY[e.reason] ?? e.reason}; x402 Doctor follows it on chain` : "x402 Doctor could not file it; try again on the receipt"],
+      other_address: [`👛 Another wallet for ${e.agent}?`, `${e.summary}; card money and top-ups still go to the one you set, change it on the agent's card if this is right`],
       agent_added: [`Agent added: ${e.agent}`, ""], agent_removed: [`Agent removed: ${e.agent}`, ""], agent_paused: [`${e.agent} paused`, ""], agent_resumed: [`${e.agent} resumed`, ""],
     }[e.type] ?? [e.type, ""]);
     $("#events").innerHTML = s.events.length ? s.events.map((e) => {
