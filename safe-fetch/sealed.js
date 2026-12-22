@@ -92,9 +92,9 @@ async function openFirst(body, secretKey, requests) {
   }
   throw failed;
 }
-// What the seller may have been asked, where fetch doesn't say: a 302 or 303 turns a POST into a GET, and a query that
-// is only "?" is sent by some (Node 24) and dropped by others (Node 22).
-const methodsOf = (method, redirected) => (redirected && method.toUpperCase() === "POST" ? [method, "GET"] : [method]);
+// What the seller may have been asked, where fetch doesn't say: a redirect can turn the call into a GET (a POST by a 302
+// or 303, any method by a 303), and a query that is only "?" is sent by some (Node 24) and dropped by others (Node 22).
+const methodsOf = (method, redirected) => (redirected && method.toUpperCase() !== "GET" ? [method, "GET"] : [method]);
 function targetsOf(url) {
   const u = new URL(url);
   u.hash = "";
@@ -234,7 +234,7 @@ export function sealFetch(baseFetch = globalThis.fetch, { require: needed = true
     out.delete("content-encoding");
     out.set("content-type", opened.type);
     const answer = new Response(opened.bytes, { status: res.status, statusText: res.statusText, headers: out });
-    Object.defineProperty(answer, "url", { value: res.url || url });
+    Object.defineProperties(answer, { url: { value: res.url || url }, redirected: { value: res.redirected } });
     return answer;
   };
   return Object.defineProperty(sealing(always), OPTIONAL, { value: sealing(() => false) });

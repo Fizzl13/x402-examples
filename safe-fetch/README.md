@@ -157,7 +157,7 @@ The hook can't see your request, only the 402, so Doctor checks the endpoint wit
 
 ## Sealed answers (post-quantum)
 
-HTTPS ends at every proxy, gateway and log on the way, and what is recorded today may be decrypted later. A seller that offers the x402 extension [`sealed-delivery`](https://github.com/Fizzl13/x402-doctor/blob/master/docs/sealed-delivery.md) encrypts its paid answer to a key only your process holds (X-Wing: ML-KEM-768 with X25519). x402 Doctor's paid GET routes do. `x402-safe-fetch/sealed` makes the key, sends it with the payment and opens the answer:
+HTTPS ends at every proxy, gateway and log on the way, and what is recorded today may be decrypted later. A seller that offers the x402 extension [`sealed-delivery`](https://github.com/Fizzl13/x402-doctor/blob/master/docs/sealed-delivery.md) encrypts its paid answer to a key only your process holds (X-Wing: ML-KEM-768 with X25519). x402 Doctor's paid checks do (not its credit packs and passes). `x402-safe-fetch/sealed` makes the key, sends it with the payment and opens the answer:
 
 ```sh
 npm install @noble/post-quantum@0.7.1
@@ -175,6 +175,7 @@ await res.json();                                         // the plain answer, o
 - After paying: `not_sealed` (the seller answered in the clear; the answer is in `error.response`), `open_failed`, or `key_swapped`: the answer says it was sealed to another key than yours, so someone on the way read it. `error.paid` is `true` for these.
 - The seal doesn't say who answered: verify the seller's receipt in the answer. Your request itself (the URL, your payment) isn't sealed.
 - With `createSafeFetch({ fetch: sealFetch(), ... })` every paid call goes through it. The calls safe-fetch makes for itself are sealed where that is offered (Doctor's preflight and diagnosis) and go on without it where it isn't. `checkAnswers` sends the opened answer to presign-guard, so leave that off for answers nobody else may read.
+- Give `createSafeFetch` the function `sealFetch()` returns, not a function of your own around it: inside your own, safe-fetch's paid calls to a service that offers no sealing (`checkAnswers: "paid"`) are refused, and answers come `unchecked`. To log or proxy, wrap the fetch you pass in: `sealFetch(myFetch)`.
 
 [Fizzl Pay](https://buy.fizzl.eu) pays the seller for you, passes your key on, and hands you the sealed answer without being able to read it:
 

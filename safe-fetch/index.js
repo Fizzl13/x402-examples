@@ -518,6 +518,7 @@ export function createSafeFetch({
         sentAgain.add(res);
         return res;
       } catch (error) {
+        if (error?.paid === true) throw error; // sealed.js: this time an answer came, and it can't be handed on
         const lost = error instanceof Error ? error : new Error(String(error));
         answerLost.add(lost);
         throw lost;
@@ -756,6 +757,8 @@ export function createSafeFetch({
       if (error?.paid === true) {
         // Paid and answered, but not sealed as asked, or it doesn't open (sealed.js): it stays counted, and isn't paid again.
         paidGuard.record(url, { method, body: init.body }, 200, { failure: String(error.message).slice(0, 160) });
+        // An answer in the clear is still an answer: read by checkAnswers like any other.
+        if (error.response) error.response = await checkAnswer(url, method, error.response);
         throw error;
       }
       if (limited) addSpend(host, -counted);

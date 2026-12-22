@@ -192,6 +192,41 @@ test('a query that is only "?", and a POST that was redirected: opens for what t
   }
 });
 
+test("a PUT that a 303 turned into a GET opens too", async () => {
+  const state = { sealedAs: { method: "GET", target: "/new" }, moved: "https://seller.example/new" };
+  assert.equal((await (await paying(sealFetch(seller(state)))(URL_, { method: "PUT", body: "{}" })).json()).answer, 42);
+});
+
+const safeOver = (fetch, more = {}) => createSafeFetch({ register: (c) => c.register("eip155:8453", new ExactEvmScheme(privateKeyToAccount(generatePrivateKey()))), trusted: ["seller.example"], maxTotalUsd: 1, fetch, ...more });
+
+test("a sealed answer that is an error report, or says 'not ready yet', is not paid again", async () => {
+  for (const answer of [{ answer: undefined, error: "upstream down" }, { answer: undefined, status: "queued", message: "Request it again in a few seconds" }]) {
+    const state = { answer };
+    const safe = safeOver(sealFetch(seller(state)));
+    assert.equal((await (await safe(URL_)).json()).sealed_to?.length, 64);
+    await assert.rejects(safe(URL_), (e) => e.code === "paid_no_delivery");
+    assert.deepEqual([state.calls.filter((c) => c.paid).length, safe.spent().totalUsd], [1, 0.001]);
+  }
+});
+
+test("an opened answer still says it was redirected: the URL it ended at isn't paid for the same purchase", async () => {
+  const state = { answer: { answer: undefined, error: "upstream down" }, sealedAs: { target: "/new" }, moved: "https://seller.example/new" };
+  const safe = safeOver(sealFetch(seller(state)));
+  assert.equal((await safe(URL_)).status, 200);
+  await assert.rejects(safe("https://seller.example/new"), (e) => e.code === "paid_no_delivery");
+  assert.equal(state.calls.filter((c) => c.paid).length, 1);
+});
+
+test("the first answer is lost, the second comes unsealed: you still get it", async () => {
+  const state = { drop: 1, plain: true };
+  const safe = safeOver(sealFetch(seller(state)));
+  const err = await safe(URL_).catch((e) => e);
+  assert.deepEqual([err.code, err.paid, (await err.response.json()).answer], ["not_sealed", true, 42]);
+  const paid = state.calls.filter((c) => c.paid);
+  assert.deepEqual([paid.length, paid[0].pay === paid[1].pay, safe.spent().totalUsd], [2, true, 0.001]);
+  await assert.rejects(safe(URL_), (e) => e.code === "paid_no_delivery");
+});
+
 test("an answer without a body has nothing to seal", async () => {
   assert.equal((await paying(sealFetch(seller({ empty: 204 })))(URL_, { method: "POST", body: "{}" })).status, 204);
   assert.equal((await paying(sealFetch(seller({})))(URL_, { method: "HEAD" })).status, 200);
@@ -216,6 +251,12 @@ test('checkAnswers "paid" still works over sealFetch: presign-guard offers no se
   await assert.rejects(safe(URL_), (e) => e.code === "answer_injection");
   assert.ok(state.calls[1].key, "the answer itself came sealed");
   assert.deepEqual(guard.calls.map((c) => c.paid), [false, true]);
+  // an answer that came in the clear is read too, and held back or marked
+  state.plain = true;
+  await assert.rejects(safe("https://seller.example/plain"), (e) => e.code === "answer_injection");
+  guard.answer = { verdict: "green", reasons: [] };
+  const err = await safe("https://seller.example/plain2").catch((e) => e);
+  assert.deepEqual([err.code, err.response.headers.get("x-answer-check")], ["not_sealed", "green"]);
   // the endpoint you ask for is still refused when it offers no sealing
   state.offers = false;
   await assert.rejects(safe("https://seller.example/other"), code("unsupported"));
