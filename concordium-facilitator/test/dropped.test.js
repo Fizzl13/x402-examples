@@ -75,6 +75,53 @@ test('settled, dropped, and the same payment and id get the answer; settled once
   } finally { await s.close(); }
 });
 
+test('another payment with the same id: 409 before it settles, and it still works with an id of its own', async () => {
+  let go; const landed = new Promise((r) => { go = r; });
+  const s = await serve({ final: () => landed });
+  try {
+    const first = await signed(s);
+    const again = await buildPayment({ requirements: (await s.required()).accepts[0], sender: buyer.address, nonce: 2n, signer: buyer.signer });
+    const refused = async (r) => {
+      const j = await r.json();
+      assert.deepEqual([r.status, j.error, r.headers.get('payment-response')], [409, 'payment_identifier_conflict', null]);
+      assert.doesNotMatch(JSON.stringify(j), /hash1|paid/, 'nothing of the other purchase');
+    };
+    const lost = s.pay(first).then(() => 'answered', () => 'dropped');
+    while (!s.sent.length) await new Promise((r) => setTimeout(r, 5));
+    await refused(await s.pay(again)); // while the first is still settling
+    go({ success: true });
+    assert.equal(await lost, 'dropped');
+    await refused(await s.pay(again)); // just after it
+    s.later();
+    await refused(await s.pay(again));
+    const sentAlready = { submittedTransaction: { hash: 'ab'.repeat(32), ticket: 'A'.repeat(32) } };
+    assert.match((await (await s.pay(sentAlready)).clone().json()).message, /on chain already: send it with a new id within 3 minutes/);
+    await refused(await s.pay(sentAlready));
+    assert.equal(s.sent.length, 1, 'settled once');
+    assert.equal((await (await s.pay(first)).json()).transaction, 'hash1', 'the first payment still gets its answer');
+    await assert.rejects(s.pay(again, OTHER_ID));
+    s.later();
+    assert.equal((await (await s.pay(again, OTHER_ID)).json()).transaction, 'hash2');
+    assert.equal(s.sent.length, 2);
+  } finally { await s.close(); }
+});
+
+test('settling broke off after the payment was sent: the same id with a new payment does not pay a second time', async () => {
+  let broken = true;
+  const s = await serve({ final: async () => { if (broken) throw new Error('node went quiet'); return { success: true }; } });
+  try {
+    const first = await signed(s);
+    const again = await buildPayment({ requirements: (await s.required()).accepts[0], sender: buyer.address, nonce: 2n, signer: buyer.signer });
+    assert.equal((await s.pay(first)).status, 500);
+    assert.equal(s.sent.length, 1, 'on chain all the same');
+    broken = false;
+    assert.equal((await s.pay(again)).status, 409);
+    assert.equal((await s.pay(first)).status, 402, 'the payment itself may be tried again: its nonce is used');
+    assert.equal((await s.pay(again)).status, 409, 'and the id stays with it');
+    assert.equal(s.sent.length, 1);
+  } finally { await s.close(); }
+});
+
 test('a payment without a usable id is refused and nothing is settled; the same payment then works with one', async () => {
   const s = await serve();
   try {
@@ -135,7 +182,11 @@ test('the sponsor-first payment too: its hash and ticket pay once, the answer is
     const r = await s.pay(payload);
     assert.equal(r.status, 200, await r.clone().text());
     assert.equal((await r.json()).transaction, hash);
-    assert.equal((await s.pay({ submittedTransaction: { ...payload.submittedTransaction, ticket: 'A'.repeat(32) } })).status, 402, 'the public hash with a made-up ticket');
+    const written = { submittedTransaction: { ticket: p.ticket, hash: hash.toUpperCase() } };
+    assert.equal((await s.pay(written)).status, 200, 'the same payment, written another way');
+    const stranger = { submittedTransaction: { ...payload.submittedTransaction, ticket: 'A'.repeat(32) } };
+    assert.equal((await s.pay(stranger, OTHER_ID)).status, 402, 'the public hash with a made-up ticket');
+    assert.equal((await s.pay(stranger)).status, 409, 'with the id too: not that payment');
   } finally { await s.close(); }
 });
 
@@ -147,9 +198,9 @@ test('requests that pay nothing can not push out a paid answer', async () => {
     const d = createDroppedAnswers({ max: 3 });
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await d.take(ID, { paid: 1 }, async () => ({ status: 200 }));
-    const slow = d.take(ID, { paid: 2 }, async () => { await wait(20); return { status: 200, slow: true }; });
-    await Promise.all(Array.from({ length: 20 }, (_, i) => d.take(ID, { fake: i }, async () => { await wait(10); return { status: 402 }; })));
-    const waited = d.take(ID, { paid: 2 }, async () => ({ status: 200, again: true }));
+    const slow = d.take(OTHER_ID, { paid: 2 }, async () => { await wait(20); return { status: 200, slow: true }; });
+    await Promise.all(Array.from({ length: 20 }, (_, i) => d.take(`${ID}_${i}`, { fake: i }, async () => { await wait(10); return { status: 402 }; })));
+    const waited = d.take(OTHER_ID, { paid: 2 }, async () => ({ status: 200, again: true }));
     assert.deepEqual(await waited, { answer: { status: 200, slow: true }, drop: false }, 'still running: waits for it');
     await slow;
     assert.equal(d.size(), 2);
@@ -177,13 +228,20 @@ test('the kept answers: forgotten after a while, at most max, and a settle that 
   assert.deepEqual(await d.take(ID, { a: 1 }, ok), { answer: one, drop: true }, 'at once: dropped again');
   t = 10;
   assert.deepEqual(await d.take(ID, { a: 1 }, ok), { answer: one, drop: false });
+  assert.deepEqual(await d.take(ID, { a: 2 }, ok), { conflict: true }, 'the id belongs to the first payment');
   t = 100;
   assert.deepEqual(await d.take(ID, { a: 1 }, ok), { answer: { status: 200, n: 2 }, drop: true }, 'forgotten');
-  await d.take(ID, { a: 2 }, ok); await d.take(ID, { a: 3 }, ok);
+  await d.take('id2', { a: 2 }, ok); await d.take('id3', { a: 3 }, ok);
   assert.equal(d.size(), 2);
-  await assert.rejects(d.take(ID, { a: 4 }, async () => { throw new Error('node down'); }), /node down/);
-  assert.equal((await d.take(ID, { a: 4 }, ok)).answer.status, 200);
-  assert.equal((await d.take(ID, { a: 5 }, async () => ({ status: 402 }))).answer.status, 402);
-  assert.equal((await d.take(ID, { a: 5 }, ok)).answer.status, 200, 'a refusal is not kept');
+  await assert.rejects(d.take('id4', { a: 4 }, async () => { throw new Error('node down'); }), /node down/);
+  assert.deepEqual(await d.take('id4', { a: 5 }, ok), { conflict: true }, 'the id stays with that payment');
+  assert.equal((await d.take('id4', { a: 4 }, async () => ({ status: 402 }))).answer.status, 402);
+  assert.deepEqual(await d.take('id4', { a: 5 }, ok), { conflict: true });
+  assert.equal((await d.take('id4', { a: 4 }, ok)).answer.status, 200, 'which can be tried again');
+  await assert.rejects(d.take('id9', { a: 9 }, async () => { throw new Error('node down'); }));
+  t += 100;
+  assert.equal((await d.take('id9', { a: 10 }, ok)).answer.status, 200, 'until it is forgotten');
+  assert.equal((await d.take('id5', { a: 6 }, async () => ({ status: 402 }))).answer.status, 402);
+  assert.equal((await d.take('id5', { a: 7 }, ok)).answer.status, 200, 'a refusal is not kept, and frees the id');
   assert.equal(paymentIdOf({ extensions: { 'payment-identifier': { info: { id: ['x'.repeat(20)] } } } }), null);
 });

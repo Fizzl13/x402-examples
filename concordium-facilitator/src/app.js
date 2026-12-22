@@ -607,11 +607,15 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         if (dropped) {
           const id = paymentIdOf(paymentPayload);
           if (!id) return json(res, 400, { error: 'payment_identifier_required', message: 'this test route needs extensions["payment-identifier"].info.id in the payment (16 to 128 characters of A-Z a-z 0-9 _ -, random): it is how your retry gets the lost answer. Nothing was settled; the same payment can be sent again with an id.' });
-          const { answer, drop } = await droppedAnswers.take(id, paymentPayload?.payload, async () => {
+          // Which payment this is, however its JSON is written.
+          const submitted = submittedOf(paymentPayload?.payload);
+          const paid = submitted ? [submitted.hash, submitted.ticket] : paymentKey(paymentPayload?.payload);
+          const { conflict, answer, drop } = await droppedAnswers.take(id, paid, async () => {
             const s = await settleOne(requirements, paymentPayload?.payload, resource.url);
             if (!s.success) return { status: 402, error: paymentError(s) };
             return { status: 200, receipt: Buffer.from(JSON.stringify(s)).toString('base64'), body: JSON.stringify({ paid: true, recovered: true, message: 'Paid on Concordium. The first answer to this payment was dropped on purpose; this is that answer, and nothing was settled again.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null }) };
           });
+          if (conflict) return json(res, 409, { error: 'payment_identifier_conflict', message: 'this payment-identifier already belongs to another payment. For the answer to that purchase, send that same payment again (do not sign a new one); for another purchase, use a new id. This request settled nothing.' + (submitted ? ' The transaction you sent is on chain already: send it with a new id within 3 minutes of its landing, or it can no longer pay for anything here.' : ' Its payment can still be sent with a new id, as long as it has not expired and its nonce is still the next one.') });
           if (answer.status !== 200) return required(answer.error);
           if (drop) { log.info?.('[demo] paid-dropped: settled, connection dropped on purpose'); return req.socket.destroy(); }
           res.writeHead(200, { 'content-type': 'application/json', 'payment-response': answer.receipt, 'cache-control': 'no-store' });
