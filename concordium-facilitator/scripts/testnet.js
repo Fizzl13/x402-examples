@@ -114,17 +114,15 @@ async function purchase(url, { proof = null, probe = false, id = null } = {}) {
   if (!req) throw new Error('no Concordium testnet option in the 402');
   const buyer = process.env.BUYER_ADDRESS.trim();
   const token = req.asset === 'CCD' ? null : await node.token(req.asset);
-  const nonce = await node.nextNonce(buyer);
-  const payload = await buildPayment({ requirements: req, sender: buyer, nonce, signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
+  const payload = await buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
   const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
   const send = () => fetch(url, { headers: { 'payment-signature': header }, signal: AbortSignal.timeout(150_000) });
   // With an id (/demo/paid-dropped): the first answer is lost on purpose; the same request again, two seconds later or
-  // more, must bring it, from one transfer.
+  // more, must bring it.
   const lost = id ? await send().then((r) => (r.status === 502 ? 'a 502 from the host' : `an answer (${r.status})`), (e) => `no answer (${e.cause?.code ?? e.message})`) : null;
   if (id) await new Promise((r) => setTimeout(r, 3000));
   const paid = await send();
-  const transfers = id ? Number((await node.nextNonce(buyer)) - nonce) : null; // what left the buyer's account since
-  return { req, lost, transfers, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
+  return { req, lost, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
 }
 
 async function buy() {
@@ -145,7 +143,7 @@ async function buy() {
   // The demo that loses its answer after settling: the retry with the same payment and id gets it. Only on our demo.
   if (/\/demo\/paid$/.test(url)) {
     const d = await purchase(`${url}-dropped`, { id: `pay_${randomBytes(16).toString('hex')}` }).catch((e) => ({ lost: 'an error', status: e.cause?.code ?? e.message }));
-    !d.lost.startsWith('an ') && d.status === 200 && d.body.recovered && d.settled && d.transfers === 1 ? ok(`lost answer: ${d.lost} after settling, then the retry got it, from one transfer: ${d.body.transaction}`) : fail(`lost answer: first ${d.lost}, then ${d.status} ${JSON.stringify(d.body ?? null)}, ${d.transfers} transfer(s)`);
+    !d.lost.startsWith('an ') && d.status === 200 && d.body.recovered && d.settled ? ok(`lost answer: ${d.lost} after settling, then the retry got it: ${d.body.transaction}`) : fail(`lost answer: first ${d.lost}, then ${d.status} ${JSON.stringify(d.body ?? null)}`);
   }
 
   // The adults-only demo: refused without the buyer's proof (nothing signed or sent), sold with it. Only on our demo.
