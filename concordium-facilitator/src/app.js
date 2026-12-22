@@ -585,7 +585,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (demo && req.method === 'GET' && (path === '/demo/paid' || adult || dropped)) {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
-        const resource = { url: `${proto}://${host}${path}`, description: verifierDown ? 'Test route (Concordium testnet only): the same adults-only seller as /demo/adult, but its buyer-proof verifier cannot reach the Concordium node, so a paid request gets 503 buyer_proof_verifier_unavailable with Retry-After and nothing is settled (x402#4767)' : dropped ? 'Test route (Concordium testnet only): settles your payment, then drops the connection before the answer, on purpose. Send the same request again with the same payment and payment-identifier: you get the answer, and nothing is settled twice' : adult ? 'Demo: a paid answer on Concordium testnet for adults only: the buyer proves, with zero knowledge, that an adult stands behind the paying account' : 'Demo: a paid answer on Concordium testnet, settled by this facilitator', mimeType: 'application/json' };
+        const resource = { url: `${proto}://${host}${path}`, description: verifierDown ? 'Test route (Concordium testnet only): the same adults-only seller as /demo/adult, but its buyer-proof verifier cannot reach the Concordium node, so a paid request gets 503 buyer_proof_verifier_unavailable with Retry-After and nothing is settled (x402#4767)' : dropped ? 'Test route (Concordium testnet only): settles your payment, then drops the connection before the answer, on purpose. Send the same request again, 2 seconds later or more, with the same payment and payment-identifier: you get the answer, and nothing is settled twice' : adult ? 'Demo: a paid answer on Concordium testnet for adults only: the buyer proves, with zero knowledge, that an adult stands behind the paying account' : 'Demo: a paid answer on Concordium testnet, settled by this facilitator', mimeType: 'application/json' };
         const requirements = { scheme: 'exact', network, amount: demo.amount ?? '1000', asset: demo.asset ?? 'CCD', payTo: demo.payTo, maxTimeoutSeconds: 120, extra: { feePayer: sponsor, ...(sponsorFirst && !verifierDown ? { prepare: `${(publicUrl || `${proto}://${host}`).replace(/\/+$/, '')}/prepare` } : {}), ...(adult ? { buyerProof: ['adult'] } : {}) } };
         // What a buyer needs to know to pay /demo/adult: the facts, the challenge its proof is made for, and where to make it.
         const extensions = adult ? {
@@ -610,13 +610,13 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         if (dropped) {
           const id = paymentIdOf(paymentPayload);
           if (!id) return json(res, 400, { error: 'payment_identifier_required', message: 'this test route needs extensions["payment-identifier"].info.id in the payment (16 to 128 characters of A-Z a-z 0-9 _ -, random): it is how your retry gets the lost answer. Nothing was settled; the same payment can be sent again with an id.' });
-          const { answer, first } = await droppedAnswers.take(id, paymentPayload?.payload, async () => {
+          const { answer, drop } = await droppedAnswers.take(id, paymentPayload?.payload, async () => {
             const s = await settleOne(requirements, paymentPayload?.payload, resource.url);
             if (!s.success) return { status: 402, error: paymentError(s) };
             return { status: 200, receipt: Buffer.from(JSON.stringify(s)).toString('base64'), body: JSON.stringify({ paid: true, recovered: true, message: 'Paid on Concordium. The first answer to this payment was dropped on purpose; this is that answer, and nothing was settled again.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null }) };
           });
           if (answer.status !== 200) return required(answer.error);
-          if (first) { log.info?.('[demo] paid-dropped: settled, connection dropped on purpose'); return req.socket.destroy(); }
+          if (drop) { log.info?.('[demo] paid-dropped: settled, connection dropped on purpose'); return req.socket.destroy(); }
           res.writeHead(200, { 'content-type': 'application/json', 'payment-response': answer.receipt, 'cache-control': 'no-store' });
           return res.end(answer.body);
         }
