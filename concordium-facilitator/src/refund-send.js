@@ -11,8 +11,9 @@
 // this facilitator, one transfer of that amount to that account, the ticket's memo, recent, after this process
 // started), then marked used, so it can never also pay for a request, and refunded at most once: the full amount,
 // from REFUND_ACCOUNT to the account that paid, with the memo "x402refund:" + the receipt's SHA-256 (src/receipt.js,
-// what x402 Doctor's refund check reads), the fee sponsored. Limits: at most REFUND_MAX_CCD per refund (default 50)
-// and REFUND_PER_DAY refunds a UTC day (default 10).
+// what x402 Doctor's refund check reads), the fee sponsored. Asked again, it answers what became of that one refund:
+// "refunded: true" only when it is final on chain. Limits: at most REFUND_MAX_CCD per refund (default 50) and
+// REFUND_PER_DAY refunds a UTC day (default 10).
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { submittedOf, verifySubmitted } from './sponsor-first.js';
@@ -38,7 +39,7 @@ export function refundConfig(env) {
 
 // used: the facilitator's set of submitted transactions that already paid (has/add); sponsorSigner signs the fee.
 export function createRefunder({ config, network, sponsor, sponsorSigner, node, used, notBefore = 0, now = () => Date.now(), log = console }) {
-  const refunded = new Map(); // payment hash -> { refund_tx, at }
+  const refunded = new Map(); // payment hash -> { answer: promise of { status, body }, of its one refund; tx, done }
   let day = '', today = 0;
   const countToday = () => { const d = new Date(now()).toISOString().slice(0, 10); if (d !== day) { day = d; today = 0; } return today; };
   const authorized = (req) => {
@@ -61,39 +62,69 @@ export function createRefunder({ config, network, sponsor, sponsorSigner, node, 
     try { amount = BigInt(String(requirements.amount)); } catch { return { status: 400, body: { refunded: false, error: 'amount: whole microCCD' } }; }
     if (!(amount > 0n) || amount > config.maxMicro) return { status: 400, body: { refunded: false, error: `at most ${Number(config.maxMicro) / 1e6} CCD is refunded here` } };
     const prior = refunded.get(s.hash);
-    if (prior) return { status: 200, body: { refunded: true, already: true, refund_tx: prior.refund_tx, payment_tx: s.hash } };
+    if (prior) return again(prior);
     if (countToday() >= config.perDay) return { status: 429, body: { refunded: false, error: `at most ${config.perDay} refunds a day; this one is refunded by hand` } };
     const resource = typeof body?.resource === 'string' ? body.resource : null;
     const v = await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore, resource });
     if (!v.isValid) return { status: 409, body: { refunded: false, error: v.detail || v.invalidReason, payment_tx: s.hash } };
+    // Another request for this payment may have got here while this one was looking at the chain.
+    if (refunded.has(s.hash)) return again(refunded.get(s.hash));
+    if (used.has(s.hash)) return { status: 409, body: { refunded: false, error: 'this transaction already paid for a request', payment_tx: s.hash } };
     // From here the payment can't also pay for a request, and isn't refunded twice, whatever happens next.
     used.add(s.hash);
-    refunded.set(s.hash, { refund_tx: null, at: now() });
     today += 1;
+    const one = { tx: null, done: null };
+    refunded.set(s.hash, one);
+    one.answer = sendBack(one, { requirements, amount, payer: v.payer, s, resource, reason: body?.reason });
+    return one.answer;
+  }
+
+  // The same payment asked again: no second refund, but what became of the first. One that was sent and did not come out
+  // as refunded (say the node was gone before it was final) is looked up on chain once more.
+  async function again(one) {
+    const first = await one.answer;
+    if (one.tx && !first.body.refunded) {
+      const outcome = await node.outcome(one.tx, { waitMs: 5000 }).catch(() => null);
+      if (outcome?.finalized) one.answer = Promise.resolve(outcome.success ? { status: 200, body: one.done } : failedOnChain(one, outcome.reason, first.body.payment_tx));
+    }
+    const { status, body } = await one.answer;
+    return { status, body: { ...body, already: true } };
+  }
+
+  const failedOnChain = (one, reason, payment_tx) => ({ status: 502, body: { refunded: false, error: `the refund transaction failed on chain (${reason ?? 'unknown'}); it is refunded by hand`, refund_tx: one.tx, payment_tx } });
+
+  // Sends the refund and waits for it to be final. Never throws.
+  async function sendBack(one, { requirements, amount, payer, s, resource, reason }) {
     const receipt = receiptOf({ network: requirements.network, asset: requirements.asset, amount: requirements.amount, payTo: requirements.payTo, resource: s.resource ?? resource, ticket: s.ticket });
     const memo = refundMemo(receipt);
     try {
       const nonce = await node.nextNonce(config.account);
       const expiry = TransactionExpiry.fromEpochSeconds(BigInt(Math.floor(now() / 1000) + 300));
-      const signable = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(amount), toAddress: AccountAddress.fromBase58(v.payer) }, ccdMemo(memo))
+      const signable = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(amount), toAddress: AccountAddress.fromBase58(payer) }, ccdMemo(memo))
         .addMetadata({ sender: AccountAddress.fromBase58(config.account), nonce: SequenceNumber.create(BigInt(nonce)), expiry })
         .addSponsor(AccountAddress.fromBase58(sponsor))
         .build();
       const signed = await Transaction.sign(signable, config.signer);
       const sponsored = await Transaction.sponsor(signed, sponsorSigner);
       const hash = await node.send(Transaction.finalize(sponsored));
-      refunded.set(s.hash, { refund_tx: hash, at: now() });
+      const net = NET_NAME[network] ?? 'mainnet';
+      one.tx = hash;
+      one.done = { refunded: true, refund_tx: hash, payment_tx: s.hash, to: payer, amount: String(amount), asset: 'CCD', memo, receipt, explorer: `https://ccdexplorer.io/${net}/transaction/${hash}` };
       const outcome = await node.waitFinal(hash);
       if (!outcome?.success) {
         log.error?.(`[refund] ${s.hash} -> ${hash} failed on chain: ${outcome?.reason ?? 'unknown'}`);
-        return { status: 502, body: { refunded: false, error: `the refund transaction failed on chain (${outcome?.reason ?? 'unknown'}); it is refunded by hand`, refund_tx: hash, payment_tx: s.hash } };
+        return failedOnChain(one, outcome?.reason, s.hash);
       }
-      const net = NET_NAME[network] ?? 'mainnet';
-      log.info?.(`[refund] ${s.hash} -> ${hash} ${Number(amount) / 1e6} CCD to ${v.payer} (${String(body?.reason ?? '').slice(0, 120)})`);
-      return { status: 200, body: { refunded: true, refund_tx: hash, payment_tx: s.hash, to: v.payer, amount: String(amount), asset: 'CCD', memo, receipt, explorer: `https://ccdexplorer.io/${net}/transaction/${hash}` } };
+      log.info?.(`[refund] ${s.hash} -> ${hash} ${Number(amount) / 1e6} CCD to ${payer} (${String(reason ?? '').slice(0, 120)})`);
+      return { status: 200, body: one.done };
     } catch (err) {
-      log.error?.(`[refund] ${s.hash} could not be sent: ${err?.message || err}`);
-      return { status: 502, body: { refunded: false, error: `the refund could not be sent (${String(err?.message || err).slice(0, 200)}); it is refunded by hand`, payment_tx: s.hash } };
+      const why = String(err?.message || err).slice(0, 200);
+      if (one.tx) {
+        log.error?.(`[refund] ${s.hash} -> ${one.tx} sent, but not seen final: ${why}`);
+        return { status: 502, body: { refunded: false, error: `the refund was sent (${one.tx}), but it is not confirmed yet (${why}); if the CCD do not arrive, it is refunded by hand`, refund_tx: one.tx, payment_tx: s.hash } };
+      }
+      log.error?.(`[refund] ${s.hash} could not be sent: ${why}`);
+      return { status: 502, body: { refunded: false, error: `the refund could not be sent (${why}); it is refunded by hand`, payment_tx: s.hash } };
     }
   }
   return { send, refunded };

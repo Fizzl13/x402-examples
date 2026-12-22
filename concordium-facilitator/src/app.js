@@ -603,7 +603,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         let paymentPayload;
         try { paymentPayload = JSON.parse(Buffer.from(String(header), 'base64').toString('utf8')); } catch { return required('the payment header is not base64 JSON'); }
         if (verifierDown && submittedOf(paymentPayload?.payload)) return json(res, 400, { error: 'invalid_payload', message: 'this test route takes only the classic payment (the facilitator submits it after its checks); it offers no /prepare' });
-        const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, authorizationOf(paymentPayload?.extensions), null, verifierDown ? { proofCheck: verifierUnreachable } : {});
+        const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, null, authorizationOf(paymentPayload?.extensions), verifierDown ? { proofCheck: verifierUnreachable } : {});
         // The verifier could not finish (x402#4767): 503 with Retry-After, not a 402; settleOne settled nothing.
         if (!s.success && s.errorReason === BUYER_PROOF_VERIFIER_UNAVAILABLE) {
           // The body is exactly { x402Version, error } (x402#4767); the reason's detail goes to the log only.

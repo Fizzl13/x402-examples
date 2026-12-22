@@ -81,6 +81,7 @@ test('a failed delivery: the CCD goes back in full, once, from the refund accoun
     // Asked again: no second refund.
     const again = await app.call('/refund/send', askFor(req(), p));
     assert.deepEqual([again.status, again.body.already, node.sent.length], [200, true, 1]);
+    assert.deepEqual([again.body.refunded, again.body.refund_tx, again.body.to], [true, out.body.refund_tx, buyer.address], 'the same refund, with where it went');
     // And the payment can no longer pay for a request.
     const settle = await app.call('/settle', { x402Version: 2, paymentPayload: { x402Version: 2, accepted: req(), payload: { submittedTransaction: { hash: p.hash, ticket: p.ticket, resource: RESOURCE } } }, paymentRequirements: req() }, null);
     assert.equal(settle.body.success, false);
@@ -108,6 +109,72 @@ test('refused: no secret, a wrong secret, another payTo, another asset, too much
   const off = await serve(chain(), {});
   try { assert.equal((await off.call('/refund/send', askFor(req(), { hash: 'ab'.repeat(32), ticket: 'x'.repeat(24) }))).status, 404); } finally { await off.close(); }
   assert.equal(refundConfig({ REFUND_ACCOUNT: hot.address, REFUND_KEY: hot.key, REFUND_SECRET: 'short' }), null, 'a short secret turns it off');
+});
+
+test('asked again after a refund that failed: never "refunded", and never a second transfer', async () => {
+  const cases = {
+    'could not be sent': (node) => { node.send = async () => { throw new Error('node gone'); }; return [null, null]; },
+    'failed on chain': (node) => { node.waitFinal = async () => ({ success: false, reason: 'AmountTooLarge' }); return ['tx', null]; },
+    'sent, not seen final, still unknown': (node) => { node.waitFinal = async () => { throw new Error('deadline'); }; return ['tx', null]; },
+    'sent, seen on chain, not final yet': (node) => { node.waitFinal = async () => { throw new Error('deadline'); }; return ['tx', { finalized: false }]; },
+    'sent, not seen final, later failed': (node) => { node.waitFinal = async () => { throw new Error('deadline'); }; return ['tx', { finalized: true, success: false, reason: 'AmountTooLarge' }]; },
+  };
+  for (const [name, set] of Object.entries(cases)) {
+    const node = chain();
+    const [tx, later] = set(node);
+    const app = await serve(node);
+    try {
+      const p = node.pay(req());
+      const one = await app.call('/refund/send', askFor(req(), p));
+      assert.deepEqual([one.status, one.body.refunded, Boolean(one.body.refund_tx)], [502, false, Boolean(tx)], name);
+      if (later) node.landed.set(one.body.refund_tx, later);
+      const two = await app.call('/refund/send', askFor(req(), p));
+      assert.deepEqual([two.status, two.body.refunded, two.body.already, two.body.refund_tx], [502, false, true, one.body.refund_tx], name);
+      assert.match(two.body.error, /by hand/, name);
+      assert.equal(/not confirmed/.test(two.body.error), /still unknown|not final yet/.test(name), `${name}: ${two.body.error}`);
+      assert.ok(node.sent.length <= 1, name);
+    } finally { await app.close(); }
+  }
+});
+
+test('sent but not seen final in time: asked again, it is looked up on chain and called refunded only then', async () => {
+  const node = chain();
+  node.waitFinal = async () => { throw new Error('deadline'); };
+  const app = await serve(node);
+  try {
+    const p = node.pay(req());
+    const one = await app.call('/refund/send', askFor(req(), p));
+    assert.equal(one.body.refunded, false);
+    assert.match(one.body.error, /was sent \([0-9a-f]{64}\), but it is not confirmed yet/);
+    node.landed.set(one.body.refund_tx, { finalized: true, success: true });
+    for (let i = 0; i < 2; i++) {
+      const later = await app.call('/refund/send', askFor(req(), p));
+      assert.deepEqual([later.status, later.body.refunded, later.body.already, later.body.refund_tx, later.body.to], [200, true, true, one.body.refund_tx, buyer.address]);
+    }
+    assert.equal(node.sent.length, 1);
+  } finally { await app.close(); }
+});
+
+test('two requests at once for the same payment: one transfer, both hear of it; one that paid meanwhile is not refunded', async () => {
+  const node = chain();
+  const look = node.outcome;
+  node.outcome = async (h) => { await new Promise((r) => setTimeout(r, 20)); return look(h); };
+  const app = await serve(node);
+  try {
+    const p = node.pay(req());
+    const both = await Promise.all([app.call('/refund/send', askFor(req(), p)), app.call('/refund/send', askFor(req(), p))]);
+    assert.equal(node.sent.length, 1);
+    assert.deepEqual(both.map((b) => [b.status, b.body.refunded, b.body.refund_tx]), Array(2).fill([200, true, both[0].body.refund_tx]));
+    // Settled while the refund request was still looking at the chain.
+    const q = node.pay(req());
+    let n = 0;
+    node.outcome = async (h) => { await new Promise((r) => setTimeout(r, n++ ? 60 : 0)); return look(h); };
+    const settling = app.call('/settle', { x402Version: 2, paymentPayload: { x402Version: 2, accepted: req(), payload: { submittedTransaction: { hash: q.hash, ticket: q.ticket, resource: RESOURCE } } }, paymentRequirements: req() }, null);
+    await new Promise((r) => setTimeout(r, 1));
+    const refund = app.call('/refund/send', askFor(req(), q));
+    const [s, r] = await Promise.all([settling, refund]);
+    assert.equal(Number(s.body.success) + Number(r.body.refunded), 1, JSON.stringify([s.body, r.body]));
+  } finally { await app.close(); }
 });
 
 test('at most REFUND_PER_DAY refunds a day', async () => {
