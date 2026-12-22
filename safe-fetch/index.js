@@ -51,7 +51,7 @@ export const PRESIGN_GUARD_URL = "https://presign-guard.fizzl.eu";
 export const INJECTION_CAP = "$0.02"; // presign-guard's injection check costs $0.01; never more than twice that
 // The header a checked answer carries: green, orange, red (only with onInjection "flag" or a function) or unchecked.
 export const ANSWER_CHECK_HEADER = "x-answer-check";
-export const VERSION = "0.20.15";
+export const VERSION = "0.21.0";
 // Doctor sees which calls come from this package (in its usage counts), nothing more.
 const DOCTOR_HEADERS = { accept: "application/json", "user-agent": `x402-safe-fetch/${VERSION}` };
 export const BASE = "eip155:8453";
@@ -511,7 +511,8 @@ export function createSafeFetch({
     // twice: a seller that settled it delivers or refuses it (a 402, not paid again); one that never got it (the
     // connection was refused) settles it now, once.
     const again = req ? req.clone() : null;
-    return baseFetch(input, init).catch(async () => {
+    return baseFetch(input, init).catch(async (first) => {
+      if (first?.paid === true) throw first; // sealed.js: an answer came, it just can't be handed on
       try {
         const res = await baseFetch(again ?? input, init);
         sentAgain.add(res);
@@ -746,6 +747,11 @@ export function createSafeFetch({
         const said = `${error.code ? `${error.code}: ` : ""}${error.message}`.slice(0, 160);
         paidGuard.record(url, { method, body: init.body }, 0, { failure: `no answer came back after paying (${said})` });
         throw new SafePayError(`paid ${url}, but no answer came back, also not when the same payment was sent again (${said}). The seller may have settled it, so it was not paid a second time, and paying this endpoint again is refused for ${Math.round(paidErrorMs / 60000)} minutes; ask the seller with the payment's details, or try later.`, { code: "answer_lost", url });
+      }
+      if (error?.paid === true) {
+        // Paid and answered, but not sealed as asked, or it doesn't open (sealed.js): it stays counted, and isn't paid again.
+        paidGuard.record(url, { method, body: init.body }, 200, { failure: String(error.message).slice(0, 160) });
+        throw error;
       }
       if (limited) addSpend(host, -counted);
       throw error;

@@ -155,6 +155,38 @@ The verdict is signed by Doctor and checked, and reused while the endpoint asks 
 
 The hook can't see your request, only the 402, so Doctor checks the endpoint with `method` (GET by default; it tries the other method too).
 
+## Sealed answers (post-quantum)
+
+HTTPS ends at every proxy, gateway and log on the way, and what is recorded today may be decrypted later. A seller that offers the x402 extension [`sealed-delivery`](https://github.com/Fizzl13/x402-doctor/blob/master/docs/sealed-delivery.md) encrypts its paid answer to a key only your process holds (X-Wing: ML-KEM-768 with X25519). x402 Doctor's paid GET routes do. `x402-safe-fetch/sealed` makes the key, sends it with the payment and opens the answer:
+
+```sh
+npm install @noble/post-quantum@0.7.1
+```
+
+```js
+import { sealFetch } from "x402-safe-fetch/sealed";
+
+const pay = wrapFetchWithPayment(sealFetch(), client);    // any x402 client that takes a fetch
+const res = await pay("https://x402-doctor.fizzl.eu/api/v1/diagnose?url=https%3A%2F%2Fseller.example%2Fdata");
+await res.json();                                         // the plain answer, opened here
+```
+
+- A 402 that doesn't offer it throws `SealedError` with code `unsupported` before anything is signed. `sealFetch(fetch, { require: false })` pays such a seller and hands on its plain answer; `require` can also be a function of the URL.
+- After paying: `not_sealed` (the seller answered in the clear; the answer is in `error.response`), `open_failed`, or `key_swapped`: the answer says it was sealed to another key than yours, so someone on the way read it. `error.paid` is `true` for these.
+- The seal doesn't say who answered: verify the seller's receipt in the answer. Your request itself (the URL, your payment) isn't sealed.
+- With `createSafeFetch({ fetch: sealFetch(), ... })` every paid call goes through it, Doctor's preflight included. `checkAnswers` sends the opened answer to presign-guard, so leave that off for answers nobody else may read.
+
+[Fizzl Pay](https://buy.fizzl.eu) pays the seller for you, passes your key on, and hands you the sealed answer without being able to read it:
+
+```js
+import { createSealedRequest } from "x402-safe-fetch/sealed";
+
+const sealed = await createSealedRequest();               // a new one for every purchase
+const res = await pay(`https://buy.fizzl.eu/v1/pay?url=${encodeURIComponent(url)}`, { method: "POST", headers: sealed.headers });
+const out = await res.json();
+const answer = await sealed.open(out.answer, out.sealed_for);
+```
+
 ## Options
 
 | Option | Default | |

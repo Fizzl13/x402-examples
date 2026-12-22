@@ -1,0 +1,152 @@
+// Sealed delivery (sealed.js): the published v1 vector, and sealFetch under a real x402 client against a seller that
+// seals as x402 Doctor does (docs/sealed-delivery.md in Fizzl13/x402-doctor). Offline: nothing settles.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createCipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { ml_kem768_x25519 as xwing } from "@noble/post-quantum/hybrid.js";
+import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
+import { createSafeFetch } from "../index.js";
+import { createSealedRequest, sealFetch, offersSealing, SealedError, HEADER, MEDIA_TYPE } from "../sealed.js";
+
+const vector = JSON.parse(readFileSync(new URL("./fixtures/sealed-delivery-v1.json", import.meta.url)));
+const sha = (v) => createHash("sha256").update(v).digest("hex");
+const URL_ = "https://seller.example/api/data?q=New%20York";
+const TARGET = "/api/data?q=New%20York";
+const OFFER = { "sealed-delivery": { info: { version: 1, kem: "X-Wing", aead: "AES-256-GCM", kdf: "HKDF-SHA256", header: HEADER } } };
+
+function seal(text, key, { method = "GET", target = TARGET, pay }, type = "application/json") {
+  const { cipherText, sharedSecret } = xwing.encapsulate(new Uint8Array(Buffer.from(key, "base64url")));
+  const aes = Buffer.from(hkdfSync("sha256", sharedSecret, Buffer.alloc(0), "x402-sealed-delivery:v1 AES-256-GCM", 32));
+  const nonce = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", aes, nonce);
+  c.setAAD(Buffer.from(`x402-sealed-delivery:v1\n${method}\n${target}\n${pay}`));
+  const ct = Buffer.concat([c.update(text), c.final(), c.getAuthTag()]);
+  const b = (x) => Buffer.from(x).toString("base64url");
+  return { sealed: { v: 1, kem: "X-Wing", aead: "AES-256-GCM", kdf: "HKDF-SHA256", type, enc: b(cipherText), nonce: b(nonce), ct: b(ct) } };
+}
+
+// state: { offers, plain, answer, swap, drop, calls }
+function seller(state) {
+  state.calls = [];
+  return async (input, init) => {
+    const req = new Request(input, init);
+    const pay = req.headers.get("payment-signature");
+    const key = req.headers.get(HEADER);
+    state.calls.push({ paid: Boolean(pay), key, pay, body: req.method === "POST" ? await req.clone().text() : null });
+    if (!pay) {
+      const challenge = { x402Version: 2, resource: { url: req.url }, accepts: [{ scheme: "exact", network: "eip155:8453", amount: "1000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: "0x1111111111111111111111111111111111111111", maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } }], ...(state.offers === false ? {} : { extensions: OFFER }) };
+      return new Response("{}", { status: 402, headers: { "payment-required": Buffer.from(JSON.stringify(challenge)).toString("base64") } });
+    }
+    if (state.drop) { state.drop -= 1; throw new TypeError("fetch failed"); }
+    const answer = { answer: 42, sealed_to: key ? sha(Buffer.from(key, "base64url")) : undefined, ...state.answer };
+    if (!key || state.plain) return new Response(JSON.stringify(answer), { headers: { "content-type": "application/json" } });
+    const body = seal(JSON.stringify(answer), key, { method: req.method, pay: sha(state.settledFor ?? pay) });
+    return new Response(JSON.stringify(body), { headers: { "content-type": MEDIA_TYPE, "payment-response": "abc" } });
+  };
+}
+const paying = (fetch) => {
+  const client = new x402Client();
+  client.register("eip155:8453", new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+  return wrapFetchWithPayment(fetch, client);
+};
+const code = (c) => (e) => e instanceof SealedError && e.code === c;
+
+test("the published v1 vector opens to its plaintext, and to nothing for another request or payment", async () => {
+  const buyer = await createSealedRequest({ seed: new Uint8Array(Buffer.from(vector.keygenSeed, "hex")) });
+  assert.equal(buyer.headers[HEADER], vector.publicKey);
+  const { method, target, paymentHeader } = vector.request;
+  assert.deepEqual(await buyer.open({ sealed: vector.sealed }, { method, target, paymentHeader }), JSON.parse(vector.plaintext));
+  assert.deepEqual(await buyer.open({ sealed: vector.sealed }, { method, target, payment_sha256: sha(paymentHeader) }), JSON.parse(vector.plaintext));
+  for (const other of [{ target: "/other" }, { method: "POST" }, { paymentHeader: "abc" }, { paymentHeader: undefined }]) {
+    await assert.rejects(buyer.open({ sealed: vector.sealed }, { method, target, paymentHeader, ...other }), code("open_failed"));
+  }
+  for (const change of [{ v: 2 }, { kem: "ML-KEM-768" }, { enc: "AAAA" }, { nonce: "+" }, { ct: "AAAA" }, { ct: 5 }]) {
+    await assert.rejects(buyer.open({ sealed: { ...vector.sealed, ...change } }, { method, target, paymentHeader }), code("open_failed"), JSON.stringify(change));
+  }
+  await assert.rejects(buyer.open(null, { target }), code("open_failed"));
+});
+
+test("sealFetch under an x402 client: sends a key only with the payment, and hands on the opened answer", async () => {
+  const state = {};
+  const pay = paying(sealFetch(seller(state)));
+  const res = await pay(URL_);
+  assert.equal(res.headers.get("content-type"), "application/json");
+  assert.equal(res.headers.get("payment-response"), "abc");
+  assert.equal(res.url, URL_);
+  assert.equal((await res.json()).answer, 42);
+  assert.deepEqual(state.calls.map((c) => [c.paid, Boolean(c.key)]), [[false, false], [true, true]]);
+  await pay(URL_, { method: "POST", body: '{"a":1}', headers: { "content-type": "application/json" } }).then((r) => r.json());
+  assert.equal(state.calls[3].body, '{"a":1}', "the body goes along");
+  assert.notEqual(state.calls[1].key, state.calls[3].key, "a fresh key for every purchase");
+});
+
+test("a seller that doesn't offer it is not paid, unless you allow that", async () => {
+  const state = { offers: false };
+  await assert.rejects(paying(sealFetch(seller(state)))(URL_), code("unsupported"));
+  assert.deepEqual(state.calls.map((c) => c.paid), [false]);
+  const res = await paying(sealFetch(seller(state), { require: false }))(URL_);
+  assert.equal((await res.json()).answer, 42);
+  assert.equal(state.calls.at(-1).key, null);
+  await assert.rejects(paying(sealFetch(seller(state), { require: (u) => u.startsWith("https://seller.example/") }))(URL_), code("unsupported"));
+  assert.equal((await paying(sealFetch(seller(state), { require: () => false }))(URL_)).status, 200);
+});
+
+test("paid but answered unsealed: an error that still has the answer; without require just the answer", async () => {
+  const state = { plain: true };
+  const err = await paying(sealFetch(seller(state)))(URL_).catch((e) => e);
+  assert.equal(err.code, "not_sealed");
+  assert.equal((await err.response.json()).answer, 42);
+  assert.equal((await (await paying(sealFetch(seller(state), { require: false }))(URL_)).json()).answer, 42);
+});
+
+test("a key swapped on the way shows: the signed answer names another key", async () => {
+  await assert.rejects(paying(sealFetch(seller({ answer: { sealed_to: sha("another key") } })))(URL_), code("key_swapped"));
+});
+
+test("a lost answer: the same payment again sends the same key; a new payment for the same purchase opens an earlier one's answer", async () => {
+  const state = { drop: 1 };
+  const base = seller(state);
+  const fetch = sealFetch(base);
+  const id = (nonce) => Buffer.from(JSON.stringify({ x402Version: 2, nonce, extensions: { "payment-identifier": { info: { id: "pay_1234567890abcdef" } } } })).toString("base64");
+  const send = (p) => fetch(URL_, { headers: { "payment-signature": p } });
+  await fetch(URL_);
+  await assert.rejects(send(id(1)), /fetch failed/);
+  assert.equal((await (await send(id(1))).json()).answer, 42);
+  assert.equal(state.calls[1].key, state.calls[2].key);
+  state.drop = 1;
+  await assert.rejects(send(id(2)), /fetch failed/);
+  state.settledFor = id(2); // the seller settled the first one, and gives its answer again
+  assert.equal((await (await send(id(3))).json()).answer, 42);
+  assert.equal(state.calls[3].key, state.calls[4].key);
+});
+
+test("offersSealing: only this version and these algorithms", () => {
+  assert.equal(offersSealing({ extensions: OFFER }), true);
+  const info = OFFER["sealed-delivery"].info;
+  for (const change of [{ version: 2 }, { kem: "none" }, { aead: "x" }, { kdf: "x" }, { header: "X-Other" }]) assert.equal(offersSealing({ extensions: { "sealed-delivery": { info: { ...info, ...change } } } }), false);
+  for (const c of [null, {}, { extensions: { "sealed-delivery": true } }]) assert.equal(offersSealing(c), false);
+});
+
+test("as the fetch of createSafeFetch: opened answers, nothing paid without sealing, and an unsealed answer is paid once", async () => {
+  const state = {};
+  const safe = (fetch) => createSafeFetch({ register: (c) => c.register("eip155:8453", new ExactEvmScheme(privateKeyToAccount(generatePrivateKey()))), trusted: ["seller.example"], maxTotalUsd: 1, fetch });
+  const ok = safe(sealFetch(seller(state)));
+  assert.equal((await (await ok(URL_)).json()).answer, 42);
+  assert.equal(ok.spent().totalUsd, 0.001);
+
+  const none = safe(sealFetch(seller(Object.assign(state, { offers: false }))));
+  await assert.rejects(none(URL_), code("unsupported"));
+  assert.equal(state.calls.some((c) => c.paid), false);
+  assert.equal(none.spent().totalUsd, 0);
+
+  const plain = safe(sealFetch(seller(Object.assign(state, { offers: true, plain: true }))));
+  const err = await plain(URL_).catch((e) => e);
+  assert.deepEqual([err.code, err.paid, (await err.response.json()).answer], ["not_sealed", true, 42]);
+  assert.equal(state.calls.filter((c) => c.paid).length, 1, "the same payment is not sent again");
+  assert.equal(plain.spent().totalUsd, 0.001, "it stays counted");
+  await assert.rejects(plain(URL_), (e) => e.code === "paid_no_delivery");
+  assert.equal(state.calls.filter((c) => c.paid).length, 1);
+});
