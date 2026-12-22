@@ -1,0 +1,59 @@
+// /demo/paid-dropped (testnet only): a demo seller that loses its answer on purpose. It settles the payment, keeps the
+// answer, and drops the connection before sending anything; the same payment with the same payment-identifier then gets
+// the kept answer (from two seconds after the drop), and nothing is settled twice. For buyers that want to test what their client does when the answer
+// is lost after the money moved (22 Dec 2026, for the joint test with Agent OS).
+//
+// The id (x402's payment-identifier extension) is what shows that a retry comes from the buyer: a transaction hash is
+// public on chain. So a payment without a usable id is refused before anything is settled.
+import { createHash } from 'node:crypto';
+
+export const PAYMENT_IDENTIFIER = 'payment-identifier';
+export const DROPPED_PATH = '/demo/paid-dropped';
+const ID_RE = /^[a-zA-Z0-9_-]{16,128}$/;
+
+// What the 402 declares, as declarePaymentIdentifierExtension(true) of @x402/extensions gives it.
+export const DROPPED_EXTENSIONS = {
+  [PAYMENT_IDENTIFIER]: {
+    info: { required: true },
+    schema: {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: { required: { type: 'boolean' }, id: { type: 'string', minLength: 16, maxLength: 128, pattern: '^[a-zA-Z0-9_-]+$' } },
+      required: ['required'],
+    },
+  },
+};
+
+export function paymentIdOf(paymentPayload) {
+  const id = paymentPayload?.extensions?.[PAYMENT_IDENTIFIER]?.info?.id;
+  return typeof id === 'string' && ID_RE.test(id) ? id : null;
+}
+
+// take(id, payload, settle): settle() resolves to { status, ... } and runs once per id and payment. Resolves to
+// { answer, drop }. drop: this request must lose its answer. That is the request that settled the payment, and any that
+// comes within dropMs after it: some HTTP clients and proxies silently send a GET again when the connection closes
+// without an answer, and the buyer would then never see the loss. A request that came while the payment was still
+// settling waits for the answer and gets it. Only a 200 is kept, so requests that pay nothing can't push out an answer.
+export function createDroppedAnswers({ keepMs = 60 * 60 * 1000, dropMs = 2000, max = 500, now = () => Date.now() } = {}) {
+  const running = new Map(); // key -> a promise of the answer
+  const kept = new Map(); // key -> { answer, until, dropUntil }, oldest first
+  return {
+    size: () => kept.size,
+    async take(id, payload, settle) {
+      const key = createHash('sha256').update(JSON.stringify([id, payload])).digest('hex');
+      if (running.has(key)) return { answer: await running.get(key), drop: false };
+      const had = kept.get(key);
+      if (had && had.until > now()) return { answer: had.answer, drop: now() < had.dropUntil };
+      const work = Promise.resolve().then(settle);
+      running.set(key, work);
+      try {
+        const answer = await work;
+        if (answer.status !== 200) return { answer, drop: false };
+        kept.delete(key);
+        kept.set(key, { answer, until: now() + keepMs, dropUntil: now() + dropMs });
+        while (kept.size > max) kept.delete(kept.keys().next().value);
+        return { answer, drop: true };
+      } finally { running.delete(key); }
+    },
+  };
+}
