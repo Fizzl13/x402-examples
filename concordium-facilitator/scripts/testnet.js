@@ -114,15 +114,23 @@ async function purchase(url, { proof = null, probe = false, id = null } = {}) {
   if (!req) throw new Error('no Concordium testnet option in the 402');
   const buyer = process.env.BUYER_ADDRESS.trim();
   const token = req.asset === 'CCD' ? null : await node.token(req.asset);
-  const payload = await buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
-  const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
-  const send = () => fetch(url, { headers: { 'payment-signature': header }, signal: AbortSignal.timeout(150_000) });
+  const sign = async () => buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
+  const headerOf = (payload) => Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
+  const header = headerOf(await sign());
+  const send = (h = header) => fetch(url, { headers: { 'payment-signature': h }, signal: AbortSignal.timeout(150_000) });
   // With an id (/demo/paid-dropped): the first answer is lost on purpose; the same request again, two seconds later or
   // more, must bring it.
   const lost = id ? await send().then((r) => (r.status === 502 ? 'a 502 from the host' : `an answer (${r.status})`), (e) => `no answer (${e.cause?.code ?? e.message})`) : null;
   if (id) await new Promise((r) => setTimeout(r, 3000));
   const paid = await send();
-  return { req, lost, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
+  // Another payment, signed anew, with the same id: refused, and nothing more leaves the buyer's account.
+  let resigned = null;
+  if (id && paid.status === 200) {
+    const before = await node.nextNonce(buyer);
+    const r = await send(headerOf(await sign()));
+    resigned = { status: r.status, error: (await r.json().catch(() => ({}))).error, settled: (await node.nextNonce(buyer)) !== before };
+  }
+  return { req, lost, resigned, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
 }
 
 async function buy() {
@@ -144,6 +152,8 @@ async function buy() {
   if (/\/demo\/paid$/.test(url)) {
     const d = await purchase(`${url}-dropped`, { id: `pay_${randomBytes(16).toString('hex')}` }).catch((e) => ({ lost: 'an error', status: e.cause?.code ?? e.message }));
     !d.lost.startsWith('an ') && d.status === 200 && d.body.recovered && d.settled ? ok(`lost answer: ${d.lost} after settling, then the retry got it: ${d.body.transaction}`) : fail(`lost answer: first ${d.lost}, then ${d.status} ${JSON.stringify(d.body ?? null)}`);
+    const r = d.resigned;
+    r?.status === 409 && r.error === 'payment_identifier_conflict' && !r.settled ? ok('the same id with a newly signed payment: 409 payment_identifier_conflict, nothing settled') : fail(`the same id with a newly signed payment: expected a 409 and nothing settled, got ${JSON.stringify(r ?? null)}`);
   }
 
   // The adults-only demo: refused without the buyer's proof (nothing signed or sent), sold with it. Only on our demo.
