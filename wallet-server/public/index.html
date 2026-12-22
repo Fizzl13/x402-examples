@@ -545,11 +545,11 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
 .topbar .button, .who > * { white-space: nowrap; }
 #agentsSec { scroll-margin-top: 84px; }
 @media (max-width: 600px) { #addAgentTop .long { display: none; } #addAgentTop .short { display: inline; } #addAgentTop, #logout { padding: 0 10px; } .topbar .wrap { gap: 8px; } .topbar .wrap > div { gap: 8px !important; } .brand { flex-shrink: 0; } }
-@media (max-width: 420px) { .brand span { display: none; } .plan-badge.buy .long { display: none; } }
-@media (max-width: 350px) { #live { display: none; } #addAgentTop, #logout { padding: 0 8px; letter-spacing: 0; } }
-@media (max-width: 600px) { #liveText { display: none; } .who { font-size: 14px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 3px; flex: 0 1 auto; } .brand { font-size: 20px; }
-  /* A long e-mail address is cut with dots instead of pushing Log out off the screen. */
-  .topbar .wrap > *, .who { min-width: 0; } .who > a:first-child, .who > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .topbar .brand, .topbar .button { flex: none; } }
+@media (max-width: 460px) { .brand span { display: none; } .plan-badge.buy .long { display: none; } }
+@media (max-width: 370px) { #live { display: none; } #addAgentTop, #logout { padding: 0 8px; letter-spacing: 0; } }
+@media (max-width: 600px) { #liveText { display: none; } .who { font-size: 14px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 3px; flex: 0 1 auto; } .who > a:first-child { max-width: 100%; } .brand { font-size: 20px; } }
+/* A long e-mail address is cut with dots instead of pushing Log out off the screen. */
+.topbar .wrap > *, .who { min-width: 0; } .who > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .topbar .brand, .topbar .button { flex: none; } .whoaddr { vertical-align: bottom; }
 @media (max-width: 600px) { .asked { grid-template-columns: 1fr; } .asked .btns { justify-content: flex-start; } }
 @media (prefers-reduced-motion: reduce) { .bar b { transition: none; } }
 .faq { margin-top: 26px; }
