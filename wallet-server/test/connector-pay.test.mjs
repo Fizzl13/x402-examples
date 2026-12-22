@@ -451,13 +451,13 @@ test("connector payments: an API that doesn't answer the paid request gets the s
     const wallet = accounts.walletFor(owner.address.toLowerCase());
     assert.equal((await wallet.purchases()).length, 2, "one receipt per payment: the dedup one and the lost one");
 
-    // The chain says it didn't settle: nothing was paid.
+    // The chain doesn't show it, but the signature is still good for a while: not called "nothing was paid" yet.
     used = false;
     const id3 = await ask("/flaky-strict-2");
     s.settled.clear();
     const refused = await (await signOnPage(base, id3, owner)).json();
-    assert.equal(refused.status, "failed");
-    assert.match(refused.error, /Nothing was paid/);
+    assert.equal(refused.status, "outcome_unknown");
+    assert.match(refused.error, /Nothing has been taken so far, but what you signed can still be used until \d\d:\d\d UTC/);
 
     // Never an answer: at most one charge, and the owner is told to look.
     const id4 = await ask("/flaky-down");
@@ -470,7 +470,7 @@ test("connector payments: an API that doesn't answer the paid request gets the s
     assert.equal((await wallet.purchases()).length, 2);
 
     // The same request asked again while its outcome is unknown: the agent and the owner's page are warned, nothing is
-    // asked silently. Another request, or one whose payment simply failed, carries no warning.
+    // asked silently. Another request carries no warning.
     const askedAgain = (await call(client, "pay_x402", { url: `${s.url}/flaky-down` })).structuredContent;
     assert.equal(askedAgain.status, "waiting_for_owner");
     assert.equal(askedAgain.previous_payment_id, id4);
@@ -480,7 +480,7 @@ test("connector payments: an API that doesn't answer the paid request gets the s
     assert.match(page.warning, /check the wallet before paying again/);
     const lostAgain = (await call(client, "pay_x402", { url: `${s.url}/flaky-strict` })).structuredContent;
     assert.match(lostAgain.warning, /paid .* min ago .* answer got lost: paying again pays twice/);
-    assert.equal((await call(client, "pay_x402", { url: `${s.url}/flaky-strict-2` })).structuredContent.warning, undefined, "nothing was paid there");
+    assert.match((await call(client, "pay_x402", { url: `${s.url}/flaky-strict-2` })).structuredContent.warning, /check the wallet before paying again/, "refused, but its signature is still good");
     assert.equal((await call(client, "pay_x402", { url: `${s.url}/flaky-down?other=1` })).structuredContent.warning, undefined, "another request");
     await client.close();
   } finally { server.close(); s.server.close(); }

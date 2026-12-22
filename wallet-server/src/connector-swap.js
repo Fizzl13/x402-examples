@@ -10,6 +10,7 @@
 import express from "express";
 import { randomBytes } from "node:crypto";
 import { normaliseTx } from "presign-guard-wallet/binding";
+import { oneAtATime } from "./one-at-a-time.js";
 import { createSwaps, parseSwap, cleanSwapSettings, presignClient, rpcClient } from "./swap.js";
 
 const KEEP_TTL_S = 3600;
@@ -41,7 +42,9 @@ export function createSwapRequests({ accounts, store, usage, csp, swapHtml, pres
   };
   const putReq = (r) => store.putOnce("conswap", r.id, r, KEEP_TTL_S);
   const dayUsed = async (account) => Number((await store.peekOnce("swapday", dayKey(account, now())))?.usd ?? 0);
-  const addDay = async (account, usd) => store.putOnce("swapday", dayKey(account, now()), { usd: (await dayUsed(account)) + usd }, DAY_TTL_S);
+  // One change at a time per swap (and per account's day total): the owner's page and the agent follow the same swap.
+  const queue = oneAtATime();
+  const addDay = (account, usd) => queue(`day:${account}`, async () => store.putOnce("swapday", dayKey(account, now()), { usd: (await dayUsed(account)) + usd }, DAY_TTL_S));
   const recent = async (account) => (await store.peekOnce("swaprecent", account)) ?? [];
   const remember = async (r) => {
     const list = (await recent(r.account)).filter((x) => x.id !== r.id);
@@ -107,7 +110,11 @@ export function createSwapRequests({ accounts, store, usage, csp, swapHtml, pres
   }
 
   // Read a sent transaction back from Base, compare it with what presign-guard checked, follow its receipt.
-  async function follow(r) {
+  // Once it is over (done, changed, failed or declined) it stays that way: "changed" is never followed by "done".
+  const follow = (seen) => queue(seen.id, async () => {
+    const stored = (await getReq(seen.id)) ?? seen;
+    if (!OPEN.has(stored.status)) return stored;
+    const r = { ...stored };
     let changed = false;
     for (const t of r.txs) {
       const hash = r.sent?.[t.kind];
@@ -139,7 +146,7 @@ export function createSwapRequests({ accounts, store, usage, csp, swapHtml, pres
     await putReq(r);
     await remember(r);
     return r;
-  }
+  });
 
   async function status({ account, agent, origin }, id) {
     let r = await getReq(id);
@@ -169,31 +176,48 @@ export function createSwapRequests({ accounts, store, usage, csp, swapHtml, pres
     if (r.status !== "waiting" || r.sent?.approve) return res.status(409).json({ message: "This swap can't be refreshed now.", view: view(r) });
     const q = await quoteAndCheck(r);
     if (q.error) return res.status(409).json({ message: q.error, view: view(r) });
-    const next = { ...r, view: q.view, txs: q.txs.map(({ answer, ...t }) => t), expiresAt: q.expiresAt };
-    await putReq(next);
-    res.json(view(next));
+    // Asked again: the quote took a while, and the wallet may have sent the old one meanwhile.
+    const out = await queue(r.id, async () => {
+      const cur = await getReq(r.id);
+      if (!cur || cur.status !== "waiting" || cur.sent?.approve || cur.sent?.swap) return { cur };
+      const next = { ...cur, view: q.view, txs: q.txs.map(({ answer, ...t }) => t), expiresAt: q.expiresAt };
+      await putReq(next);
+      return { next };
+    });
+    if (!out.next) return res.status(409).json({ message: "This swap can't be refreshed now.", view: view(out.cur ?? r) });
+    res.json(view(out.next));
   });
   // The page reports what the owner's wallet sent.
   router.post("/connector/swaps/:id/sent", express.json({ limit: "2kb" }), async (req, res) => {
-    let r = await getReq(req.params.id);
-    if (!r) return res.status(404).json({ message: "This swap request doesn't exist or has expired." });
     const { kind, hash } = req.body ?? {};
-    if (!r.txs.some((t) => t.kind === kind) || typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) return res.status(400).json({ message: "kind and a transaction hash" });
-    if (r.sent?.[kind]) return res.status(409).json({ message: "Already sent.", view: view(r) });
-    if (kind === "swap" && r.txs.some((t) => t.kind === "approve") && !r.sent?.approve) return res.status(409).json({ message: "Send the approval first." });
-    r = { ...r, sent: { ...(r.sent ?? {}), [kind]: hash.toLowerCase() }, status: kind === "swap" ? "swapping" : "approving" };
-    await putReq(r);
-    r = await follow(r);
-    res.json(view(r));
+    const out = await queue(req.params.id, async () => {
+      const r = await getReq(req.params.id);
+      if (!r) return { code: 404, message: "This swap request doesn't exist or has expired." };
+      if (!r.txs.some((t) => t.kind === kind) || typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) return { code: 400, message: "kind and a transaction hash" };
+      if (r.sent?.[kind]) return { code: 409, message: "Already sent.", view: view(r) };
+      if (!OPEN.has(r.status) && r.status !== "denied") return { code: 409, message: `This swap is ${r.status}.`, view: view(r) };
+      if (kind === "swap" && r.txs.some((t) => t.kind === "approve") && !r.sent?.approve) return { code: 409, message: "Send the approval first." };
+      const next = { ...r, sent: { ...(r.sent ?? {}), [kind]: hash.toLowerCase() }, status: kind === "swap" ? "swapping" : "approving" };
+      await putReq(next);
+      return { next };
+    });
+    if (!out.next) { const { code, ...body } = out; return res.status(code).json(body); }
+    res.json(view(await follow(out.next)));
   });
   router.post("/connector/swaps/:id/deny", async (req, res) => {
     const r = await getReq(req.params.id);
     if (!r) return res.status(404).json({ message: "This swap request doesn't exist or has expired." });
     if (r.status !== "waiting" || r.sent?.approve) return res.status(409).json({ message: "This swap can't be declined now.", view: view(r) });
-    const next = { ...r, status: "denied" };
-    await putReq(next);
-    await remember(next);
-    res.json(view(next));
+    const out = await queue(r.id, async () => {
+      const cur = await getReq(r.id);
+      if (!cur || cur.status !== "waiting" || cur.sent?.approve || cur.sent?.swap) return { cur };
+      const next = { ...cur, status: "denied" };
+      await putReq(next);
+      await remember(next);
+      return { next };
+    });
+    if (!out.next) return res.status(409).json({ message: "This swap can't be declined now.", view: view(out.cur ?? r) });
+    res.json(view(out.next));
   });
 
   return { router, request, status, recent, enabled: !!swaps };

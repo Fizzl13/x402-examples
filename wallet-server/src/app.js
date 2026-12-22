@@ -69,13 +69,29 @@ export function trustProxyHops(value = process.env.TRUST_PROXY_HOPS) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(value ?? "").trim() !== "" ? n : 2;
 }
 
-export function createApp({ agentBadges = null, concordiumId = null, sellerBadges = null, errorReporter = null, accounts, auth, telegram = null, whatsapp = null, signInWithWallet = true, operator = {}, catalog = null, usage = noUsage, stats = null, outreach = null, outreachKey = null, draftKey = null, ownerChatId = null, likes = null, allowance = null, oauthStore = null, publicUrl = null, connector = {}, passJwks = null, passSaleKey = null, vaultFetch = globalThis.fetch, vaultUrl = "https://x402-doctor.fizzl.eu/api/v1/vault", onramp = null, proxyHops = trustProxyHops() }) {
+// "https://wallet.fizzl.eu/x" or "wallet.fizzl.eu" -> "wallet.fizzl.eu"; null for anything else.
+function hostName(v) {
+  if (typeof v !== "string" || !v.trim()) return null;
+  try { return new URL(/^https?:\/\//i.test(v.trim()) ? v.trim() : `https://${v.trim()}`).host.toLowerCase(); } catch { return null; }
+}
+
+// knownHosts: more names this server answers on, next to PUBLIC_URL's and Render's own.
+export function createApp({ knownHosts = [], agentBadges = null, concordiumId = null, sellerBadges = null, errorReporter = null, accounts, auth, telegram = null, whatsapp = null, signInWithWallet = true, operator = {}, catalog = null, usage = noUsage, stats = null, outreach = null, outreachKey = null, draftKey = null, ownerChatId = null, likes = null, allowance = null, oauthStore = null, publicUrl = null, connector = {}, passJwks = null, passSaleKey = null, vaultFetch = globalThis.fetch, vaultUrl = "https://x402-doctor.fizzl.eu/api/v1/vault", onramp = null, proxyHops = trustProxyHops() }) {
   const wcProjectId = /^[0-9a-f]{32}$/.test(String(connector?.walletConnectProjectId ?? "")) ? connector.walletConnectProjectId : null;
   let ID_CSP = CSP.replace(/script-src ([^;]*)/, "script-src $1 'unsafe-eval' 'wasm-unsafe-eval'");
   if (wcProjectId) ID_CSP = ID_CSP.replace(/connect-src ([^;]*)/, "connect-src $1 wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org https://verify.walletconnect.com").replace(/frame-ancestors/, "frame-src https://verify.walletconnect.org https://verify.walletconnect.com; frame-ancestors");
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", proxyHops);
+  // X-Forwarded-Host is only believed when it names this server: Express reads req.host from it behind a proxy, and
+  // that host goes into the sign-in message a wallet shows, the links an agent gets and the passkey check. A client
+  // can write the header itself, so with any other value it is dropped and the Host the request came in on counts.
+  const ownHosts = new Set([...knownHosts, publicUrl, process.env.PUBLIC_URL, process.env.RENDER_EXTERNAL_HOSTNAME].map(hostName).filter(Boolean));
+  app.use((req, _res, next) => {
+    const said = req.headers["x-forwarded-host"];
+    if (said !== undefined && !ownHosts.has(String(said).trim().toLowerCase())) delete req.headers["x-forwarded-host"];
+    next();
+  });
   // Once per start: how many X-Forwarded-For entries the first proxied request carried (never the addresses), so the
   // logs show whether the hop count matches the proxies in front (entries = hops - 1, plus any the client sent).
   let hopsLogged = false;

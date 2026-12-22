@@ -182,7 +182,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       return;
     }
     $("title").textContent = v.status === "denied" ? "Declined" : v.status === "expired" ? "Expired" : "Not paid";
-    $("body").innerHTML = card + `<p class="${v.status === "failed" ? "bad" : ""}">${esc(v.status === "denied" ? "You said no. Nothing was paid." : v.status === "expired" ? "This request expired. Nothing was paid." : v.error || "The payment didn't go through.")}</p>`;
+    $("body").innerHTML = card + `<p class="${v.status === "failed" ? "bad" : ""}">${esc(v.maybeSent ? `${v.status === "denied" ? "You said no." : "This request expired."} If your Concordium wallet did send the payment, look there before you pay again.` : v.status === "denied" ? "You said no. Nothing was paid." : v.status === "expired" ? "This request expired. Nothing was paid." : v.error || "The payment didn't go through.")}</p>`;
   }
 
   async function load() {
@@ -218,7 +218,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
         if (e?.code !== 4902) throw e;
         await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: "0x2105", chainName: "Base", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://mainnet.base.org"], blockExplorerUrls: ["https://basescan.org"] }] });
       }
-      const t = await api("POST", `/connector/payments/${encodeURIComponent(id)}/typed`, { from: me });
+      const t = await api("POST", `/connector/payments/${encodeURIComponent(id)}/typed`, { from: me, seen: view?.seen ?? null });
       if (!t.typedData) { if (t.view) render(t.view); msg(t.message || "This request can't be signed now.", "warn"); return; }
       const signature = await eth.request({ method: "eth_signTypedData_v4", params: [me, JSON.stringify(t.typedData)] });
       msg("Sending the payment…");
@@ -236,7 +236,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       const { accounts } = await w.features["standard:connect"].connect();
       const account = accounts?.find((a) => a.chains?.some((c) => String(c).startsWith("solana:"))) ?? accounts?.[0];
       if (!account) { msg("Your wallet didn't share an account.", "warn"); return; }
-      const t = await api("POST", `/connector/payments/${encodeURIComponent(id)}/solana`, { from: account.address });
+      const t = await api("POST", `/connector/payments/${encodeURIComponent(id)}/solana`, { from: account.address, seen: view?.seen ?? null });
       if (!t.transaction) { if (t.view) render(t.view); msg(t.message || "This request can't be signed now.", "warn"); return; }
       const [out] = await w.features["solana:signTransaction"].signTransaction({ account, transaction: b64bytes(t.transaction), chain: "solana:mainnet" });
       msg("Sending the payment…");
@@ -372,7 +372,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
           const j = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/find`);
           if (stopped) return;
           if (j.found && j.agent) { stopped = true; msg("Your wallet's answer didn't come back; found your payment on chain by its memo. Getting your answer from the API…"); return resolve({ answer: j }); }
-          if (j.status && !["signing", "paying"].includes(j.status) && j.view) { stopped = true; return resolve({ answer: { view: j.view, message: "This payment is already handled." } }); }
+          if (j.status && j.status !== "paying" && j.view) { stopped = true; return resolve({ answer: { view: j.view, message: "This payment is already handled." } }); }
         } catch { /* ask again */ }
         if (!stopped) timer = setTimeout(look, 4000);
       };
@@ -392,7 +392,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
       const sdk = await loadSdk();
       const account = await wallet.connect();
       if (!account) { msg("Your wallet didn't share an account.", "warn"); return; }
-      const ask = (proof) => api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium`, { from: account, ...(proof ? { proof } : {}) });
+      const ask = (proof) => api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium`, { from: account, seen: view?.seen ?? null, ...(proof ? { proof } : {}) });
       let t = await ask();
       if (t.needProof) {
         msg(`Confirm the proof in ${where}…`);
@@ -408,6 +408,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
         const presentation = await wallet.prove(t.needProof.challenge, statements);
         t = await ask({ type: "concordium-x402-buyer-proof", version: 1, network: t.needProof.network, account, proves: facts, challenge: t.needProof.challenge, created: new Date().toISOString(), presentation });
       }
+      if (t.agent) { msg(""); render(t); return; } // an earlier transaction for this request was already on chain
       if (!t.transaction) { if (t.view) render(t.view); msg(t.message || "This request can't be paid now.", "warn"); return; }
       const tx = sdk.Transaction.signableFromJSON(t.transaction);
       const bad = transferProblem(sdk, tx, t.expect, account);
@@ -421,7 +422,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
         const first = await Promise.race([wallet.send(account, tx).then((hash) => ({ hash })), finder.found]);
         if (first.hash) {
           msg("Sent. Getting your answer from the API…");
-          r = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/sent`, { hash: first.hash });
+          r = await api("POST", `/connector/payments/${encodeURIComponent(id)}/concordium/sent`, { hash: first.hash, made: t.made });
         } else r = first.answer;
       } finally { finder.stop(); }
       msg("");
@@ -438,7 +439,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
   async function xaman() {
     for (const b of document.querySelectorAll("button")) b.disabled = true;
     msg("Asking Xaman…");
-    const r = await api("POST", `/connector/payments/${encodeURIComponent(id)}/xaman`).catch(() => ({}));
+    const r = await api("POST", `/connector/payments/${encodeURIComponent(id)}/xaman`, { seen: view?.seen ?? null }).catch(() => ({}));
     msg("");
     if (r.agent) return render(r);
     if (r.view) render(r.view);
