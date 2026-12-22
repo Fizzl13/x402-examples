@@ -174,15 +174,17 @@ await res.json();                                         // the plain answer, o
 - A 402 that doesn't offer it throws `SealedError` with code `unsupported` before anything is signed. `sealFetch(fetch, { require: false })` pays such a seller and hands on its plain answer; `require` can also be a function of the URL.
 - After paying: `not_sealed` (the seller answered in the clear; the answer is in `error.response`), `open_failed`, or `key_swapped`: the answer says it was sealed to another key than yours, so someone on the way read it. `error.paid` is `true` for these.
 - The seal doesn't say who answered: verify the seller's receipt in the answer. Your request itself (the URL, your payment) isn't sealed.
-- With `createSafeFetch({ fetch: sealFetch(), ... })` every paid call goes through it, Doctor's preflight included. `checkAnswers` sends the opened answer to presign-guard, so leave that off for answers nobody else may read.
+- With `createSafeFetch({ fetch: sealFetch(), ... })` every paid call goes through it. The calls safe-fetch makes for itself are sealed where that is offered (Doctor's preflight and diagnosis) and go on without it where it isn't. `checkAnswers` sends the opened answer to presign-guard, so leave that off for answers nobody else may read.
 
 [Fizzl Pay](https://buy.fizzl.eu) pays the seller for you, passes your key on, and hands you the sealed answer without being able to read it:
 
 ```js
 import { createSealedRequest } from "x402-safe-fetch/sealed";
 
+// Fizzl Pay's own 402 doesn't offer sealing (the seller's does), so pay it without sealFetch
+const payFizzl = wrapFetchWithPayment(fetch, client);
 const sealed = await createSealedRequest();               // a new one for every purchase
-const res = await pay(`https://buy.fizzl.eu/v1/pay?url=${encodeURIComponent(url)}`, { method: "POST", headers: sealed.headers });
+const res = await payFizzl(`https://buy.fizzl.eu/v1/pay?url=${encodeURIComponent(url)}`, { method: "POST", headers: sealed.headers });
 const out = await res.json();
 const answer = await sealed.open(out.answer, out.sealed_for);
 ```

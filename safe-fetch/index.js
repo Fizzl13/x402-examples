@@ -491,7 +491,7 @@ export function createSafeFetch({
   // Now the request x402 makes without a payment is answered with the checked 402, once per payment; the paid request
   // goes to the seller as before, and a seller that no longer takes the checked terms answers it with a 402 (not paid).
   const replays = new Map(); // "METHOD url" -> the checked 402s waiting for their payment, oldest first
-  function replayingFetch(input, init) {
+  const replayingWith = (send) => function replayingFetch(input, init) {
     const req = typeof Request !== "undefined" && input instanceof Request ? input : null;
     const key = replayKey(req ? req.url : String(input), init?.method ?? req?.method);
     const queue = replays.get(key);
@@ -504,17 +504,17 @@ export function createSafeFetch({
       }
     }
     const sent = new Headers(init?.headers ?? req?.headers);
-    if (!sent.has("payment-signature") && !sent.has("x-payment")) return baseFetch(input, init);
+    if (!sent.has("payment-signature") && !sent.has("x-payment")) return send(input, init);
     // A paid request whose answer never came (0.20.10): send the same signed payment once more, never a new one. In
     // held-out set 4 (13 Nov 2026) the seller settled, then the connection dropped ("socket hang up"); the agent tried
     // again as after any dropped connection, and x402 signed and paid a second time. The same payment can't be settled
     // twice: a seller that settled it delivers or refuses it (a 402, not paid again); one that never got it (the
     // connection was refused) settles it now, once.
     const again = req ? req.clone() : null;
-    return baseFetch(input, init).catch(async (first) => {
-      if (first?.paid === true) throw first; // sealed.js: an answer came, it just can't be handed on
+    return send(input, init).catch(async (first) => {
+      if (typeof first?.paid === "boolean") throw first; // sealed.js: an answer came that can't be handed on, or nothing was sent
       try {
-        const res = await baseFetch(again ?? input, init);
+        const res = await send(again ?? input, init);
         sentAgain.add(res);
         return res;
       } catch (error) {
@@ -523,7 +523,12 @@ export function createSafeFetch({
         throw lost;
       }
     });
-  }
+  };
+  const replayingFetch = replayingWith(baseFetch);
+  // The paid calls safe-fetch makes for itself (Doctor's preflight and diagnosis, presign-guard's answer check). Over
+  // sealFetch (sealed.js) they are sealed where that is offered, and paid as before where it isn't: refused, the check would
+  // silently not run.
+  const serviceFetch = replayingWith(baseFetch[Symbol.for("x402-safe-fetch.sealing-optional")] ?? baseFetch);
   // Paid requests sent twice with the same payment because the first answer was lost, and those that got no answer at all.
   const sentAgain = new WeakSet();
   const answerLost = new WeakSet();
@@ -534,7 +539,7 @@ export function createSafeFetch({
     if (queue && !queue.length) replays.delete(key);
   }
 
-  const makePayingFetch = createPayingFetch ? (cap) => createPayingFetch(cap, replayingFetch) : ((cap) => {
+  const makePayingFetch = createPayingFetch ? (cap, over = replayingFetch) => createPayingFetch(cap, over) : ((cap, over = replayingFetch) => {
     const client = new x402Client((_version, accepts) => {
       const pick = payableOption(accepts, payNetwork, cap);
       if (!pick) throw new SafePayError(`no payment option on ${payNetwork}${ALGORAND_USDC[algorandId(payNetwork)] ? " in USDC" : STELLAR_USDC[payNetwork] ? ` in USDC within ${cap}` : XLAYER_DOLLARS[payNetwork] ? ` in USD₮0 or USDC within ${cap}` : RLUSD_ISSUER[payNetwork] ? ` in RLUSD within ${cap}` : ""}`, { code: "no_option" });
@@ -554,15 +559,15 @@ export function createSafeFetch({
       },
     });
     register(registering);
-    return wrapFetchWithPayment(replayingFetch, client);
+    return wrapFetchWithPayment(over, client);
   });
   let preflightFetch;
   let endpointFetch;
   let diagnoseFetch;
-  const payPreflight = (...args) => (preflightFetch ??= makePayingFetch(PREFLIGHT_CAP))(...args);
-  const payDiagnose = (...args) => (diagnoseFetch ??= makePayingFetch(DIAGNOSE_CAP))(...args);
+  const payPreflight = (...args) => (preflightFetch ??= makePayingFetch(PREFLIGHT_CAP, serviceFetch))(...args);
+  const payDiagnose = (...args) => (diagnoseFetch ??= makePayingFetch(DIAGNOSE_CAP, serviceFetch))(...args);
   let injectionFetch;
-  const payInjection = (...args) => (injectionFetch ??= makePayingFetch(INJECTION_CAP))(...args);
+  const payInjection = (...args) => (injectionFetch ??= makePayingFetch(INJECTION_CAP, serviceFetch))(...args);
   // With a total or per-seller budget, a payment is capped at what is left of it (x402's spend controls): a paying
   // fetch per cap, kept for the caps in use.
   const cappedFetches = new Map();

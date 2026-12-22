@@ -30,9 +30,11 @@ const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const MAX_KEYS = 200; // payments whose answer has not come yet
 const MAX_OFFERS = 500;
+// The same fetch without the refusals, for calls safe-fetch makes for itself (index.js looks it up by this name).
+const OPTIONAL = Symbol.for("x402-safe-fetch.sealing-optional");
 
 /** code: unsupported (nothing was paid), not_sealed (.response is the plain answer), open_failed, key_swapped.
- *  .paid: true when a payment went with the request, so asking again may cost a second one. */
+ *  .paid: true when a payment went with the request, so asking again may cost a second one; false when none did. */
 export class SealedError extends Error {
   constructor(code, message, extra = {}) {
     super(message);
@@ -82,6 +84,24 @@ async function openEnvelope(body, secretKey, { method, target, paymentSha256 }) 
   }
 }
 
+// The first of these requests the answer opens for.
+async function openFirst(body, secretKey, requests) {
+  let failed;
+  for (const request of requests) {
+    try { return await openEnvelope(body, secretKey, request); } catch (err) { failed = err; }
+  }
+  throw failed;
+}
+// What the seller may have been asked, where fetch doesn't say: a 302 or 303 turns a POST into a GET, and a query that
+// is only "?" is sent by some (Node 24) and dropped by others (Node 22).
+const methodsOf = (method, redirected) => (redirected && method.toUpperCase() === "POST" ? [method, "GET"] : [method]);
+function targetsOf(url) {
+  const u = new URL(url);
+  u.hash = "";
+  const target = u.pathname + u.search;
+  return !u.search && u.href.endsWith("?") ? [`${target}?`, target] : [target];
+}
+
 const parsed = (bytes) => { try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return undefined; } };
 function checkSealedTo(answer, sealedTo) {
   if (answer && typeof answer === "object" && answer.sealed_to !== undefined && answer.sealed_to !== sealedTo) {
@@ -100,10 +120,11 @@ export async function createSealedRequest({ seed } = {}) {
     headers: { [HEADER]: toB64u(publicKey) },
     sealedTo,
     // target: path and query as sent. paymentHeader: the PAYMENT-SIGNATURE value sent (none: paid another way), or
-    // payment_sha256, its hash.
-    async open(body, { method = "GET", target, paymentHeader, payment_sha256: hash } = {}) {
+    // payment_sha256, its hash. redirected: the call was redirected.
+    async open(body, { method = "GET", target, paymentHeader, payment_sha256: hash, redirected = false } = {}) {
       if (typeof target !== "string") throw new TypeError("target is required: the path and query as sent");
-      const { type, bytes } = await openEnvelope(body, secretKey, { method, target, paymentSha256: hash ?? (paymentHeader ? await sha256(utf8(paymentHeader)) : "-") });
+      const paymentSha256 = hash ?? (paymentHeader ? await sha256(utf8(paymentHeader)) : "-");
+      const { type, bytes } = await openFirst(body, secretKey, methodsOf(method, redirected).map((m) => ({ method: m, target, paymentSha256 })));
       const answer = parsed(bytes);
       checkSealedTo(answer, sealedTo);
       return answer === undefined || !/json/i.test(type) ? new TextDecoder().decode(bytes) : answer;
@@ -137,11 +158,11 @@ export function sealFetch(baseFetch = globalThis.fetch, { require: needed = true
   const offers = new Map(); // "METHOD url" -> whether its last 402 offered sealing
   const keys = new Map(); // payment id or header -> { secretKey, header, sealedTo, payments: Set of header hashes }
   const put = (map, key, value, max) => { map.delete(key); map.set(key, value); if (map.size > max) map.delete(map.keys().next().value); };
-  const isNeeded = (url) => (typeof needed === "function" ? Boolean(needed(url)) : needed);
-
-  function refuse(url) {
-    if (isNeeded(url)) throw new SealedError("unsupported", `${new URL(url).host} doesn't offer sealed delivery for this endpoint, so it was not paid. Use sealFetch(fetch, { require: false }) to pay it and get the plain answer.`);
-  }
+  const always = (url) => (typeof needed === "function" ? Boolean(needed(url)) : needed);
+  // The URL as fetch sends it, whatever way it was written: the unpaid request comes with the caller's text, the paid one
+  // often as a Request with the URL already rewritten ("New York" -> "New%20York").
+  const sentAs = (url) => { try { const u = new URL(url, globalThis.location?.href); u.hash = ""; return u.href; } catch { return null; } };
+  const refusal = (url) => new SealedError("unsupported", `${new URL(url).host} doesn't offer sealed delivery for this endpoint, so it was not paid. Use sealFetch(fetch, { require: false }) to pay it and get the plain answer.`, { paid: false });
 
   // One key per purchase: a retry after a lost answer (the same payment, or the same payment-identifier) must send the
   // same key, and its answer is sealed for the payment that was settled, which can be an earlier one.
@@ -159,9 +180,10 @@ export function sealFetch(baseFetch = globalThis.fetch, { require: needed = true
     return k;
   }
 
-  return async function sealingFetch(input, init) {
+  const sealing = (isNeeded) => async function sealingFetch(input, init) {
     const isRequest = typeof Request !== "undefined" && input instanceof Request;
-    const url = isRequest ? input.url : String(input);
+    const url = sentAs(isRequest ? input.url : String(input));
+    if (!url) return baseFetch(input, init); // not a URL: fetch says so
     const method = String(init?.method ?? (isRequest ? input.method : "GET")).toUpperCase();
     const headers = new Headers(init?.headers ?? (isRequest ? input.headers : undefined));
     const payment = headers.get("payment-signature") || headers.get("x-payment");
@@ -171,11 +193,13 @@ export function sealFetch(baseFetch = globalThis.fetch, { require: needed = true
       if (res.status !== 402) return res;
       const offered = await offerOf(res);
       put(offers, name, offered, MAX_OFFERS);
-      if (!offered) refuse(url); // here, before the client signs anything
+      if (!offered && isNeeded(url)) throw refusal(url); // here, before the client signs anything
       return res;
     }
-    if (!offers.get(name)) {
-      refuse(url);
+    // Offered: says the 402 this payment was made for (x402 v2 repeats its extensions in the payment), else the last 402
+    // seen here.
+    if (!offersSealing(decodeHeader(payment)) && !offers.get(name)) {
+      if (isNeeded(url)) throw refusal(url); // signed, but not sent
       return baseFetch(input, init);
     }
     const k = await keyFor(payment);
@@ -185,18 +209,21 @@ export function sealFetch(baseFetch = globalThis.fetch, { require: needed = true
       if (res.status === 402) put(offers, name, await offerOf(res), MAX_OFFERS);
       return res;
     }
+    if (method === "HEAD" || res.status === 204 || res.status === 205) return res; // no content: nothing to seal
     if (String(res.headers.get("content-type")).split(";")[0].trim().toLowerCase() !== MEDIA_TYPE) {
       if (isNeeded(url)) throw new SealedError("not_sealed", `${new URL(url).host} offers sealed delivery but answered unsealed; the answer is in error.response`, { response: res, paid: true });
       return res;
     }
-    const body = await res.json().catch(() => null);
-    const at = new URL(res.redirected && res.url ? res.url : url);
-    let opened, failed;
-    for (const paymentSha256 of [...k.payments].reverse()) {
-      try { opened = await openEnvelope(body, k.secretKey, { method, target: at.pathname + at.search, paymentSha256 }); break; } catch (err) { failed = err; }
-    }
+    // A connection that breaks here, or an abort, throws as it does for any fetch: the answer is lost, and the same payment
+    // can ask for it again.
+    const body = parsed(new Uint8Array(await res.arrayBuffer()));
+    let opened;
     try {
-      if (!opened) throw failed;
+      const requests = [];
+      for (const paymentSha256 of [...k.payments].reverse()) {
+        for (const m of methodsOf(method, res.redirected)) for (const target of targetsOf(res.redirected && res.url ? res.url : url)) requests.push({ method: m, target, paymentSha256 });
+      }
+      opened = await openFirst(body, k.secretKey, requests);
       if (/json/i.test(opened.type)) checkSealedTo(parsed(opened.bytes), k.sealedTo);
     } catch (err) {
       throw Object.assign(err, { paid: true });
@@ -210,4 +237,5 @@ export function sealFetch(baseFetch = globalThis.fetch, { require: needed = true
     Object.defineProperty(answer, "url", { value: res.url || url });
     return answer;
   };
+  return Object.defineProperty(sealing(always), OPTIONAL, { value: sealing(() => false) });
 }
