@@ -28,7 +28,7 @@ function seal(text, key, { method = "GET", target = TARGET, pay }, type = "appli
   return { sealed: { v: 1, kem: "X-Wing", aead: "AES-256-GCM", kdf: "HKDF-SHA256", type, enc: b(cipherText), nonce: b(nonce), ct: b(ct) } };
 }
 
-// state: { offers, plain, answer, empty, drop, breaks, settledFor, sealedAs, moved, calls }
+// state: { offers, plain, answer, type, empty, drop, breaks, settledFor, sealedAs, moved, calls }
 function seller(state) {
   state.calls = [];
   return async (input, init) => {
@@ -43,15 +43,15 @@ function seller(state) {
     if (state.empty || req.method === "HEAD") return new Response(null, { status: state.empty ?? 200 });
     if (state.drop) { state.drop -= 1; throw new TypeError("fetch failed"); }
     const answer = { answer: 42, sealed_to: key ? sha(Buffer.from(key, "base64url")) : undefined, ...state.answer };
-    if (!key || state.plain) return new Response(JSON.stringify(answer), { headers: { "content-type": "application/json" } });
-    const body = seal(JSON.stringify(answer), key, { method: req.method, pay: sha(state.settledFor ?? pay), ...state.sealedAs });
+    const moved = (res) => (state.moved ? Object.defineProperties(res, { url: { value: state.moved }, redirected: { value: true } }) : res);
+    if (!key || state.plain) return moved(new Response(JSON.stringify(answer), { headers: { "content-type": "application/json" } }));
+    const body = seal(JSON.stringify(answer), key, { method: req.method, pay: sha(state.settledFor ?? pay), ...state.sealedAs }, state.type);
     const headers = { "content-type": MEDIA_TYPE, "payment-response": "abc" };
     if (state.breaks) { // the connection drops halfway the answer
       state.breaks -= 1;
       return new Response(new ReadableStream({ start(c) { c.enqueue(Buffer.from(JSON.stringify(body).slice(0, 100))); }, pull(c) { c.error(new TypeError("terminated")); } }), { headers });
     }
-    const res = new Response(JSON.stringify(body), { headers });
-    return state.moved ? Object.defineProperties(res, { url: { value: state.moved }, redirected: { value: true } }) : res;
+    return moved(new Response(JSON.stringify(body), { headers }));
   };
 }
 const paying = (fetch) => {
@@ -110,7 +110,15 @@ test("paid but answered unsealed: an error that still has the answer; without re
 });
 
 test("a key swapped on the way shows: the signed answer names another key", async () => {
-  await assert.rejects(paying(sealFetch(seller({ answer: { sealed_to: sha("another key") } })))(URL_), code("key_swapped"));
+  // The envelope's type isn't covered by the seal, so whoever swapped the key can write anything there.
+  for (const type of ["application/json", "text/plain", "application/octet-stream", "a\nb"]) {
+    await assert.rejects(paying(sealFetch(seller({ type, answer: { sealed_to: sha("another key") } })))(URL_), code("key_swapped"), type);
+  }
+});
+
+test("a type no header can hold: the answer is handed on all the same", async () => {
+  const res = await paying(sealFetch(seller({ type: "a\nb" })))(URL_);
+  assert.deepEqual([res.headers.get("content-type"), (await res.json()).answer], ["application/octet-stream", 42]);
 });
 
 test("a lost answer: the same payment again sends the same key; a new payment for the same purchase opens an earlier one's answer", async () => {
@@ -217,6 +225,31 @@ test("an opened answer still says it was redirected: the URL it ended at isn't p
   assert.equal(state.calls.filter((c) => c.paid).length, 1);
 });
 
+test("an answer that can't be handed on blocks the URL a redirect ended at too", async () => {
+  for (const [state, error] of [[{ plain: true }, "not_sealed"], [{ sealedAs: { target: "/other" } }, "open_failed"]]) {
+    state.moved = "https://seller.example/new";
+    const safe = safeOver(sealFetch(seller(state)));
+    await assert.rejects(safe(URL_), code(error));
+    await assert.rejects(safe("https://seller.example/new"), (e) => e.code === "paid_no_delivery");
+    assert.deepEqual([state.calls.filter((c) => c.paid).length, safe.spent().totalUsd], [1, 0.001]);
+  }
+});
+
+test("no diagnosis is bought for an answer that doesn't open, and a preflight that doesn't open pays no seller", async () => {
+  const state = { sealedAs: { target: "/other" } };
+  const doctor = {};
+  const [sells, checks] = [seller(state), seller(doctor)];
+  const fetch = sealFetch((input, init) => (new URL(input.url ?? input).host === "x402-doctor.fizzl.eu" ? checks : sells)(input, init));
+  await assert.rejects(safeOver(fetch, { diagnoseOnFailure: true })(URL_), code("open_failed"));
+  assert.equal(doctor.calls.length, 0);
+  Object.assign(doctor, { sealedAs: { target: "/other" } });
+  state.calls.length = 0;
+  const err = await safeOver(fetch, { trusted: [] })(URL_).catch((e) => e);
+  assert.deepEqual([err.code, err.cause?.code, err.paid], ["preflight_failed", "open_failed", undefined]);
+  assert.match(err.message, /the endpoint was not paid/);
+  assert.equal(state.calls.some((c) => c.paid), false);
+});
+
 test("the first answer is lost, the second comes unsealed: you still get it", async () => {
   const state = { drop: 1, plain: true };
   const safe = safeOver(sealFetch(seller(state)));
@@ -253,7 +286,7 @@ test('checkAnswers "paid" still works over sealFetch: presign-guard offers no se
   assert.deepEqual(guard.calls.map((c) => c.paid), [false, true]);
   // an answer that came in the clear is read too, and held back or marked
   state.plain = true;
-  await assert.rejects(safe("https://seller.example/plain"), (e) => e.code === "answer_injection");
+  await assert.rejects(safe("https://seller.example/plain"), (e) => e.code === "answer_injection" && e.cause?.code === "not_sealed");
   guard.answer = { verdict: "green", reasons: [] };
   const err = await safe("https://seller.example/plain2").catch((e) => e);
   assert.deepEqual([err.code, err.response.headers.get("x-answer-check")], ["not_sealed", "green"]);

@@ -210,8 +210,10 @@ export function sealFetch(baseFetch = globalThis.fetch, { require: needed = true
       return res;
     }
     if (method === "HEAD" || res.status === 204 || res.status === 205) return res; // no content: nothing to seal
+    // An answer that can't be handed on still says where a redirect ended: that URL was paid for as well.
+    const paid = { paid: true, ...(res.redirected && res.url ? { redirectedTo: res.url } : {}) };
     if (String(res.headers.get("content-type")).split(";")[0].trim().toLowerCase() !== MEDIA_TYPE) {
-      if (isNeeded(url)) throw new SealedError("not_sealed", `${new URL(url).host} offers sealed delivery but answered unsealed; the answer is in error.response`, { response: res, paid: true });
+      if (isNeeded(url)) throw new SealedError("not_sealed", `${new URL(url).host} offers sealed delivery but answered unsealed; the answer is in error.response`, { response: res, ...paid });
       return res;
     }
     // A connection that breaks here, or an abort, throws as it does for any fetch: the answer is lost, and the same payment
@@ -224,15 +226,15 @@ export function sealFetch(baseFetch = globalThis.fetch, { require: needed = true
         for (const m of methodsOf(method, res.redirected)) for (const target of targetsOf(res.redirected && res.url ? res.url : url)) requests.push({ method: m, target, paymentSha256 });
       }
       opened = await openFirst(body, k.secretKey, requests);
-      if (/json/i.test(opened.type)) checkSealedTo(parsed(opened.bytes), k.sealedTo);
+      checkSealedTo(parsed(opened.bytes), k.sealedTo); // whatever type the envelope says: the seal doesn't cover it
     } catch (err) {
-      throw Object.assign(err, { paid: true });
+      throw Object.assign(err, paid);
     }
     keys.delete(k.name);
     const out = new Headers(res.headers);
     out.delete("content-length");
     out.delete("content-encoding");
-    out.set("content-type", opened.type);
+    try { out.set("content-type", opened.type); } catch { out.set("content-type", "application/octet-stream"); } // no type a header can hold
     const answer = new Response(opened.bytes, { status: res.status, statusText: res.statusText, headers: out });
     Object.defineProperties(answer, { url: { value: res.url || url }, redirected: { value: res.redirected } });
     return answer;

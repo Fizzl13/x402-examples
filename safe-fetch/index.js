@@ -622,7 +622,11 @@ export function createSafeFetch({
     const ttl = short ? Math.min(cacheMs, UNREAD_OFFER_MS) : cacheMs;
     if (hit && hit.offer === offer && hit.payTo === payTo && hit.maxUsd === maxUsd && hit.at + ttl > now()) return { preflight: hit.preflight, cached: true };
     const pfUrl = preflightUrl(url, { method, maxUsd, network: payNetwork, doctorUrl, payTo });
-    const res = await payPreflight(pfUrl, { headers: DOCTOR_HEADERS });
+    const res = await payPreflight(pfUrl, { headers: DOCTOR_HEADERS }).catch((error) => {
+      if (error?.paid !== true) throw error;
+      // Doctor was paid, but its sealed answer doesn't open (sealed.js): `paid` is about the preflight, not the endpoint.
+      throw Object.assign(new SafePayError(`preflight failed (${error.message}); the endpoint was not paid`, { code: "preflight_failed", url }), { cause: error });
+    });
     const preflight = await res.json().catch(() => null);
     if (!res.ok || !preflight?.verdict) {
       throw new SafePayError(`preflight failed (HTTP ${res.status}); the endpoint was not paid`, { code: "preflight_failed", preflight, url });
@@ -756,9 +760,11 @@ export function createSafeFetch({
       }
       if (error?.paid === true) {
         // Paid and answered, but not sealed as asked, or it doesn't open (sealed.js): it stays counted, and isn't paid again.
-        paidGuard.record(url, { method, body: init.body }, 200, { failure: String(error.message).slice(0, 160) });
-        // An answer in the clear is still an answer: read by checkAnswers like any other.
-        if (error.response) error.response = await checkAnswer(url, method, error.response);
+        const landed = error.redirectedTo && error.redirectedTo !== url ? error.redirectedTo : null;
+        paidGuard.record(url, { method, body: init.body }, 200, { redirectedTo: landed, failure: String(error.message).slice(0, 160) });
+        // An answer in the clear is still an answer: read by checkAnswers like any other. One that is held back says in
+        // `cause` that it came in the clear.
+        if (error.response) error.response = await checkAnswer(url, method, error.response).catch((held) => { throw Object.assign(held, { cause: error }); });
         throw error;
       }
       if (limited) addSpend(host, -counted);
@@ -823,6 +829,7 @@ export function createSafeFetch({
       res = await payEndpoint(url, init, cap);
     } catch (error) {
       if (error instanceof SafePayError && error.code !== "no_option") throw error;
+      if (typeof error?.paid === "boolean") throw error; // about the sealing (sealed.js): the payment itself didn't fail
       const report = await diagnoseFor(url, method);
       if (report) {
         try { error.diagnosis = report; } catch { /* frozen error */ }
