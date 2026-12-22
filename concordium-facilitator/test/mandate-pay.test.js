@@ -197,3 +197,30 @@ test("today's payments from the wallet proxy: outgoing, successful, today, in th
   assert.equal(await day(agent.address, 'USDR', { decimals: 6 }), 175000n);
   assert.equal(await day(agent.address, 'USDR', { decimals: 6, exclude: 'g' }), 50000n);
 });
+
+test('/demo/adult sells to an agent with its owner\'s mandate, and answers whose mandate it was', async () => {
+  const w = world();
+  // The demo seller's check: this buyer has no proof of its own to show.
+  const server = createApp({ network: MAINNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, log: quiet, now: () => NOW, publicUrl: 'https://ccd.example', node: w.node, mandate: w.mandate, dayTotal: w.dayTotal, buyerProof: async () => ({ status: 'missing' }), demo: { payTo: seller.address, card: Buffer.from('{}'), asset: 'USDR', amount: '50000' } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const required = JSON.parse(Buffer.from((await fetch(`${base}/demo/adult`)).headers.get('payment-required'), 'base64').toString('utf8'));
+    const r = required.accepts[0];
+    const ticket = ticketNew();
+    const extensions = { [MANDATE_EXTENSION]: await present(ticket) };
+    const p = await (await fetch(`${base}/prepare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: r, sender: agent.address, ticket, resource: required.resource.url, extensions }) })).json();
+    assert.ok(p.transaction, JSON.stringify(p));
+    const hash = await w.node.walletSends(p.transaction);
+    const pay = (ext) => fetch(`${base}/demo/adult`, { headers: { 'payment-signature': Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: r, payload: { submittedTransaction: { hash, ticket, resource: required.resource.url } }, ...(ext ? { extensions: ext } : {}) })).toString('base64') } });
+    assert.equal((await pay(null)).status, 402, 'without the mandate or a proof: refused');
+    // x402 clients copy the 402's extensions into the payment: { info } alone is no mandate, and not a broken one either.
+    const copied = await pay({ [MANDATE_EXTENSION]: required.extensions[MANDATE_EXTENSION] });
+    assert.deepEqual(Object.keys(required.extensions[MANDATE_EXTENSION]), ['info']);
+    assert.match(JSON.stringify(await copied.json()), /buyer_proof_required/);
+    const sold = await pay(extensions);
+    const body = await sold.json();
+    assert.equal(sold.status, 200, JSON.stringify(body));
+    assert.deepEqual([body.paid, body.transaction, body.mandate.status, body.mandate.owner], [true, hash, 'verified', owner.address]);
+  } finally { await new Promise((r) => server.close(r)); }
+});

@@ -3,7 +3,7 @@
 // no longer pay for a request. Unauthorized, foreign, oversized or unproven payments are refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { AccountAddress, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createApp } from '../src/app.js';
 import { transferOf } from '../src/scheme.js';
@@ -39,16 +39,18 @@ function chain() {
     accountInfo: async () => null,
     nextNonce: async () => 7n,
     outcome: async (h) => landed.get(h) ?? null,
-    async send(tx) { const h = randomBytes(32).toString('hex'); sent.push({ h, tx }); return h; },
+    async send(tx) { const h = createHash('sha256').update(Transaction.serializeBlockItem(tx)).digest('hex'); sent.push({ h, tx }); return h; },
     async waitFinal() { return { success: true }; },
   };
 }
-async function serve(node, env = { REFUND_ACCOUNT: hot.address, REFUND_KEY: hot.key, REFUND_SECRET: SECRET }) {
-  const server = createApp({ network: MAINNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node, log: quiet, now: () => NOW, refund: refundConfig(env) });
+async function serve(node, env = { REFUND_ACCOUNT: hot.address, REFUND_KEY: hot.key, REFUND_SECRET: SECRET }, startedAgo = 600_000) {
+  const clock = { t: NOW - startedAgo };
+  const server = createApp({ network: MAINNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node, log: quiet, now: () => clock.t, refund: refundConfig(env) });
+  clock.t = NOW;
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, body, secret = SECRET) => { const res = await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(secret ? { authorization: `Bearer ${secret}` } : {}) }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json() }; };
-  return { call, close: () => new Promise((r) => server.close(r)) };
+  return { call, clock, close: () => new Promise((r) => server.close(r)) };
 }
 const askFor = (r, p) => ({ paymentRequirements: r, paymentPayload: { x402Version: 2, accepted: r, payload: { submittedTransaction: { hash: p.hash, ticket: p.ticket, resource: RESOURCE } } }, resource: RESOURCE, reason: 'the endpoint did not deliver (HTTP 500)' });
 
@@ -81,6 +83,7 @@ test('a failed delivery: the CCD goes back in full, once, from the refund accoun
     // Asked again: no second refund.
     const again = await app.call('/refund/send', askFor(req(), p));
     assert.deepEqual([again.status, again.body.already, node.sent.length], [200, true, 1]);
+    assert.deepEqual([again.body.refunded, again.body.refund_tx, again.body.to], [true, out.body.refund_tx, buyer.address], 'the same refund, with where it went');
     // And the payment can no longer pay for a request.
     const settle = await app.call('/settle', { x402Version: 2, paymentPayload: { x402Version: 2, accepted: req(), payload: { submittedTransaction: { hash: p.hash, ticket: p.ticket, resource: RESOURCE } } }, paymentRequirements: req() }, null);
     assert.equal(settle.body.success, false);
@@ -108,6 +111,163 @@ test('refused: no secret, a wrong secret, another payTo, another asset, too much
   const off = await serve(chain(), {});
   try { assert.equal((await off.call('/refund/send', askFor(req(), { hash: 'ab'.repeat(32), ticket: 'x'.repeat(24) }))).status, 404); } finally { await off.close(); }
   assert.equal(refundConfig({ REFUND_ACCOUNT: hot.address, REFUND_KEY: hot.key, REFUND_SECRET: 'short' }), null, 'a short secret turns it off');
+});
+
+test('asked again after a refund that failed: never "refunded", and never a second transfer', async () => {
+  const cases = {
+    'no nonce, so nothing sent': (node) => { node.nextNonce = async () => { throw new Error('node gone'); }; return [null, null]; },
+    'refused by the node': (node) => { node.send = async () => { throw Object.assign(new Error('nonce already used'), { code: 'INVALID_ARGUMENT' }); }; return ['tx', null]; },
+    'answer lost, still unknown': (node) => { node.send = async () => { throw Object.assign(new Error('deadline'), { code: 'DEADLINE_EXCEEDED' }); }; return ['tx', null]; },
+    'failed on chain': (node) => { node.waitFinal = async () => ({ success: false, reason: 'AmountTooLarge' }); return ['tx', { finalized: true, success: false }]; },
+    'sent, not seen final, still unknown': (node) => { node.waitFinal = async () => { throw new Error('deadline'); }; return ['tx', null]; },
+    'sent, seen on chain, not final yet': (node) => { node.waitFinal = async () => { throw new Error('deadline'); }; return ['tx', { finalized: false }]; },
+    'sent, not seen final, later failed': (node) => { node.waitFinal = async () => { throw new Error('deadline'); }; return ['tx', { finalized: true, success: false, reason: 'AmountTooLarge' }]; },
+  };
+  for (const [name, set] of Object.entries(cases)) {
+    const node = chain();
+    const [tx, later] = set(node);
+    const app = await serve(node);
+    try {
+      const p = node.pay(req());
+      const one = await app.call('/refund/send', askFor(req(), p));
+      assert.deepEqual([one.status, one.body.refunded, Boolean(one.body.refund_tx)], [502, false, Boolean(tx)], name);
+      if (later) node.landed.set(one.body.refund_tx, later);
+      const two = await app.call('/refund/send', askFor(req(), p));
+      assert.deepEqual([two.status, two.body.refunded, two.body.already, two.body.refund_tx], [502, false, true, one.body.refund_tx], name);
+      assert.match(two.body.error, /by hand/, name);
+      assert.deepEqual([one.body.pending ?? false, two.body.pending ?? false], [/unknown|not final yet|later/.test(name), /unknown|not final yet/.test(name)], `${name}: ${two.body.error}`);
+      if (name === 'failed on chain') assert.match(two.body.error, /AmountTooLarge/, 'the reason is not lost');
+      if (name === 'answer lost, still unknown') assert.match(one.body.error, /may have been sent.*it can land until 2026-11-30T17:05:00.000Z: look up [0-9a-f]{64} after that/);
+      assert.ok(node.sent.length <= 1, name);
+    } finally { await app.close(); }
+  }
+});
+
+test('sent but not seen final in time: asked again, it is looked up on chain and called refunded only then', async () => {
+  const node = chain();
+  node.waitFinal = async () => { throw new Error('deadline'); };
+  const app = await serve(node);
+  try {
+    const p = node.pay(req());
+    const one = await app.call('/refund/send', askFor(req(), p));
+    assert.equal(one.body.refunded, false);
+    assert.match(one.body.error, /was sent \([0-9a-f]{64}\), but it is not confirmed yet/);
+    node.landed.set(one.body.refund_tx, { finalized: true, success: true });
+    for (let i = 0; i < 2; i++) {
+      const later = await app.call('/refund/send', askFor(req(), p));
+      assert.deepEqual([later.status, later.body.refunded, later.body.already, later.body.refund_tx, later.body.to], [200, true, true, one.body.refund_tx, buyer.address]);
+    }
+    assert.equal(node.sent.length, 1);
+  } finally { await app.close(); }
+});
+
+test('the node takes the refund but its answer is lost: never "could not be sent", and found on chain when asked again', async () => {
+  const node = chain();
+  const take = node.send;
+  node.send = async (tx) => { node.landed.set(await take(tx), { finalized: true, success: true }); throw Object.assign(new Error('Deadline exceeded'), { code: 'DEADLINE_EXCEEDED' }); };
+  const app = await serve(node);
+  try {
+    const p = node.pay(req());
+    const one = await app.call('/refund/send', askFor(req(), p));
+    assert.deepEqual([one.status, one.body.refunded, one.body.pending, one.body.refund_tx], [502, false, true, node.sent[0].h]);
+    const two = await app.call('/refund/send', askFor(req(), p));
+    assert.deepEqual([two.status, two.body.refunded, two.body.refund_tx, two.body.to], [200, true, node.sent[0].h, buyer.address]);
+    assert.equal(node.sent.length, 1);
+  } finally { await app.close(); }
+});
+
+test('a refund whose answer was lost: open until it can no longer land, then "never reached the chain"', async () => {
+  const node = chain();
+  node.send = async (tx) => { node.sent.push({ tx }); throw Object.assign(new Error('Deadline exceeded'), { code: 'DEADLINE_EXCEEDED' }); };
+  const app = await serve(node);
+  const look = node.outcome;
+  try {
+    const p = node.pay(req());
+    const ask = async (t) => { app.clock.t = NOW + t; return (await app.call('/refund/send', askFor(req(), p))).body; };
+    assert.equal((await ask(0)).pending, true);
+    assert.equal(Number(node.sent[0].tx.header.expiry.expiryEpochSeconds), NOW / 1000 + 300, 'it can land for five minutes');
+    assert.equal((await ask(301_000)).pending, true, 'just expired: a block of just before may still come');
+    node.outcome = async () => { throw new Error('node gone'); };
+    assert.equal((await ask(400_000)).pending, true, 'the chain could not be asked');
+    node.outcome = look;
+    for (const t of [400_000, 500_000]) {
+      const over = await ask(t);
+      assert.deepEqual([over.refunded, over.pending], [false, undefined]);
+      assert.match(over.error, /never reached the chain.*by hand/);
+    }
+    assert.equal(node.sent.length, 1);
+  } finally { await app.close(); }
+});
+
+test('a payment of the first two minutes after a start is refunded by hand: the process before may still run', async () => {
+  const node = chain();
+  const app = await serve(node, undefined, 60_000);
+  try {
+    const out = await app.call('/refund/send', askFor(req(), node.pay(req())));
+    assert.deepEqual([out.status, out.body.refunded, node.sent.length], [409, false, 0]);
+  } finally { await app.close(); }
+});
+
+test('different payments at once: each refund has its own nonce, and the daily limit still holds', async () => {
+  const node = chain();
+  node.nextNonce = async () => { const n = 7n + BigInt(node.sent.length); await new Promise((r) => setTimeout(r, 10)); return n; };
+  const look = node.outcome;
+  node.outcome = async (h) => { await new Promise((r) => setTimeout(r, 20)); return look(h); }; // all of them past the first look at the limit
+  const app = await serve(node, { REFUND_ACCOUNT: hot.address, REFUND_KEY: hot.key, REFUND_SECRET: SECRET, REFUND_PER_DAY: '3' });
+  try {
+    const all = await Promise.all(Array.from({ length: 5 }, () => app.call('/refund/send', askFor(req(), node.pay(req())))));
+    assert.deepEqual(all.map((a) => a.status).sort(), [200, 200, 200, 429, 429]);
+    assert.deepEqual(node.sent.map(({ tx }) => String(tx.header.nonce.value)), ['7', '8', '9']);
+  } finally { await app.close(); }
+});
+
+test('a refund that can not be sent does not hold up the next one', async () => {
+  const node = chain();
+  const nonce = node.nextNonce;
+  node.nextNonce = async () => { node.nextNonce = nonce; throw new Error('node gone'); };
+  const app = await serve(node);
+  try {
+    assert.equal((await app.call('/refund/send', askFor(req(), node.pay(req())))).status, 502);
+    assert.equal((await app.call('/refund/send', askFor(req(), node.pay(req())))).status, 200);
+  } finally { await app.close(); }
+});
+
+test('asked twice, and the second can not read the chain: it hears of the first one\'s refund', async () => {
+  const node = chain();
+  const look = node.outcome;
+  let n = 0;
+  node.outcome = async (h) => { if (n++) { await new Promise((r) => setTimeout(r, 30)); return null; } return look(h); };
+  const app = await serve(node);
+  try {
+    const p = node.pay(req());
+    const [one, two] = await Promise.all([app.call('/refund/send', askFor(req(), p)), app.call('/refund/send', askFor(req(), p))]);
+    assert.deepEqual([one.body.refunded, two.body.refunded, node.sent.length], [true, true, 1]);
+  } finally { await app.close(); }
+});
+
+test('two requests at once for the same payment: one transfer, both hear of it; one that paid meanwhile is not refunded', async () => {
+  const node = chain();
+  const look = node.outcome;
+  node.outcome = async (h) => { await new Promise((r) => setTimeout(r, 20)); return look(h); };
+  const app = await serve(node);
+  try {
+    const p = node.pay(req());
+    const both = await Promise.all([app.call('/refund/send', askFor(req(), p)), app.call('/refund/send', askFor(req(), p))]);
+    assert.equal(node.sent.length, 1);
+    assert.deepEqual(both.map((b) => [b.status, b.body.refunded, b.body.refund_tx]), Array(2).fill([200, true, both[0].body.refund_tx]));
+    // Settled while the refund request was still looking at the chain.
+    const q = node.pay(req());
+    let release, looking;
+    const held = new Promise((r) => { release = r; });
+    const started = new Promise((r) => { looking = r; });
+    node.outcome = async (h) => { node.outcome = look; const seen = look(h); looking(); await held; return seen; };
+    const refund = app.call('/refund/send', askFor(req(), q));
+    await started;
+    const s = await app.call('/settle', { x402Version: 2, paymentPayload: { x402Version: 2, accepted: req(), payload: { submittedTransaction: { hash: q.hash, ticket: q.ticket, resource: RESOURCE } } }, paymentRequirements: req() }, null);
+    release();
+    const r = await refund;
+    assert.deepEqual([s.body.success, r.status, r.body.refunded, node.sent.length], [true, 409, false, 1], JSON.stringify([s.body, r.body]));
+  } finally { await app.close(); }
 });
 
 test('at most REFUND_PER_DAY refunds a day', async () => {

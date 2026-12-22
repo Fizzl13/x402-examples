@@ -10,7 +10,7 @@ import { page } from './page.js';
 import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
-import { APPROVAL_EXTENSION } from './approval.js';
+import { APPROVAL_EXTENSION, authorizationOf } from './approval.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
 import { createRefunder } from './refund-send.js';
 import { DROPPED_EXTENSIONS, DROPPED_PATH, createDroppedAnswers, paymentIdOf } from './dropped.js';
@@ -27,9 +27,6 @@ const TESTNET_NETWORK = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const MAX_BODY = 64 * 1024;
 // Our mandate refusals -> Agent OS Open Protocol v1.0 refusal codes (see withMandate in createApp).
 export const AGENT_OS_CODES = { mandate_revoked: 'MANDATE_REVOKED', mandate_over_cap: 'SPEND_CAP_EXCEEDED', mandate_required: 'APPROVAL_REQUIRED', approval_rejected: 'APPROVAL_REQUIRED', approval_terms_mismatch: 'TERMS_DIGEST_MISMATCH', approval_invalid: 'INVALID_DECISION_RECEIPT' };
-// What an agent shows for paying on its own: its owner's mandate, or else its owner's approval of this one payment
-// (src/approval.js), carried as { type: APPROVAL_EXTENSION, approval } through the same checks.
-const authorizationOf = (ext) => ext?.[MANDATE_EXTENSION] ?? (ext?.[APPROVAL_EXTENSION] ? { type: APPROVAL_EXTENSION, approval: ext[APPROVAL_EXTENSION] } : null);
 // The concordium-identity extension's JSON Schema, served at GET /schema/concordium-identity.json.
 const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.schema.json', import.meta.url));
 
@@ -620,7 +617,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           res.writeHead(200, { 'content-type': 'application/json', 'payment-response': answer.receipt, 'cache-control': 'no-store' });
           return res.end(answer.body);
         }
-        const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, authorizationOf(paymentPayload?.extensions), null, verifierDown ? { proofCheck: verifierUnreachable } : {});
+        const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, null, authorizationOf(paymentPayload?.extensions), verifierDown ? { proofCheck: verifierUnreachable } : {});
         // The verifier could not finish (x402#4767): 503 with Retry-After, not a 402; settleOne settled nothing.
         if (!s.success && s.errorReason === BUYER_PROOF_VERIFIER_UNAVAILABLE) {
           // The body is exactly { x402Version, error } (x402#4767); the reason's detail goes to the log only.

@@ -19,8 +19,17 @@
 // over the same bytes. The bytes start with "agent-os-decision-receipt-v1:", so they can't be a transaction digest.
 import crypto from 'node:crypto';
 import { AccountAddress, verifyAccountSignature, verifyMessageSignature } from '@concordium/web-sdk';
+import { MANDATE_EXTENSION } from './mandate.js';
 
 export const APPROVAL_EXTENSION = 'agent-os-decision-receipt';
+// What an agent shows for paying on its own, from a payment's extensions: its owner's mandate, or else its owner's
+// approval of this one payment, carried as { type: APPROVAL_EXTENSION, approval } through the same checks. x402 clients
+// copy a 402's extensions into their payment: an entry that is only that copy ({ info, schema? }) shows nothing.
+const given = (e) => (e && typeof e === 'object' && 'info' in e && Object.keys(e).every((k) => k === 'info' || k === 'schema') ? null : e || null);
+export const authorizationOf = (ext) => {
+  const approval = given(ext?.[APPROVAL_EXTENSION]);
+  return given(ext?.[MANDATE_EXTENSION]) ?? (approval ? { type: APPROVAL_EXTENSION, approval } : null);
+};
 export const RECEIPT_PREFIX = 'agent-os-decision-receipt-v1:';
 export const TERMS_PREFIX = 'agent-os-decision-terms-v1:';
 export const APPROVAL_TITLE = 'x402 payment';
