@@ -1,0 +1,159 @@
+// /demo/paid-dropped (src/dropped.js, testnet only): the payment settles, the answer is lost on purpose, and the same
+// payment with the same payment-identifier gets it without a second settlement.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { AccountAddress, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
+import { buildPayment, transferOf } from '../src/scheme.js';
+import { memoText } from '../src/sponsor-first.js';
+import { createApp } from '../src/app.js';
+import { createDroppedAnswers, paymentIdOf } from '../src/dropped.js';
+
+const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27', MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
+function account() {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const priv = privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32).toString('hex');
+  const verifyKey = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
+  const address = AccountAddress.toBase58(AccountAddress.fromBuffer(randomBytes(32)));
+  return { address, signer: buildBasicAccountSigner(priv), info: { accountAddress: AccountAddress.fromBase58(address), accountThreshold: 1, accountCredentials: { 0: { value: { contents: { credentialPublicKeys: { threshold: 1, keys: { 0: { schemeId: 'Ed25519', verifyKey } } } } } } } } };
+}
+const buyer = account(), seller = account(), sponsor = account();
+const ID = 'pay_0123456789abcdef0123', OTHER_ID = 'pay_ffffffffffffffffffff';
+const un = (r) => JSON.parse(Buffer.from(r.headers.get('payment-required'), 'base64').toString());
+
+async function serve({ network = TESTNET, final = async () => ({ success: true }) } = {}) {
+  let nonce = 1n;
+  const sent = [], landed = new Map();
+  const node = {
+    accountInfo: async (a) => (a === buyer.address ? buyer.info : null),
+    nextNonce: async () => nonce,
+    balance: async () => 10n ** 9n,
+    token: async () => null,
+    checkTransfer: async () => null,
+    send: async (tx) => { sent.push(tx); nonce += 1n; return `hash${sent.length}`; },
+    waitFinal: final,
+    outcome: async (hash) => landed.get(hash) ?? null,
+  };
+  const server = createApp({ network, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node, log: { info() {}, error() {} }, demo: { payTo: seller.address, card: Buffer.from('{}') } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const url = `${base}/demo/paid-dropped`;
+  return {
+    base, url, node, sent, landed,
+    required: async () => un(await fetch(url)),
+    pay: (payload, id = ID, required = {}) => fetch(url, { headers: { 'payment-signature': Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: required.accepts?.[0], payload, ...(id ? { extensions: { 'payment-identifier': { info: { required: true, id } } } } : {}) })).toString('base64') } }),
+    close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }),
+  };
+}
+const signed = async (s) => { const q = await s.required(); return buildPayment({ requirements: q.accepts[0], sender: buyer.address, nonce: 1n, signer: buyer.signer }); };
+
+test('settled, dropped, and the same payment and id get the answer; settled once', async () => {
+  const s = await serve();
+  try {
+    const q = await s.required();
+    assert.equal(q.extensions['payment-identifier'].info.required, true);
+    assert.match(q.resource.description, /testnet only/);
+    assert.match(q.accepts[0].extra.prepare, /\/prepare$/);
+    const payload = await signed(s);
+    await assert.rejects(s.pay(payload), /fetch failed/, 'no answer at all');
+    assert.equal(s.sent.length, 1, 'but the payment settled');
+    for (let i = 0; i < 2; i++) {
+      const r = await s.pay(payload);
+      assert.equal(r.status, 200);
+      const j = await r.json();
+      assert.deepEqual([j.paid, j.recovered, j.transaction, j.payer], [true, true, 'hash1', buyer.address]);
+      const receipt = JSON.parse(Buffer.from(r.headers.get('payment-response'), 'base64').toString());
+      assert.deepEqual([receipt.success, receipt.transaction], [true, 'hash1']);
+    }
+    assert.equal(s.sent.length, 1, 'nothing settled again');
+    const stranger = await s.pay(payload, OTHER_ID);
+    assert.equal(stranger.status, 402, 'the same payment with another id is not a retry');
+  } finally { await s.close(); }
+});
+
+test('a payment without a usable id is refused and nothing is settled; the same payment then works with one', async () => {
+  const s = await serve();
+  try {
+    const payload = await signed(s);
+    for (const id of [null, 'short', 'has spaces in it, long enough', 'x'.repeat(129)]) {
+      const r = await s.pay(payload, id);
+      assert.equal(r.status, 400, String(id));
+      assert.equal((await r.json()).error, 'payment_identifier_required');
+    }
+    assert.equal(s.sent.length, 0);
+    await assert.rejects(s.pay(payload));
+    assert.equal((await s.pay(payload)).status, 200);
+  } finally { await s.close(); }
+});
+
+test('a retry while the first is still settling waits for it', async () => {
+  let go; const landed = new Promise((r) => { go = r; });
+  const s = await serve({ final: () => landed });
+  try {
+    const payload = await signed(s);
+    const first = s.pay(payload).then(() => 'answered', () => 'dropped');
+    while (!s.sent.length) await new Promise((r) => setTimeout(r, 5));
+    const retry = s.pay(payload);
+    await new Promise((r) => setTimeout(r, 30));
+    go({ success: true });
+    assert.equal(await first, 'dropped');
+    assert.equal((await retry).status, 200);
+    assert.equal(s.sent.length, 1);
+  } finally { await s.close(); }
+});
+
+test('a payment that is refused gets its 402 at once and is not kept', async () => {
+  const s = await serve();
+  try {
+    const q = await s.required();
+    const cheap = await buildPayment({ requirements: { ...q.accepts[0], amount: '1' }, sender: buyer.address, nonce: 1n, signer: buyer.signer });
+    for (let i = 0; i < 2; i++) {
+      const r = await s.pay(cheap);
+      assert.equal(r.status, 402);
+      assert.match((await r.json()).error, /amount/);
+    }
+    assert.equal(s.sent.length, 0);
+  } finally { await s.close(); }
+});
+
+test('the sponsor-first payment too: its hash and ticket pay once, the answer is dropped, then given', async () => {
+  const s = await serve();
+  try {
+    const q = await s.required();
+    const p = await (await fetch(`${s.base}/prepare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: q.accepts[0], sender: buyer.address, resource: q.resource.url }) })).json();
+    const tx = await Transaction.sign(Transaction.signableFromJSON(p.transaction), buyer.signer);
+    const hash = 'ab'.repeat(32);
+    s.landed.set(hash, { finalized: true, success: true, sender: buyer.address, sponsor: sponsor.address, time: Date.now(), transfers: [{ ...transferOf(tx), memo: memoText(Buffer.from(tx.payload.memo.data).toString('hex')) }] });
+    const payload = { submittedTransaction: { hash, ticket: p.ticket, resource: q.resource.url } };
+    await assert.rejects(s.pay(payload));
+    const r = await s.pay(payload);
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.equal((await r.json()).transaction, hash);
+    assert.equal((await s.pay({ submittedTransaction: { ...payload.submittedTransaction, ticket: 'A'.repeat(32) } })).status, 402, 'the public hash with a made-up ticket');
+  } finally { await s.close(); }
+});
+
+test('it does not exist on mainnet', async () => {
+  const s = await serve({ network: MAINNET });
+  try {
+    assert.equal((await fetch(s.url)).status, 404);
+    assert.equal((await fetch(`${s.base}/demo/paid`)).status, 402);
+  } finally { await s.close(); }
+});
+
+test('the kept answers: forgotten after a while, at most max, and a settle that threw can be tried again', async () => {
+  let t = 0, runs = 0;
+  const d = createDroppedAnswers({ keepMs: 100, max: 2, now: () => t });
+  const ok = async () => ({ status: 200, n: ++runs });
+  assert.deepEqual(await d.take(ID, { a: 1 }, ok), { answer: { status: 200, n: 1 }, first: true });
+  assert.deepEqual(await d.take(ID, { a: 1 }, ok), { answer: { status: 200, n: 1 }, first: false });
+  t = 100;
+  assert.equal((await d.take(ID, { a: 1 }, ok)).first, true);
+  await d.take(ID, { a: 2 }, ok); await d.take(ID, { a: 3 }, ok);
+  assert.equal(d.size(), 2);
+  await assert.rejects(d.take(ID, { a: 4 }, async () => { throw new Error('node down'); }), /node down/);
+  assert.equal((await d.take(ID, { a: 4 }, ok)).first, true);
+  assert.equal((await d.take(ID, { a: 5 }, async () => ({ status: 402 }))).answer.status, 402);
+  assert.equal((await d.take(ID, { a: 5 }, ok)).answer.status, 200, 'a refusal is not kept');
+  assert.equal(paymentIdOf({ extensions: { 'payment-identifier': { info: { id: ['x'.repeat(20)] } } } }), null);
+});

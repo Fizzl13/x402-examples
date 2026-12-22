@@ -13,6 +13,7 @@ import { MANDATE_EXTENSION } from './mandate.js';
 import { APPROVAL_EXTENSION } from './approval.js';
 import { createUsedSet, preparePayment, submittedOf, verifySubmitted } from './sponsor-first.js';
 import { createRefunder } from './refund-send.js';
+import { DROPPED_EXTENSIONS, DROPPED_PATH, createDroppedAnswers, paymentIdOf } from './dropped.js';
 import { statsPage } from './stats-page.js';
 import { explorerAnswer, findTx } from './explorer.js';
 import { explorerPage, transactionPage } from './explorer-page.js';
@@ -20,7 +21,7 @@ import { chainName } from './stats.js';
 import { checkReceipt, checkRefund, receiptProblem } from './receipt.js';
 import { clientOf, createRouteLimits, tooMany } from './limits.js';
 
-// Concordium testnet (CAIP-2): /demo/adult-verifier-down exists only there.
+// Concordium testnet (CAIP-2): /demo/adult-verifier-down and /demo/paid-dropped exist only there.
 const TESTNET_NETWORK = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 
 const MAX_BODY = 64 * 1024;
@@ -56,6 +57,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
   let day = '', settled = 0;
   const used = createUsedSet({ now }); // submitted transactions that already paid for a request (in memory)
+  const droppedAnswers = createDroppedAnswers({ now }); // /demo/paid-dropped (src/dropped.js)
   const startedAt = now(); // ...so one that landed before this start may have paid already: refused
   // POST /refund/send (src/refund-send.js): a seller paid into REFUND_ACCOUNT that could not deliver sends the CCD back.
   const refunder = refund ? createRefunder({ config: refund, network, sponsor, sponsorSigner, node, used, notBefore: startedAt, now, log }) : null;
@@ -577,11 +579,13 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       // sent (x402#4767; for the joint outage check with Agent OS, 17 Dec 2026). It offers no /prepare: in the sponsor-first
       // flow the buyer's wallet sends the transfer itself, which this route could not stop.
       const verifierDown = path === '/demo/adult-verifier-down' && Boolean(buyerProof) && network === TESTNET_NETWORK;
+      // /demo/paid-dropped (testnet only): /demo/paid, but the answer is lost on purpose after settling (src/dropped.js).
+      const dropped = path === DROPPED_PATH && network === TESTNET_NETWORK;
       const adult = (path === '/demo/adult' && Boolean(buyerProof)) || verifierDown;
-      if (demo && req.method === 'GET' && (path === '/demo/paid' || adult)) {
+      if (demo && req.method === 'GET' && (path === '/demo/paid' || adult || dropped)) {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
-        const resource = { url: `${proto}://${host}${path}`, description: verifierDown ? 'Test route (Concordium testnet only): the same adults-only seller as /demo/adult, but its buyer-proof verifier cannot reach the Concordium node, so a paid request gets 503 buyer_proof_verifier_unavailable with Retry-After and nothing is settled (x402#4767)' : adult ? 'Demo: a paid answer on Concordium testnet for adults only: the buyer proves, with zero knowledge, that an adult stands behind the paying account' : 'Demo: a paid answer on Concordium testnet, settled by this facilitator', mimeType: 'application/json' };
+        const resource = { url: `${proto}://${host}${path}`, description: verifierDown ? 'Test route (Concordium testnet only): the same adults-only seller as /demo/adult, but its buyer-proof verifier cannot reach the Concordium node, so a paid request gets 503 buyer_proof_verifier_unavailable with Retry-After and nothing is settled (x402#4767)' : dropped ? 'Test route (Concordium testnet only): settles your payment, then drops the connection before the answer, on purpose. Send the same request again with the same payment and payment-identifier: you get the answer, and nothing is settled twice' : adult ? 'Demo: a paid answer on Concordium testnet for adults only: the buyer proves, with zero knowledge, that an adult stands behind the paying account' : 'Demo: a paid answer on Concordium testnet, settled by this facilitator', mimeType: 'application/json' };
         const requirements = { scheme: 'exact', network, amount: demo.amount ?? '1000', asset: demo.asset ?? 'CCD', payTo: demo.payTo, maxTimeoutSeconds: 120, extra: { feePayer: sponsor, ...(sponsorFirst && !verifierDown ? { prepare: `${(publicUrl || `${proto}://${host}`).replace(/\/+$/, '')}/prepare` } : {}), ...(adult ? { buyerProof: ['adult'] } : {}) } };
         // What a buyer needs to know to pay /demo/adult: the facts, the challenge its proof is made for, and where to make it.
         const extensions = adult ? {
@@ -592,7 +596,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           ...(mandate && !verifierDown ? { [MANDATE_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, challenge: 'sha256("concordium-x402-mandate:v1|<network>|<the account you pay from>|<payTo>|<asset>|<amount>|<your /prepare ticket>")', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "concordium-agent-mandate": … } }' } } } : {}),
           // Or its owner's approval of this one payment, an Agent OS DecisionReceipt v1 (src/approval.js).
           ...(approval && !verifierDown ? { [APPROVAL_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, receipt: 'Agent OS Open Protocol v1.0 DecisionReceipt, signer.scheme concordium-account (the owner), decision approved, agent_id = the account you pay from', terms: '{ mode: "structured-terms", title: "x402 payment", category: "payment", terms: { network, payer, payTo, asset, amount, ticket } }', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "agent-os-decision-receipt": { receipt, ownerProof } } }' } } } : {}),
-        } : undefined;
+        } : dropped ? DROPPED_EXTENSIONS : undefined;
         const required = (error) => {
           const body = { x402Version: 2, error, resource, accepts: [requirements], ...(extensions ? { extensions } : {}) };
           res.writeHead(402, { 'content-type': 'application/json', 'payment-required': Buffer.from(JSON.stringify(body)).toString('base64'), 'cache-control': 'no-store' });
@@ -603,6 +607,19 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         let paymentPayload;
         try { paymentPayload = JSON.parse(Buffer.from(String(header), 'base64').toString('utf8')); } catch { return required('the payment header is not base64 JSON'); }
         if (verifierDown && submittedOf(paymentPayload?.payload)) return json(res, 400, { error: 'invalid_payload', message: 'this test route takes only the classic payment (the facilitator submits it after its checks); it offers no /prepare' });
+        if (dropped) {
+          const id = paymentIdOf(paymentPayload);
+          if (!id) return json(res, 400, { error: 'payment_identifier_required', message: 'this test route needs extensions["payment-identifier"].info.id in the payment (16 to 128 characters of A-Z a-z 0-9 _ -, random): it is how your retry gets the lost answer. Nothing was settled; the same payment can be sent again with an id.' });
+          const { answer, first } = await droppedAnswers.take(id, paymentPayload?.payload, async () => {
+            const s = await settleOne(requirements, paymentPayload?.payload, resource.url);
+            if (!s.success) return { status: 402, error: paymentError(s) };
+            return { status: 200, receipt: Buffer.from(JSON.stringify(s)).toString('base64'), body: JSON.stringify({ paid: true, recovered: true, message: 'Paid on Concordium. The first answer to this payment was dropped on purpose; this is that answer, and nothing was settled again.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null }) };
+          });
+          if (answer.status !== 200) return required(answer.error);
+          if (first) { log.info?.('[demo] paid-dropped: settled, connection dropped on purpose'); return req.socket.destroy(); }
+          res.writeHead(200, { 'content-type': 'application/json', 'payment-response': answer.receipt, 'cache-control': 'no-store' });
+          return res.end(answer.body);
+        }
         const s = await settleOne(requirements, paymentPayload?.payload, resource.url, paymentPayload?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, authorizationOf(paymentPayload?.extensions), null, verifierDown ? { proofCheck: verifierUnreachable } : {});
         // The verifier could not finish (x402#4767): 503 with Retry-After, not a 402; settleOne settled nothing.
         if (!s.success && s.errorReason === BUYER_PROOF_VERIFIER_UNAVAILABLE) {
