@@ -71,7 +71,7 @@ export function page({ network, sponsor, settledToday = 0, dailyLimit = 500, sel
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; }
 main { max-width:860px; margin:0 auto; padding:40px 16px 64px; }
-.tag { display:inline-block; font-size:12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); border:1px solid var(--line); border-radius:999px; padding:4px 12px; }
+.tag { display:inline-block; font-size:14px; font-weight:600; color:var(--accent); border:1px solid var(--line); border-radius:999px; padding:4px 12px; }
 h1 { font-family:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif; font-size:clamp(30px,6vw,44px); line-height:1.1; margin:16px 0 10px; letter-spacing:-.02em; }
 h2 { font-family:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif; font-size:20px; margin:40px 0 12px; }
 p { margin:0 0 12px; color:var(--muted); }
@@ -79,7 +79,7 @@ p strong, li strong { color:var(--text); }
 a { color:var(--accent); }
 .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-top:24px; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; min-width:0; }
-.k { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+.k { font-size:14px; font-weight:600; color:var(--muted); }
 .v { font-size:18px; font-weight:700; margin-top:4px; overflow-wrap:anywhere; }
 .ok { color:var(--ok); }
 ol { padding-left:20px; color:var(--muted); } ol li { margin-bottom:8px; }
@@ -89,7 +89,7 @@ pre code { overflow-wrap:normal; }
 table { width:100%; border-collapse:collapse; font-size:15px; }
 td { border-top:1px solid var(--line); padding:10px 8px 10px 0; vertical-align:top; color:var(--muted); }
 td:first-child { white-space:nowrap; color:var(--text); }
-th { text-align:left; font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:8px 8px 8px 0; font-weight:600; }
+th { text-align:left; font-size:13px; color:var(--muted); padding:8px 8px 8px 0; font-weight:600; }
 .scroll { overflow-x:auto; }
 table.pay td, table.pay th { white-space:nowrap; padding-right:16px; }
 table.pay td:first-child { color:var(--muted); }

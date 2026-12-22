@@ -104,7 +104,7 @@ test("login: wrong password refused and slowed down; the dashboard needs the coo
     assert.equal((await fetch(`${base}/`)).status, 200);
     const demo = await fetch(`${base}/demo`);
     assert.equal(demo.status, 200);
-    assert.match(await demo.text(), /LIVE DEMO/);
+    assert.match(await demo.text(), /Live demo/);
     assert.throws(() => createAuth({ password: "short" }), /12 characters/);
   } finally { server.close(); }
 });

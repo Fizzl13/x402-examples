@@ -15,17 +15,17 @@ export const STATS_PAGE = `<!doctype html>
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
   main { max-width: 900px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); display: grid; gap: 18px; }
   h1 { font-size: clamp(24px, 5vw, 32px); line-height: 1.2; margin: 0; text-wrap: balance; }
-  .chain { display: inline-block; vertical-align: middle; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; border: 1px solid; }
+  .chain { display: inline-block; vertical-align: middle; font-size: 14px; padding: 4px 10px; border-radius: 999px; border: 1px solid; }
   .chain-mainnet { color: var(--mint); border-color: var(--mint); }
   .chain-testnet { color: var(--amber); border-color: var(--amber); }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+  h2 { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
   p { margin: 0; color: var(--muted); }
   a { color: var(--mint); }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; min-width: 0; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
   .tile { border: 1px solid var(--soft); border-radius: 12px; padding: 12px; }
   .tile b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-  .tile span { color: var(--muted); font-size: 13px; }
+  .tile span { color: var(--muted); font-size: 14px; }
   .ccd { color: var(--ccd); } .usd { color: var(--amber); } .mint { color: var(--mint); }
   .scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -33,7 +33,7 @@ export const STATS_PAGE = `<!doctype html>
   th:first-child, td:first-child { text-align: left; }
   th { color: var(--muted); font-weight: 600; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
-  .note { font-size: 13px; }
+  .note { font-size: 14px; }
 </style>
 </head>
 <body>
