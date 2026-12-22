@@ -43,12 +43,14 @@ function chain() {
     async waitFinal() { return { success: true }; },
   };
 }
-async function serve(node, env = { REFUND_ACCOUNT: hot.address, REFUND_KEY: hot.key, REFUND_SECRET: SECRET }) {
-  const server = createApp({ network: MAINNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node, log: quiet, now: () => NOW, refund: refundConfig(env) });
+async function serve(node, env = { REFUND_ACCOUNT: hot.address, REFUND_KEY: hot.key, REFUND_SECRET: SECRET }, startedAgo = 600_000) {
+  const clock = { t: NOW - startedAgo };
+  const server = createApp({ network: MAINNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node, log: quiet, now: () => clock.t, refund: refundConfig(env) });
+  clock.t = NOW;
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, body, secret = SECRET) => { const res = await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(secret ? { authorization: `Bearer ${secret}` } : {}) }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json() }; };
-  return { call, close: () => new Promise((r) => server.close(r)) };
+  return { call, clock, close: () => new Promise((r) => server.close(r)) };
 }
 const askFor = (r, p) => ({ paymentRequirements: r, paymentPayload: { x402Version: 2, accepted: r, payload: { submittedTransaction: { hash: p.hash, ticket: p.ticket, resource: RESOURCE } } }, resource: RESOURCE, reason: 'the endpoint did not deliver (HTTP 500)' });
 
@@ -114,7 +116,7 @@ test('refused: no secret, a wrong secret, another payTo, another asset, too much
 test('asked again after a refund that failed: never "refunded", and never a second transfer', async () => {
   const cases = {
     'no nonce, so nothing sent': (node) => { node.nextNonce = async () => { throw new Error('node gone'); }; return [null, null]; },
-    'refused by the node': (node) => { node.send = async () => { throw Object.assign(new Error('nonce already used'), { code: 'INVALID_ARGUMENT' }); }; return [null, null]; },
+    'refused by the node': (node) => { node.send = async () => { throw Object.assign(new Error('nonce already used'), { code: 'INVALID_ARGUMENT' }); }; return ['tx', null]; },
     'answer lost, still unknown': (node) => { node.send = async () => { throw Object.assign(new Error('deadline'), { code: 'DEADLINE_EXCEEDED' }); }; return ['tx', null]; },
     'failed on chain': (node) => { node.waitFinal = async () => ({ success: false, reason: 'AmountTooLarge' }); return ['tx', { finalized: true, success: false }]; },
     'sent, not seen final, still unknown': (node) => { node.waitFinal = async () => { throw new Error('deadline'); }; return ['tx', null]; },
@@ -135,7 +137,7 @@ test('asked again after a refund that failed: never "refunded", and never a seco
       assert.match(two.body.error, /by hand/, name);
       assert.deepEqual([one.body.pending ?? false, two.body.pending ?? false], [/unknown|not final yet|later/.test(name), /unknown|not final yet/.test(name)], `${name}: ${two.body.error}`);
       if (name === 'failed on chain') assert.match(two.body.error, /AmountTooLarge/, 'the reason is not lost');
-      if (name === 'answer lost, still unknown') assert.match(one.body.error, /may have been sent.*look up [0-9a-f]{64} before/);
+      if (name === 'answer lost, still unknown') assert.match(one.body.error, /may have been sent.*it can land until 2026-11-30T17:05:00.000Z: look up [0-9a-f]{64} after that/);
       assert.ok(node.sent.length <= 1, name);
     } finally { await app.close(); }
   }
@@ -171,6 +173,38 @@ test('the node takes the refund but its answer is lost: never "could not be sent
     const two = await app.call('/refund/send', askFor(req(), p));
     assert.deepEqual([two.status, two.body.refunded, two.body.refund_tx, two.body.to], [200, true, node.sent[0].h, buyer.address]);
     assert.equal(node.sent.length, 1);
+  } finally { await app.close(); }
+});
+
+test('a refund whose answer was lost: open until it can no longer land, then "never reached the chain"', async () => {
+  const node = chain();
+  node.send = async (tx) => { node.sent.push({ tx }); throw Object.assign(new Error('Deadline exceeded'), { code: 'DEADLINE_EXCEEDED' }); };
+  const app = await serve(node);
+  const look = node.outcome;
+  try {
+    const p = node.pay(req());
+    const ask = async (t) => { app.clock.t = NOW + t; return (await app.call('/refund/send', askFor(req(), p))).body; };
+    assert.equal((await ask(0)).pending, true);
+    assert.equal(Number(node.sent[0].tx.header.expiry.expiryEpochSeconds), NOW / 1000 + 300, 'it can land for five minutes');
+    assert.equal((await ask(301_000)).pending, true, 'just expired: a block of just before may still come');
+    node.outcome = async () => { throw new Error('node gone'); };
+    assert.equal((await ask(400_000)).pending, true, 'the chain could not be asked');
+    node.outcome = look;
+    for (const t of [400_000, 500_000]) {
+      const over = await ask(t);
+      assert.deepEqual([over.refunded, over.pending], [false, undefined]);
+      assert.match(over.error, /never reached the chain.*by hand/);
+    }
+    assert.equal(node.sent.length, 1);
+  } finally { await app.close(); }
+});
+
+test('a payment of the first two minutes after a start is refunded by hand: the process before may still run', async () => {
+  const node = chain();
+  const app = await serve(node, undefined, 60_000);
+  try {
+    const out = await app.call('/refund/send', askFor(req(), node.pay(req())));
+    assert.deepEqual([out.status, out.body.refunded, node.sent.length], [409, false, 0]);
   } finally { await app.close(); }
 });
 

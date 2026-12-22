@@ -214,6 +214,10 @@ test('/demo/adult sells to an agent with its owner\'s mandate, and answers whose
     const hash = await w.node.walletSends(p.transaction);
     const pay = (ext) => fetch(`${base}/demo/adult`, { headers: { 'payment-signature': Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: r, payload: { submittedTransaction: { hash, ticket, resource: required.resource.url } }, ...(ext ? { extensions: ext } : {}) })).toString('base64') } });
     assert.equal((await pay(null)).status, 402, 'without the mandate or a proof: refused');
+    // x402 clients copy the 402's extensions into the payment: { info } alone is no mandate, and not a broken one either.
+    const copied = await pay({ [MANDATE_EXTENSION]: required.extensions[MANDATE_EXTENSION] });
+    assert.deepEqual(Object.keys(required.extensions[MANDATE_EXTENSION]), ['info']);
+    assert.match(JSON.stringify(await copied.json()), /buyer_proof_required/);
     const sold = await pay(extensions);
     const body = await sold.json();
     assert.equal(sold.status, 200, JSON.stringify(body));
