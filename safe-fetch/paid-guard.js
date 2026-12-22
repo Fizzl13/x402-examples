@@ -126,7 +126,8 @@ const isHeld = (v) => v?.status === 202 || Boolean(v?.queued);
 
 // The keys of an error envelope: a JSON answer made of these only, with an error in it, reports a failure instead of
 // handing over a result. An answer with any other key ({"tx": ..., "status": "failed"}) is data, and is left alone.
-const ENVELOPE = new Set(["error", "errors", "message", "detail", "details", "status", "state", "code", "status_code", "statusCode", "success", "ok", "type", "hint", "retry", "retryable", "retry_after", "retryAfter", "request_id", "requestId", "trace_id", "traceId", "timestamp", "error_description"]);
+// "sealed_to" is what a seller adds to every sealed answer (sealed.js): the key it was sealed to, not a result.
+const ENVELOPE = new Set(["error", "errors", "message", "detail", "details", "status", "state", "code", "status_code", "statusCode", "success", "ok", "type", "hint", "retry", "retryable", "retry_after", "retryAfter", "request_id", "requestId", "trace_id", "traceId", "timestamp", "error_description", "sealed_to"]);
 const FAILED = new Set(["error", "failed", "failure", "fail"]);
 
 /**
@@ -146,7 +147,7 @@ export function errorInAnswer(body) {
 }
 
 // The keys of a "not ready yet" answer: a status, a message, ids, where to ask again and when. Any other key is data.
-const PENDING_KEYS = new Set(["status", "state", "message", "detail", "details", "info", "note", "hint", "id", "status_url", "statusUrl", "poll_url", "pollUrl", "result_url", "resultUrl", "location", "retry_after", "retryAfter", "retry_in", "retryIn", "eta", "eta_seconds", "etaSeconds", "estimated_seconds", "queue_position", "queuePosition", "position", "progress", "created_at", "createdAt", "submitted_at", "submittedAt", "timestamp"]);
+const PENDING_KEYS = new Set(["status", "state", "message", "detail", "details", "info", "note", "hint", "id", "status_url", "statusUrl", "poll_url", "pollUrl", "result_url", "resultUrl", "location", "retry_after", "retryAfter", "retry_in", "retryIn", "eta", "eta_seconds", "etaSeconds", "estimated_seconds", "queue_position", "queuePosition", "position", "progress", "created_at", "createdAt", "submitted_at", "submittedAt", "timestamp", "sealed_to"]);
 const PENDING = new Set(["queued", "pending", "accepted", "processing", "in_progress", "in progress", "in-progress", "running", "waiting", "scheduled", "submitted", "started", "preparing", "generating", "compiling"]);
 // Words that ask the buyer to come back for the result: "request it again", "try again later", "check back", "poll".
 const ASKS_AGAIN = /\b(?:request|ask|call|fetch|query|check|poll|try|come|send)\b[^.!?]{0,40}?\b(?:again|back|later)\b|\bretry\b|\bpoll(?:ing)?\b/i;

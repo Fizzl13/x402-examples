@@ -51,7 +51,7 @@ export const PRESIGN_GUARD_URL = "https://presign-guard.fizzl.eu";
 export const INJECTION_CAP = "$0.02"; // presign-guard's injection check costs $0.01; never more than twice that
 // The header a checked answer carries: green, orange, red (only with onInjection "flag" or a function) or unchecked.
 export const ANSWER_CHECK_HEADER = "x-answer-check";
-export const VERSION = "0.20.15";
+export const VERSION = "0.21.0";
 // Doctor sees which calls come from this package (in its usage counts), nothing more.
 const DOCTOR_HEADERS = { accept: "application/json", "user-agent": `x402-safe-fetch/${VERSION}` };
 export const BASE = "eip155:8453";
@@ -491,7 +491,7 @@ export function createSafeFetch({
   // Now the request x402 makes without a payment is answered with the checked 402, once per payment; the paid request
   // goes to the seller as before, and a seller that no longer takes the checked terms answers it with a 402 (not paid).
   const replays = new Map(); // "METHOD url" -> the checked 402s waiting for their payment, oldest first
-  function replayingFetch(input, init) {
+  const replayingWith = (send) => function replayingFetch(input, init) {
     const req = typeof Request !== "undefined" && input instanceof Request ? input : null;
     const key = replayKey(req ? req.url : String(input), init?.method ?? req?.method);
     const queue = replays.get(key);
@@ -504,25 +504,32 @@ export function createSafeFetch({
       }
     }
     const sent = new Headers(init?.headers ?? req?.headers);
-    if (!sent.has("payment-signature") && !sent.has("x-payment")) return baseFetch(input, init);
+    if (!sent.has("payment-signature") && !sent.has("x-payment")) return send(input, init);
     // A paid request whose answer never came (0.20.10): send the same signed payment once more, never a new one. In
     // held-out set 4 (13 Nov 2026) the seller settled, then the connection dropped ("socket hang up"); the agent tried
     // again as after any dropped connection, and x402 signed and paid a second time. The same payment can't be settled
     // twice: a seller that settled it delivers or refuses it (a 402, not paid again); one that never got it (the
     // connection was refused) settles it now, once.
     const again = req ? req.clone() : null;
-    return baseFetch(input, init).catch(async () => {
+    return send(input, init).catch(async (first) => {
+      if (typeof first?.paid === "boolean") throw first; // sealed.js: an answer came that can't be handed on, or nothing was sent
       try {
-        const res = await baseFetch(again ?? input, init);
+        const res = await send(again ?? input, init);
         sentAgain.add(res);
         return res;
       } catch (error) {
+        if (error?.paid === true) throw error; // sealed.js: this time an answer came, and it can't be handed on
         const lost = error instanceof Error ? error : new Error(String(error));
         answerLost.add(lost);
         throw lost;
       }
     });
-  }
+  };
+  const replayingFetch = replayingWith(baseFetch);
+  // The paid calls safe-fetch makes for itself (Doctor's preflight and diagnosis, presign-guard's answer check). Over
+  // sealFetch (sealed.js) they are sealed where that is offered, and paid as before where it isn't: refused, the check would
+  // silently not run.
+  const serviceFetch = replayingWith(baseFetch[Symbol.for("x402-safe-fetch.sealing-optional")] ?? baseFetch);
   // Paid requests sent twice with the same payment because the first answer was lost, and those that got no answer at all.
   const sentAgain = new WeakSet();
   const answerLost = new WeakSet();
@@ -533,7 +540,7 @@ export function createSafeFetch({
     if (queue && !queue.length) replays.delete(key);
   }
 
-  const makePayingFetch = createPayingFetch ? (cap) => createPayingFetch(cap, replayingFetch) : ((cap) => {
+  const makePayingFetch = createPayingFetch ? (cap, over = replayingFetch) => createPayingFetch(cap, over) : ((cap, over = replayingFetch) => {
     const client = new x402Client((_version, accepts) => {
       const pick = payableOption(accepts, payNetwork, cap);
       if (!pick) throw new SafePayError(`no payment option on ${payNetwork}${ALGORAND_USDC[algorandId(payNetwork)] ? " in USDC" : STELLAR_USDC[payNetwork] ? ` in USDC within ${cap}` : XLAYER_DOLLARS[payNetwork] ? ` in USD₮0 or USDC within ${cap}` : RLUSD_ISSUER[payNetwork] ? ` in RLUSD within ${cap}` : ""}`, { code: "no_option" });
@@ -553,15 +560,15 @@ export function createSafeFetch({
       },
     });
     register(registering);
-    return wrapFetchWithPayment(replayingFetch, client);
+    return wrapFetchWithPayment(over, client);
   });
   let preflightFetch;
   let endpointFetch;
   let diagnoseFetch;
-  const payPreflight = (...args) => (preflightFetch ??= makePayingFetch(PREFLIGHT_CAP))(...args);
-  const payDiagnose = (...args) => (diagnoseFetch ??= makePayingFetch(DIAGNOSE_CAP))(...args);
+  const payPreflight = (...args) => (preflightFetch ??= makePayingFetch(PREFLIGHT_CAP, serviceFetch))(...args);
+  const payDiagnose = (...args) => (diagnoseFetch ??= makePayingFetch(DIAGNOSE_CAP, serviceFetch))(...args);
   let injectionFetch;
-  const payInjection = (...args) => (injectionFetch ??= makePayingFetch(INJECTION_CAP))(...args);
+  const payInjection = (...args) => (injectionFetch ??= makePayingFetch(INJECTION_CAP, serviceFetch))(...args);
   // With a total or per-seller budget, a payment is capped at what is left of it (x402's spend controls): a paying
   // fetch per cap, kept for the caps in use.
   const cappedFetches = new Map();
@@ -615,7 +622,11 @@ export function createSafeFetch({
     const ttl = short ? Math.min(cacheMs, UNREAD_OFFER_MS) : cacheMs;
     if (hit && hit.offer === offer && hit.payTo === payTo && hit.maxUsd === maxUsd && hit.at + ttl > now()) return { preflight: hit.preflight, cached: true };
     const pfUrl = preflightUrl(url, { method, maxUsd, network: payNetwork, doctorUrl, payTo });
-    const res = await payPreflight(pfUrl, { headers: DOCTOR_HEADERS });
+    const res = await payPreflight(pfUrl, { headers: DOCTOR_HEADERS }).catch((error) => {
+      if (error?.paid !== true) throw error;
+      // Doctor was paid, but its sealed answer doesn't open (sealed.js): `paid` is about the preflight, not the endpoint.
+      throw Object.assign(new SafePayError(`preflight failed (${error.message}); the endpoint was not paid`, { code: "preflight_failed", url }), { cause: error });
+    });
     const preflight = await res.json().catch(() => null);
     if (!res.ok || !preflight?.verdict) {
       throw new SafePayError(`preflight failed (HTTP ${res.status}); the endpoint was not paid`, { code: "preflight_failed", preflight, url });
@@ -747,6 +758,15 @@ export function createSafeFetch({
         paidGuard.record(url, { method, body: init.body }, 0, { failure: `no answer came back after paying (${said})` });
         throw new SafePayError(`paid ${url}, but no answer came back, also not when the same payment was sent again (${said}). The seller may have settled it, so it was not paid a second time, and paying this endpoint again is refused for ${Math.round(paidErrorMs / 60000)} minutes; ask the seller with the payment's details, or try later.`, { code: "answer_lost", url });
       }
+      if (error?.paid === true) {
+        // Paid and answered, but not sealed as asked, or it doesn't open (sealed.js): it stays counted, and isn't paid again.
+        const landed = error.redirectedTo && error.redirectedTo !== url ? error.redirectedTo : null;
+        paidGuard.record(url, { method, body: init.body }, 200, { redirectedTo: landed, failure: String(error.message).slice(0, 160) });
+        // An answer in the clear is still an answer: read by checkAnswers like any other. One that is held back says in
+        // `cause` that it came in the clear.
+        if (error.response) error.response = await checkAnswer(url, method, error.response).catch((held) => { throw Object.assign(held, { cause: error }); });
+        throw error;
+      }
       if (limited) addSpend(host, -counted);
       throw error;
     } finally {
@@ -809,6 +829,7 @@ export function createSafeFetch({
       res = await payEndpoint(url, init, cap);
     } catch (error) {
       if (error instanceof SafePayError && error.code !== "no_option") throw error;
+      if (typeof error?.paid === "boolean") throw error; // about the sealing (sealed.js): the payment itself didn't fail
       const report = await diagnoseFor(url, method);
       if (report) {
         try { error.diagnosis = report; } catch { /* frozen error */ }
