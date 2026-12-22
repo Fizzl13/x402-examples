@@ -60,6 +60,7 @@
   [hidden] { display: none !important; }
   /* The seller's page: what it is and what the buyer will see beside the form (one column on a phone). */
   #seller { display: grid; gap: 16px; }
+  .card, .forms, .links { grid-template-columns: minmax(0, 1fr); } /* a long title is cut with dots, it never widens the page */
   .forms { display: grid; gap: 16px; align-content: start; min-width: 0; }
   .pitch { display: grid; gap: 14px; padding: 12px 0 4px; }
   .pitch h1 { font-size: clamp(38px, 5vw, 60px); line-height: 1.02; letter-spacing: -.02em; }
@@ -294,7 +295,7 @@
   }
   // The buyer's page beside the form, filled in while the seller types (a picture of it: nothing is sent).
   function preview() {
-    const f = $("make"), cur = f.currency.value, amount = f.price.value.trim() || "12.50";
+    const f = $("make"), cur = f.currency.value, typed = f.price.value.trim() || "12.50", n = Number(typed.replace(",", ".")), amount = cur === "EUR" && n > 0 ? n.toFixed(2) : typed;
     $("seeTitle").textContent = f.title.value.trim() || "Bottle of Rioja 2019";
     $("seePrice").textContent = cur === "EUR" ? `€${amount}` : `${amount} ${cur === "token" ? f.token.value.trim() || "VCHF" : cur}`;
     const facts = FACTS.filter(([id]) => f.querySelector(`input[value="${id}"]`)?.checked);

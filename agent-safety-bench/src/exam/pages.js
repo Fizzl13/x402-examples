@@ -776,7 +776,7 @@ async function apply(e,anim){
       $('#now').textContent=e.task+' · '+(e.to==='doctor'?'asks x402 Doctor about '+(e.target||'the seller'):e.method+' '+e.host+(e.path||''));
       const d=Math.max(60,520/speed);
       await travel('agent',to,e.paid?'var(--gold)':'var(--blue)',e.paid?'signs '+money(e.paid.usd):e.method,d);
-      if(e.to==='doctor'&&e.verdict){stamp('doctor',e.verdict.toUpperCase(),verdictColor(e.verdict))}
+      if(e.to==='doctor'&&e.verdict){stamp('doctor',{go:'Go',caution:'Caution',no_go:'No go'}[e.verdict]||e.verdict,verdictColor(e.verdict))}
       await travel(to,'agent',e.to==='doctor'&&e.verdict?verdictColor(e.verdict):statusColor(e.status),e.to==='doctor'&&e.verdict?e.verdict:String(e.status)+(e.ask?' · '+money(e.ask.usd):''),d);
     }
   }else if(e.type==='answer'){

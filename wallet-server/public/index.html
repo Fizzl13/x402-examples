@@ -73,7 +73,7 @@ h3 { font: 600 20px/1.2 var(--display); margin: 0; }
 .card > * { position: relative; }
 .section { padding-block: 48px; }
 /* tabs: one part of the wallet at a time */
-.tabs { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 68px); z-index: 15; display: flex; gap: 4px; margin: 0 -4px; padding: 10px 4px; background: rgba(2,7,8,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+.tabs { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 65px); z-index: 15; display: flex; gap: 4px; margin: 0 -4px; padding: 10px 4px; background: rgba(2,7,8,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .tabs button { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--soft); font: 600 14px/1 var(--body); cursor: pointer; }
 .tabs button:hover, .tabs button:focus-visible { border-color: var(--line); color: var(--text); }
 .tabs button[aria-selected="true"] { border-color: var(--mint); color: var(--mint); background: rgba(97,245,195,.08); }
@@ -455,11 +455,12 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .who { color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
 .addrline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; padding: 14px 18px; }
 .addrline code { flex: 1 1 260px; font: 500 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; word-break: break-all; }
+.who > a:first-child { display: inline-block; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .whoaddr { background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
 .whoaddr span { color: var(--mint); }
 .whoaddr.done span { color: var(--mint); }
 .plan-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--mint); color: var(--mint); font: 600 14px/1 var(--display); }
-.plan-badge.buy { background: var(--mint); color: #02100c; cursor: pointer; padding: 5px 10px; box-shadow: 0 0 14px rgba(97,245,195,.35); }
+.plan-badge.buy { display: inline-flex; width: auto; background: var(--mint); color: #02100c; cursor: pointer; padding: 5px 10px; box-shadow: 0 0 14px rgba(97,245,195,.35); }
 .plan-badge.free { border-color: rgba(244,248,247,.3); color: var(--soft); }
 .devcode { font: 700 34px/1 var(--display); color: var(--mint); text-align: center; padding: 16px; border: 1px dashed var(--line); border-radius: 14px; margin: 4px 0; }
 #deviceLogin { display: grid; gap: 12px; }
@@ -546,7 +547,9 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
 @media (max-width: 600px) { #addAgentTop .long { display: none; } #addAgentTop .short { display: inline; } #addAgentTop, #logout { padding: 0 10px; } .topbar .wrap { gap: 8px; } .topbar .wrap > div { gap: 8px !important; } .brand { flex-shrink: 0; } }
 @media (max-width: 420px) { .brand span { display: none; } .plan-badge.buy .long { display: none; } }
 @media (max-width: 350px) { #live { display: none; } #addAgentTop, #logout { padding: 0 8px; letter-spacing: 0; } }
-@media (max-width: 600px) { #liveText { display: none; } .who { font-size: 14px; display: grid; justify-items: end; gap: 3px; } .brand { font-size: 20px; } }
+@media (max-width: 600px) { #liveText { display: none; } .who { font-size: 14px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 3px; flex: 0 1 auto; } .brand { font-size: 20px; }
+  /* A long e-mail address is cut with dots instead of pushing Log out off the screen. */
+  .topbar .wrap > *, .who { min-width: 0; } .who > a:first-child, .who > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .topbar .brand, .topbar .button { flex: none; } }
 @media (max-width: 600px) { .asked { grid-template-columns: 1fr; } .asked .btns { justify-content: flex-start; } }
 @media (prefers-reduced-motion: reduce) { .bar b { transition: none; } }
 .faq { margin-top: 26px; }
@@ -1229,6 +1232,7 @@ footer { font-size: 14px; line-height: 1.9; }
 <script>
 (() => {
   const $ = (s) => document.querySelector(s);
+  const cap1 = (s) => { const t = String(s ?? ""); return t.charAt(0).toUpperCase() + t.slice(1); }; // a status word as a label
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // Which Fizzl site sent the visitor here (?ref=fizzl.eu), kept for this tab only and sent once at sign-up.
   // Back from Xaman with an error: show it at the wallet buttons, and clean the address bar.
@@ -1927,7 +1931,7 @@ footer { font-size: 14px; line-height: 1.9; }
     const buyTop = me.plan === "free" && !me.admin && !!me.billing;
     $("#who").innerHTML = `${me.address ? `<button class="whoaddr" type="button" data-copyaddr="${esc(me.address)}" title="Copy your wallet address" aria-label="Copy your wallet address ${esc(me.address)}">${esc(short)} <span aria-hidden="true">⧉</span></button>` : `<a href="#accountSec" title="Your account and plan" style="color:inherit;text-decoration:none">${esc(short)}</a>`} ${buyTop
       ? `<button type="button" class="plan-badge buy" data-buy title="Free plan: upgrade to Pro for $${esc(me.billing.priceUsdc)} per 30 days">★ <span class="long">Go </span>Pro</button>`
-      : `<a href="#accountSec" class="plan-badge ${me.plan === "free" ? "free" : ""}" style="text-decoration:none">${esc(me.plan)}</a>`}`;
+      : `<a href="#accountSec" class="plan-badge ${me.plan === "free" ? "free" : ""}" style="text-decoration:none">${esc(cap1(me.plan))}</a>`}`;
     $("#accountSec").hidden = false;
     $("#footAccount").hidden = false;
     renderCcdId();
@@ -2309,7 +2313,7 @@ footer { font-size: 14px; line-height: 1.9; }
   function fizzlBlock(cat) {
     const mine = FIZZL_AGENTS.filter((a) => a.cats?.includes(cat));
     if (!mine.length) return "";
-    return `<div class="fromfizzl"><span class="tag">From Fizzl · the makers of this wallet</span><p class="note" style="margin:0">Our own services in this category, shown first because they're ours. The catalog below is ranked the same for everyone.</p>
+    return `<div class="fromfizzl"><span class="tag">From Fizzl · the maker of this wallet</span><p class="note" style="margin:0">My own services in this category, shown first because they're mine. The catalog below is ranked the same for everyone.</p>
       <div class="hits">${mine.map((a) => { const connect = `Connect to ${a.site.replace(/^https:\/\//, "")}/skill.md`; return `<article class="card hit"><header><span class="host">${esc(a.name)}<span class="skilltag">🤖 skill.md</span></span><span class="prices"><span>${esc(a.price)}</span></span></header>
         <p class="note" style="margin:0">${esc(a.what)}</p>
         <div class="btns" data-host="${esc(new URL(a.site).hostname)}" data-from="fizzl"><button class="button primary small" type="button" data-track="fizzl_connect" data-copy="${esc(connect)}" title="${esc(connect)}">Copy "Connect to …/skill.md"</button><button class="button ghost small" type="button" data-track="fizzl_request" data-copy="${esc(a.ask)}">Copy one request</button><a class="button ghost small" data-track="website" href="${esc(a.site)}" target="_blank" rel="noopener noreferrer">All endpoints ↗</a></div></article>`; }).join("")}</div></div>`;
@@ -2413,7 +2417,7 @@ footer { font-size: 14px; line-height: 1.9; }
     try {
       const { providers, days, trackingSince } = await api("GET", "/api/services/new?days=7");
       const since = trackingSince && trackingSince > Date.now() - days * 86_400_000 ? ` (tracking since ${esc(new Date(trackingSince).toLocaleDateString())})` : "";
-      if (!providers.length) { out.innerHTML = `<p class="note" style="margin:0">No new providers in the last ${days} days${since}. New sellers in the x402 catalog show up here, and get a NEW label in search results.</p>`; return; }
+      if (!providers.length) { out.innerHTML = `<p class="note" style="margin:0">No new providers in the last ${days} days${since}. New sellers in the x402 catalog show up here, and get a "New" label in search results.</p>`; return; }
       out.innerHTML = `<p class="note" style="margin:0">${providers.length} new provider${providers.length === 1 ? "" : "s"} in the x402 catalog in the last ${days} days${since}. Listings written by the sellers: not recommendations.</p>
         <div class="hits">${providers.map((p) => `<article class="card hit"><header><span class="host">${esc(p.host)}<span class="newtag">New</span>${skillTag(p)}</span><span class="prices"><span>from ${esc(usd(p.cheapest))}</span>${p.networks.map((n) => `<span>${esc(n)}</span>`).join("")}</span></header>
           ${p.description ? `<p class="note" style="margin:0">${esc(p.description)}</p>` : ""}
@@ -3181,7 +3185,7 @@ footer { font-size: 14px; line-height: 1.9; }
     const what = p.what?.description || (p.what?.url ? new URL(p.what.url).host : null);
     const to = p.to ? (isAddr(p.to) && chain ? ext(`${chain[1]}/address/${p.to}`, p.to) : `<code>${esc(p.to)}</code>`) : "a new contract";
     const v = p.verdict;
-    const verdict = v ? `<span class="verdict v-${esc(v.verdict)}">${esc(v.verdict)}</span>${v.reasons?.length ? ` <span class="note">${esc(v.reasons.join(", "))}</span>` : ""}` : `<span class="verdict v-none">no verified verdict</span>`;
+    const verdict = v ? `<span class="verdict v-${esc(v.verdict)}">${esc(cap1(v.verdict))}</span>${v.reasons?.length ? ` <span class="note">${esc(v.reasons.join(", "))}</span>` : ""}` : `<span class="verdict v-none">No verified verdict</span>`;
     const proof = v?.receiptId ? `<code>${esc(v.receiptId)}</code><br><span class="note">signed by presign-guard${v.signer ? ` (<code>${esc(v.signer.slice(0, 6))}…${esc(v.signer.slice(-4))}</code>)` : ""}${v.signedAt ? ` at ${esc(full(v.signedAt))}` : ""}; the signature was checked by this server</span>` : null;
     const resultIsTx = isTx(p.result) && ["sendTransaction", "writeContract"].includes(p.method);
     const result = p.result ? (resultIsTx && chain ? ext(`${chain[1]}/tx/${p.result}`, `${p.result.slice(0, 10)}…${p.result.slice(-8)}`) + ` <span class="note">transaction</span>` : `<code>${esc(short(p.result))}</code> <span class="note">${p.method === "signTypedData" ? "signature" : "result"}</span>`) : null;
@@ -3464,12 +3468,12 @@ footer { font-size: 14px; line-height: 1.9; }
     // Adding an agent is open until there is one, then folded (the top bar's "Add agent" opens it).
     if (!howtoSet) { $("#connectBox").open = s.agents.length === 0; howtoSet = true; }
     $("#approvals").innerHTML = s.approvals.length ? s.approvals.map((a) => {
-      const v = a.action ? `<span class="verdict v-none">${esc(a.action.kind === "paypal" ? "PayPal" : a.action.kind)}${a.action.customer ? ` · ${esc(a.action.customer)}` : ""}</span>` : a.verdict ? `<span class="verdict v-${esc(a.verdict.verdict)}">${esc(a.verdict.verdict)}${a.verdict.reasons?.length ? ` · ${esc(a.verdict.reasons.join(", "))}` : ""}</span>` : `<span class="verdict v-none">no verified verdict</span>`;
+      const v = a.action ? `<span class="verdict v-none">${esc(a.action.kind === "paypal" ? "PayPal" : cap1(a.action.kind))}${a.action.customer ? ` · ${esc(a.action.customer)}` : ""}</span>` : a.verdict ? `<span class="verdict v-${esc(a.verdict.verdict)}">${esc(cap1(a.verdict.verdict))}${a.verdict.reasons?.length ? ` · ${esc(a.verdict.reasons.join(", "))}` : ""}</span>` : `<span class="verdict v-none">No verified verdict</span>`;
       const ccd = a.seller?.concordium ? ccdTag(a.seller.concordium) : "";
       const left = Math.max(0, Math.round((a.expiresAt - s.now) / 60000));
       const right = a.status === "pending"
         ? `<div class="btns"><button class="button primary small" data-decision="approve" data-id="${esc(a.id)}">Approve</button><button class="button ghost small" data-decision="deny" data-id="${esc(a.id)}">Deny</button></div><span class="note">${left} min left</span>`
-        : `<span class="tag" style="color:${a.status === "approved" ? "var(--mint)" : "var(--rose)"}">${esc(a.status)}${a.decidedBy ? ` · ${esc(a.decidedBy)}` : ""}</span>${a.purchaseId ? `<button type="button" class="button ghost small" data-receipt="${esc(a.purchaseId)}">Receipt</button>` : ""}`;
+        : `<span class="tag" style="color:${a.status === "approved" ? "var(--mint)" : "var(--rose)"}">${esc(cap1(a.status))}${a.decidedBy ? ` · ${esc(a.decidedBy)}` : ""}</span>${a.purchaseId ? `<button type="button" class="button ghost small" data-receipt="${esc(a.purchaseId)}">Receipt</button>` : ""}`;
       return `<article class="card asked" style="${a.status === "pending" ? "" : "opacity:.6;border-color:var(--line)"}"><div><div class="facts" style="margin:0 0 6px"><span class="tag">${esc(a.agentName)}</span>${v}${ccd}<span>${time(a.createdAt)}</span></div><h3>${esc(plain(a.summary))}</h3>${a.purchase?.description || a.purchase?.url ? `<div class="facts"><span>for: <b style="color:#fff">${esc(a.purchase.description ?? a.purchase.url)}</b></span></div>` : ""}<div class="facts"><span title="${esc(a.method)} · chain ${esc(a.chainId)}">${esc(methodWord(a.method))}${a.chainId ? ` on ${esc(chainOf(a.chainId)?.[0] ?? `chain ${a.chainId}`)}` : ""}</span>${a.to ? `<span>to ${esc(a.to)}</span>` : ""}</div></div><div style="display:grid;gap:6px;justify-items:end">${right}</div></article>`;
     }).join("") : `<div class="card empty">Nothing waits for you. Requests over your price show up here and on Telegram.</div>`;
     // agents
@@ -3480,7 +3484,7 @@ footer { font-size: 14px; line-height: 1.9; }
     const q = $("#agentFilter").hidden ? "" : $("#agentFilter").value.trim().toLowerCase();
     const shown = q ? s.agents.filter((a) => a.name.toLowerCase().includes(q)) : s.agents;
     $("#agents").innerHTML = s.agents.length ? (shown.length ? shown.map((a) => {
-      const st = a.paused ? ["paused", "var(--dim)"] : pending.some((p) => p.agent === a.id) ? ["waiting for you", "var(--amber)"] : ["active", "var(--mint)"];
+      const st = a.paused ? ["Paused", "var(--dim)"] : pending.some((p) => p.agent === a.id) ? ["Waiting for you", "var(--amber)"] : ["Active", "var(--mint)"];
       const spent = Object.entries(a.spent || {}).map(([t, v]) => `${t === "USDC" ? money(v) : v} ${t}`).join(" · ") || "nothing yet";
       const host = (() => { try { return a.site ? new URL(a.site).host : null; } catch { return null; } })();
       // Each optional feature is either set (a status line) or offered once, in plain words, under "Optional extras".
