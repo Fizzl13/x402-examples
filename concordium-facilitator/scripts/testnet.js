@@ -123,12 +123,14 @@ async function purchase(url, { proof = null, probe = false, id = null } = {}) {
   const lost = id ? await send().then((r) => (r.status === 502 ? 'a 502 from the host' : `an answer (${r.status})`), (e) => `no answer (${e.cause?.code ?? e.message})`) : null;
   if (id) await new Promise((r) => setTimeout(r, 3000));
   const paid = await send();
-  // Another payment, signed anew, with the same id: refused, and nothing more leaves the buyer's account.
+  // Another payment, signed anew, with the same id: refused, and nothing more leaves the buyer's account (its next nonce
+  // is still the same a few seconds later).
   let resigned = null;
   if (id && paid.status === 200) {
     const before = await node.nextNonce(buyer);
-    const r = await send(headerOf(await sign()));
-    resigned = { status: r.status, error: (await r.json().catch(() => ({}))).error, settled: (await node.nextNonce(buyer)) !== before };
+    const r = await send(headerOf(await sign())).then(async (a) => ({ status: a.status, error: (await a.json().catch(() => ({}))).error }), (e) => ({ status: 0, error: `no answer (${e.cause?.code ?? e.message})` }));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    resigned = { ...r, settled: (await node.nextNonce(buyer)) !== before };
   }
   return { req, lost, resigned, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
 }
@@ -153,7 +155,7 @@ async function buy() {
     const d = await purchase(`${url}-dropped`, { id: `pay_${randomBytes(16).toString('hex')}` }).catch((e) => ({ lost: 'an error', status: e.cause?.code ?? e.message }));
     !d.lost.startsWith('an ') && d.status === 200 && d.body.recovered && d.settled ? ok(`lost answer: ${d.lost} after settling, then the retry got it: ${d.body.transaction}`) : fail(`lost answer: first ${d.lost}, then ${d.status} ${JSON.stringify(d.body ?? null)}`);
     const r = d.resigned;
-    r?.status === 409 && r.error === 'payment_identifier_conflict' && !r.settled ? ok('the same id with a newly signed payment: 409 payment_identifier_conflict, nothing settled') : fail(`the same id with a newly signed payment: expected a 409 and nothing settled, got ${JSON.stringify(r ?? null)}`);
+    r?.status === 409 && r.error === 'payment_identifier_conflict' && !r.settled ? ok('the same id with a newly signed payment: 409 payment_identifier_conflict, nothing settled') : fail(`the same id with a newly signed payment: expected a 409 and nothing settled, got ${JSON.stringify(r ?? null)} (settled may also be another payment from this account)`);
   }
 
   // The adults-only demo: refused without the buyer's proof (nothing signed or sent), sold with it. Only on our demo.
