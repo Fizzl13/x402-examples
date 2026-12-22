@@ -177,6 +177,13 @@ test('a payment settles through the facilitator, at the amount the buyer was quo
   assert.deepEqual(body.buyer.proved, ['adult']);
   assert.match(body.explorer, /ccdexplorer\.io\/testnet\/transaction\/abab/);
 
+  // An agent pays with its owner's mandate, or with the owner's approval of this payment.
+  assert.deepEqual(calls[0].slice(4), [null, null]);
+  for (const [ext, want] of [[{ 'concordium-agent-mandate': { m: 1 } }, { m: 1 }], [{ 'agent-os-decision-receipt': { r: 1 } }, { type: 'agent-os-decision-receipt', approval: { r: 1 } }]]) {
+    await call({ 'payment-signature': Buffer.from(JSON.stringify({ x402Version: 2, accepted: { amount: '300000000' }, payload: {}, extensions: ext })).toString('base64') });
+    assert.deepEqual(calls.pop().slice(3), [null, null, want]);
+  }
+
   await call({ 'payment-signature': header('1') });
   assert.equal(calls[1][0].amount, '400000000', 'any other amount: settled against today\'s price (and refused there if it does not match)');
 });

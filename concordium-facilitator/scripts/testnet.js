@@ -14,7 +14,7 @@
 //                                  a sponsor that isn't the facilitator's, and a real payment to the demo seller sent
 //                                  twice. Only the last moves money (0.001 test CCD, once). Needs BUYER_ADDRESS and
 //                                  BUYER_KEY; writes the report to ATTACK_REPORT (JSON) when set. Exit 1 if one gets through.
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createNode } from '../src/node.js';
 import { buildPayment, settlePayment, verifyPayment } from '../src/scheme.js';
@@ -106,7 +106,7 @@ async function pay() {
 // the 402, sign the payment it asks for, send it in PAYMENT-SIGNATURE, and print the answer, the transaction and what
 // Concordium said about the seller. Needs only BUYER_ADDRESS and BUYER_KEY.
 // The 402 of a demo endpoint, then (unless probe) a payment for it, with the buyer proof when given.
-async function purchase(url, { proof = null, probe = false } = {}) {
+async function purchase(url, { proof = null, probe = false, id = null } = {}) {
   const first = await fetch(url, { signal: AbortSignal.timeout(150_000) });
   if (first.status !== 402) throw new Error(`${url}: expected 402, got ${first.status}`);
   const required = JSON.parse(Buffer.from(first.headers.get('payment-required') || '', 'base64').toString('utf8'));
@@ -115,9 +115,14 @@ async function purchase(url, { proof = null, probe = false } = {}) {
   const buyer = process.env.BUYER_ADDRESS.trim();
   const token = req.asset === 'CCD' ? null : await node.token(req.asset);
   const payload = await buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
-  const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof ? { extensions: { [BUYER_PROOF_EXTENSION]: proof } } : {}) })).toString('base64');
-  const paid = await fetch(url, { headers: { 'payment-signature': header }, signal: AbortSignal.timeout(150_000) });
-  return { req, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
+  const header = Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
+  const send = () => fetch(url, { headers: { 'payment-signature': header }, signal: AbortSignal.timeout(150_000) });
+  // With an id (/demo/paid-dropped): the first answer is lost on purpose; the same request again, two seconds later or
+  // more, must bring it.
+  const lost = id ? await send().then((r) => (r.status === 502 ? 'a 502 from the host' : `an answer (${r.status})`), (e) => `no answer (${e.cause?.code ?? e.message})`) : null;
+  if (id) await new Promise((r) => setTimeout(r, 3000));
+  const paid = await send();
+  return { req, lost, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
 }
 
 async function buy() {
@@ -134,6 +139,12 @@ async function buy() {
   if (id?.proof?.status === 'verified') ok(`seller proof: verified (${id.proof.facts.join(', ')})`);
   else if (id?.proof) fail(`seller proof: ${id.proof.status}, ${id.proof.reason ?? ''}`);
   else console.log('     seller proof: none served');
+
+  // The demo that loses its answer after settling: the retry with the same payment and id gets it. Only on our demo.
+  if (/\/demo\/paid$/.test(url)) {
+    const d = await purchase(`${url}-dropped`, { id: `pay_${randomBytes(16).toString('hex')}` }).catch((e) => ({ lost: 'an error', status: e.cause?.code ?? e.message }));
+    !d.lost.startsWith('an ') && d.status === 200 && d.body.recovered && d.settled ? ok(`lost answer: ${d.lost} after settling, then the retry got it: ${d.body.transaction}`) : fail(`lost answer: first ${d.lost}, then ${d.status} ${JSON.stringify(d.body ?? null)}`);
+  }
 
   // The adults-only demo: refused without the buyer's proof (nothing signed or sent), sold with it. Only on our demo.
   if (!/\/demo\/paid$/.test(url)) return;
