@@ -45,9 +45,10 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
     const fakeUrl = `${base}/demo/borrowed`;
     const fake = await identity.check({ resourceUrl: fakeUrl, payTo: borrowedPayTo }).catch(() => null);
     const fa = fake?.agent ?? null;
-    const refused = Boolean(fa) && !String(fa.outcome).startsWith('verified');
-    steps.push({ step: 'borrowed', seller: fakeUrl, payTo: borrowedPayTo, badge: fa ? { tokenId: fa.tokenId ?? null, tokenAddress: fa.tokenAddress ?? null } : null, concordium: fa ? { outcome: fa.outcome, reason: fa.reason ?? null } : null, decision: refused ? 'refused: nothing signed, nothing paid' : 'not refused' });
-    if (!refused) return { ok: false, error: fa ? `the borrowed-badge seller was not caught (${fa.outcome})` : 'Concordium could not be read for the borrowed-badge seller; nothing was paid', steps };
+    const unread = !fa || fa.outcome === 'not-read'; // the registry gave no answer: never a pass, and not a refusal either
+    const refused = !unread && !String(fa.outcome).startsWith('verified');
+    steps.push({ step: 'borrowed', seller: fakeUrl, payTo: borrowedPayTo, badge: fa ? { tokenId: fa.tokenId ?? null, tokenAddress: fa.tokenAddress ?? null } : null, concordium: unread ? null : { outcome: fa.outcome, reason: fa.reason ?? null }, decision: refused ? 'refused: nothing signed, nothing paid' : 'not refused' });
+    if (!refused) return { ok: false, error: unread ? `Concordium could not be read for the borrowed-badge seller${fa?.reason ? ` (${fa.reason})` : ''}; nothing was paid` : `the borrowed-badge seller was not caught (${fa.outcome})`, steps };
     // 2. The real seller: its badge's agent wallet is the payTo.
     const realUrl = `${base}/demo/paid`;
     const requirements = { scheme: 'exact', network, amount: demo.amount ?? '1000', asset: demo.asset ?? 'CCD', payTo: demo.payTo, maxTimeoutSeconds: 120, extra: { feePayer: sponsor } };
@@ -91,6 +92,7 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
   const realSeller = kept(async (base) => {
     const r = await within(identity.check({ resourceUrl: `${base}/demo/paid`, payTo: demo.payTo }));
     const a = r?.agent;
+    if (a?.outcome === 'not-read') throw new Error('the registry could not be read'); // keep the last answer
     return a ? { outcome: a.outcome, tokenId: a.tokenId ?? null, status: a.status ?? null, agentWallet: a.agentWallet ?? null, payTo: demo.payTo, at: new Date(now()).toISOString() } : null;
   });
   const chainView = kept(async (base) => {
@@ -102,7 +104,7 @@ export function createJudge({ network, node, identity, buyer, signer, sponsor, d
         return t ? { transaction: t.tx, explorer: EXPLORER(t.tx), at: t.time, amount: `${t.amount} ${t.asset}`, fee_ccd: t.fee_ccd } : null;
       })()), // the chain's answer is optional here
     ]);
-    return { source: 'chain', at: new Date(now()).toISOString(), borrowed: fake?.agent ? { outcome: fake.agent.outcome, reason: fake.agent.reason ?? null, tokenId: fake.agent.tokenId ?? null } : null, paid };
+    return { source: 'chain', at: new Date(now()).toISOString(), borrowed: fake?.agent && fake.agent.outcome !== 'not-read' ? { outcome: fake.agent.outcome, reason: fake.agent.reason ?? null, tokenId: fake.agent.tokenId ?? null } : null, paid };
   });
   async function lastRun(base) {
     const real = await realSeller(base);
@@ -194,8 +196,8 @@ go.onclick=async()=>{go.disabled=true;out.textContent='';
    say.textContent=no?'Seller 1 wears a badge that is not its own. I signed nothing.':'I could not catch seller 1.';sum+='Seller 1: '+a.decision+'. ';await rest(1400)}
   else show(1,'','No answer.');
   if(b){const paid=b.decision==='paid',c=b.concordium;
-   show(2,paid?'ok':'','<span class="says '+(paid?'ok':'no')+'">'+(paid?'Paid '+esc(b.shown):'Not paid')+'</span>'+(c?'Concordium says <b>'+esc(c.agent?c.agent.outcome:c.outcome)+'</b>'+(c.proof?', owner proved: '+esc(c.proof.join(', ')):'')+'. ':'Concordium did not answer about this seller. ')+(paid?'':esc(b.decision.replace(/^not paid: /,'Reason: '))+'. ')+(b.explorer?'Transaction <a class="mono" href="'+esc(b.explorer)+'" target="_blank" rel="noopener">'+esc(b.transaction.slice(0,16))+'…</a>, fee paid by the facilitator (<code>'+esc(String(b.sponsor).slice(0,8))+'…</code>).':'')+met(b));
-   if(paid)say.textContent='Seller 2 gets paid: the account it asks for is the wallet Concordium has on file for that agent.';sum+='Seller 2: '+b.decision+'.'}
+   show(2,paid?'ok':'','<span class="says '+(paid?'ok':'no')+'">'+(paid?'Paid '+esc(b.shown):'Not paid')+'</span>'+(c?'Concordium says <b>'+esc(c.agent?c.agent.outcome:c.outcome)+'</b>'+(c.proof?', owner proved: '+esc(c.proof.join(', ')):'')+'. ':'')+(paid?'':esc(b.decision.replace(/^not paid: /,'Reason: '))+'. ')+(b.explorer?'Transaction <a class="mono" href="'+esc(b.explorer)+'" target="_blank" rel="noopener">'+esc(b.transaction.slice(0,16))+'…</a>, fee paid by the facilitator (<code>'+esc(String(b.sponsor).slice(0,8))+'…</code>).':'')+met(b));
+   if(paid)say.textContent=c&&c.agent&&c.agent.outcome==='verified-wallet'?'Seller 2 gets paid: the account it asks for is the wallet Concordium has on file for that agent.':'Seller 2 got paid, but I got no answer about its badge this time.';sum+='Seller 2: '+b.decision+'.'}
   else show(2,'','The agent did not get to this seller.');
   if(r.ok)out.textContent=sum;else{out.innerHTML='<span class="no">'+esc(r.error||'not completed')+'</span>';if(!a)say.textContent=first}
  }catch(e){for(const n of [1,2])show(n,'','No answer.');say.textContent=first;out.textContent='Could not run: '+e.message}

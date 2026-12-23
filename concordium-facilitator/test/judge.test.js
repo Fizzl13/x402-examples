@@ -50,6 +50,18 @@ test('a borrowed badge that is not caught, or Concordium unreadable: nothing is 
   const b = await blind.run('https://x', 'v1');
   assert.equal(b.ok, false);
   assert.match(b.error, /could not be read/);
+  // The registry is down: that is no answer (null), not a refusal, and the run stops before it pays seller 2.
+  const down = createJudge({ network: TESTNET, node, identity: { check: async () => ({ outcome: 'identity-backed', agent: { outcome: 'not-read', reason: 'registry HTTP 503' } }) }, buyer: BUYER, signer: key(), sponsor: SPONSOR, demo, settle: async () => { throw new Error('must not pay'); }, fetchImpl: async () => ({ ok: false }) });
+  const d = await down.run('https://x', 'v1');
+  assert.equal(d.ok, false);
+  assert.match(d.error, /could not be read .*registry HTTP 503.*nothing was paid/);
+  assert.equal(d.steps.length, 1);
+  assert.equal(d.steps[0].concordium, null);
+  assert.equal(d.steps[0].decision, 'not refused');
+  const view = await down.lastRun('https://x');
+  assert.equal(view.borrowed, null);
+  assert.equal(view.real, null);
+  assert.doesNotMatch(judgePage(view), /not-read/);
 });
 
 test('limits: a few runs per visitor an hour and a daily cap; testnet only', async () => {
