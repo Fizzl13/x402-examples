@@ -2,95 +2,106 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="theme-color" content="#020708">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Fizzl Agent Wallet and Coinbase for Agents: the difference</title>
 <meta name="description" content="Fizzl Agent Wallet, Coinbase for Agents (Coinbase MCP) and Coinbase Wallet MCP side by side: who holds the money, who approves a payment, daily budgets, networks, checks before paying, and where each one works. Checked 23 October 2026.">
 <link rel="canonical" href="https://wallet.fizzl.eu/compare/coinbase">
-<style>
-@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:400;src:url("/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:500;src:url("/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:700;src:url("/fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-sans-condensed-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-display:swap;font-weight:700;src:url("/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-display:swap;font-weight:400;src:url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-
-
-
-
-
-
-:root { --bg: #020708; --mint: #61f5c3; --text: #f4f8f7; --soft: #d1dbd9; --muted: #a8b5b2; --dim: #82918f; --line: rgba(97,245,195,.28); color-scheme: dark; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--soft); font: 400 16px/1.65 "IBM Plex Sans", Arial, sans-serif; }
-.wrap { width: min(780px, calc(100% - 32px)); margin-inline: auto; }
-header { border-bottom: 1px solid var(--line); }
-header .wrap { height: 64px; display: flex; align-items: center; justify-content: space-between; }
-.brand { font: 700 22px/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -1.2px; color: var(--text); text-decoration: none; }
-.brand span { color: var(--mint); }
-main { padding: 40px 0 64px; }
-h1 { font: 700 clamp(34px, 6vw, 52px)/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -2px; color: var(--text); margin: 0 0 10px; }
-h2 { font: 700 20px/1.25 "IBM Plex Sans Condensed", Arial, sans-serif; color: var(--text); margin: 36px 0 10px; }
-p, li { color: var(--soft); }
-.note { color: var(--dim); font-size: 14px; }
-a { color: var(--mint); }
-mark { background: rgba(245,195,97,.18); color: #f5c361; padding: 0 4px; border-radius: 4px; }
-.table { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
-table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 560px; }
-th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid rgba(97,245,195,.12); }
-th { color: var(--mint); font-size: 13px; font-weight: 600; }
-tr:last-child td { border-bottom: 0; }
-ul { padding-left: 20px; }
-footer { border-top: 1px solid var(--line); padding: 22px 0 36px; color: var(--dim); font-size: 14px; }
-
-.yes { color: var(--mint); } .no { color: #ff7a90; } .mid { color: #f5c361; }
-td:first-child { color: var(--text); font-weight: 500; white-space: nowrap; }
-.pick { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 14px; }
-.pick div { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
-.pick b { color: var(--text); }
-</style>
+<link rel="stylesheet" href="/app/pages.css?v=1">
 </head>
 <body>
 <script src="/app/fizzl-bar.js?v=3"></script>
-<header><div class="wrap"><a class="brand" href="/">FIZZL<span>.WALLET</span></a><a href="/">Back to the dashboard</a></div></header>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/">FIZZL<span>.WALLET</span></a>
+  <nav class="nav" aria-label="Agent Wallet"><a href="/#how">How it works</a><a href="/connector">ChatGPT and Claude</a><a href="/grok">Grok</a><a href="/pass">Fizzl Pass</a><a href="/compare/coinbase" aria-current="page">Compare</a></nav>
+  <a class="cta" href="/">Open the wallet</a>
+</div></header>
 <main class="wrap">
-  <h1>Fizzl and Coinbase for agents</h1>
-  <p class="note">Checked 23 October 2026, from Coinbase's own documentation (sources below). Coinbase's products change; their docs have the latest.</p>
+<section class="hero">
+  <div>
+    <h1>Fizzl and Coinbase for agents</h1>
+    <p class="sub">On 22 October Coinbase launched a page inviting people to connect ChatGPT, Grok, Claude and other agents to their Coinbase account. Good news for agent payments. Coinbase has two agent products, and the Fizzl Agent Wallet does part of the same job in a different way. Here is how they differ.</p>
+    <p class="note">Checked 23 October 2026, from Coinbase's own documentation (sources below). Coinbase's products change; their docs have the latest.</p>
+  </div>
+  <div class="gates" id="gates">
+    <label for="amount">Your agent wants to pay <output id="amountOut" for="amount">$0.25</output></label>
+    <input type="range" id="amount" min="0" max="8" step="1" value="3" aria-valuetext="$0.25">
+    <div class="gate" data-w="0"><p>Fizzl Agent Wallet<span></span></p><div class="lane"><i></i></div></div>
+    <div class="gate" data-w="1"><p>Coinbase for Agents<span></span></p><div class="lane"><i></i></div></div>
+    <div class="gate" data-w="2"><p>Coinbase Wallet MCP<span></span></p><div class="lane"><i></i></div></div>
+    <div class="zones" aria-hidden="true"><span>pays by itself</span><span>asks you first</span><span>not possible</span></div>
+    <p class="note">With Fizzl you set the limit; here it is $1 a payment. One API payment, by the documentation of 23 October 2026.</p>
+  </div>
+</section>
 
-  <p>On 22 October Coinbase launched a page inviting people to connect ChatGPT, Grok, Claude and other agents to their Coinbase account. Good news for agent payments. Coinbase has two agent products, and the Fizzl Agent Wallet does part of the same job in a different way. Here is how they differ.</p>
-
+<section class="sec wide">
   <h2>Side by side</h2>
-  <div class="table"><table>
+  <div class="table" style="margin-bottom:0"><table>
     <thead><tr><th></th><th>Fizzl Agent Wallet</th><th>Coinbase for Agents<br>(Coinbase MCP)</th><th>Coinbase Wallet MCP</th></tr></thead>
     <tbody>
-      <tr><td>What your agent gets</td><td>Its own wallet, to pay for APIs and send USDC</td><td>Access to your Coinbase account: trade crypto, stocks and futures, and pay for APIs</td><td>Access to your Coinbase Wallet: send, swap, sign, pay for APIs</td></tr>
-      <tr><td>Who holds the money</td><td class="yes">You: the agent's key stays on your computer; Fizzl never holds keys or funds</td><td class="mid">Coinbase (your account, a portfolio you pick)</td><td class="yes">You (self-custody in Coinbase Wallet)</td></tr>
-      <tr><td>Pays an API on its own</td><td class="yes">Yes, within the limits you set</td><td class="mid">Up to 5 USDC per payment</td><td class="no">No: every payment waits for your approval</td></tr>
-      <tr><td>Above your limit</td><td>Asks you on your phone (Telegram or the app); no answer, no payment</td><td>Payments above 5 USDC aren't possible</td><td>Every payment needs your OK</td></tr>
-      <tr><td>Daily budget</td><td class="yes">Yes, per day and per payment</td><td class="no">No: the per-request limit "does not set a session or daily budget"</td><td class="mid">A spending cap you set (the docs don't say per day)</td></tr>
-      <tr><td>Which APIs</td><td>Any x402 or MPP API; searches the whole x402 catalog, with x402 Doctor's payout record per seller</td><td>Coinbase's curated catalog</td><td>Any x402 API on Base; searches the CDP Bazaar</td></tr>
-      <tr><td>Networks for API payments</td><td class="yes">Base (or Ethereum, Optimism, Arbitrum, Polygon), Solana, Algorand, the XRP Ledger (RLUSD), and Tempo (MPP)</td><td class="mid">USDC on Base</td><td class="mid">Base</td></tr>
-      <tr><td>Checked before paying</td><td class="yes">Every signature, by presign-guard: drainers, scams, sanctioned addresses</td><td class="no">Not documented</td><td class="no">Not documented</td></tr>
-      <tr><td>Checked after paying</td><td class="yes">The answer, for hidden instructions aimed at your agent; a receipt per purchase</td><td>Coinbase: "a successful authorization does not guarantee that the provider returned usable data"</td><td>Not documented</td></tr>
-      <tr><td>Trading</td><td class="no">No</td><td class="yes">Yes: crypto, stocks and futures, where your account allows it</td><td class="mid">Token swaps</td></tr>
-      <tr><td>Where it works</td><td class="yes">Anywhere; no exchange account needed</td><td class="no">Not everywhere: on 23 October, x402 payments from a Dutch Coinbase account were refused ("not available in your country yet"), catalog search included</td><td>Not stated</td></tr>
-      <tr><td>Agents</td><td>Claude Desktop, Claude Code, Cursor and any MCP client; and ChatGPT, Claude on the web and phone, and Grok through the <a href="/connector">connector</a> (you sign each payment)</td><td>ChatGPT, Grok, Perplexity, Claude, Claude Code and others</td><td>Claude, ChatGPT, Perplexity, Claude Code, Codex, Cursor and others</td></tr>
-      <tr><td>Price</td><td>Free for one agent; Pro $5 a month for unlimited agents</td><td>Free to connect; Coinbase's trading fees apply</td><td>Free to connect</td></tr>
+      <tr><td>What your agent gets</td><td data-l="Fizzl Agent Wallet">Its own wallet, to pay for APIs and send USDC</td><td data-l="Coinbase for Agents (Coinbase MCP)">Access to your Coinbase account: trade crypto, stocks and futures, and pay for APIs</td><td data-l="Coinbase Wallet MCP">Access to your Coinbase Wallet: send, swap, sign, pay for APIs</td></tr>
+      <tr><td>Who holds the money</td><td class="yes" data-l="Fizzl Agent Wallet">You: the agent's key stays on your computer; Fizzl never holds keys or funds</td><td class="mid" data-l="Coinbase for Agents (Coinbase MCP)">Coinbase (your account, a portfolio you pick)</td><td class="yes" data-l="Coinbase Wallet MCP">You (self-custody in Coinbase Wallet)</td></tr>
+      <tr><td>Pays an API on its own</td><td class="yes" data-l="Fizzl Agent Wallet">Yes, within the limits you set</td><td class="mid" data-l="Coinbase for Agents (Coinbase MCP)">Up to 5 USDC per payment</td><td class="no" data-l="Coinbase Wallet MCP">No: every payment waits for your approval</td></tr>
+      <tr><td>Above your limit</td><td data-l="Fizzl Agent Wallet">Asks you on your phone (Telegram or the app); no answer, no payment</td><td data-l="Coinbase for Agents (Coinbase MCP)">Payments above 5 USDC aren't possible</td><td data-l="Coinbase Wallet MCP">Every payment needs your OK</td></tr>
+      <tr><td>Daily budget</td><td class="yes" data-l="Fizzl Agent Wallet">Yes, per day and per payment</td><td class="no" data-l="Coinbase for Agents (Coinbase MCP)">No: the per-request limit "does not set a session or daily budget"</td><td class="mid" data-l="Coinbase Wallet MCP">A spending cap you set (the docs don't say per day)</td></tr>
+      <tr><td>Which APIs</td><td data-l="Fizzl Agent Wallet">Any x402 or MPP API; searches the whole x402 catalog, with x402 Doctor's payout record per seller</td><td data-l="Coinbase for Agents (Coinbase MCP)">Coinbase's curated catalog</td><td data-l="Coinbase Wallet MCP">Any x402 API on Base; searches the CDP Bazaar</td></tr>
+      <tr><td>Networks for API payments</td><td class="yes" data-l="Fizzl Agent Wallet">Base (or Ethereum, Optimism, Arbitrum, Polygon), Solana, Algorand, the XRP Ledger (RLUSD), and Tempo (MPP)</td><td class="mid" data-l="Coinbase for Agents (Coinbase MCP)">USDC on Base</td><td class="mid" data-l="Coinbase Wallet MCP">Base</td></tr>
+      <tr><td>Checked before paying</td><td class="yes" data-l="Fizzl Agent Wallet">Every signature, by presign-guard: drainers, scams, sanctioned addresses</td><td class="no" data-l="Coinbase for Agents (Coinbase MCP)">Not documented</td><td class="no" data-l="Coinbase Wallet MCP">Not documented</td></tr>
+      <tr><td>Checked after paying</td><td class="yes" data-l="Fizzl Agent Wallet">The answer, for hidden instructions aimed at your agent; a receipt per purchase</td><td data-l="Coinbase for Agents (Coinbase MCP)">Coinbase: "a successful authorization does not guarantee that the provider returned usable data"</td><td data-l="Coinbase Wallet MCP">Not documented</td></tr>
+      <tr><td>Trading</td><td class="no" data-l="Fizzl Agent Wallet">No</td><td class="yes" data-l="Coinbase for Agents (Coinbase MCP)">Yes: crypto, stocks and futures, where your account allows it</td><td class="mid" data-l="Coinbase Wallet MCP">Token swaps</td></tr>
+      <tr><td>Where it works</td><td class="yes" data-l="Fizzl Agent Wallet">Anywhere; no exchange account needed</td><td class="no" data-l="Coinbase for Agents (Coinbase MCP)">Not everywhere: on 23 October, x402 payments from a Dutch Coinbase account were refused ("not available in your country yet"), catalog search included</td><td data-l="Coinbase Wallet MCP">Not stated</td></tr>
+      <tr><td>Agents</td><td data-l="Fizzl Agent Wallet">Claude Desktop, Claude Code, Cursor and any MCP client; and ChatGPT, Claude on the web and phone, and Grok through the <a href="/connector">connector</a> (you sign each payment)</td><td data-l="Coinbase for Agents (Coinbase MCP)">ChatGPT, Grok, Perplexity, Claude, Claude Code and others</td><td data-l="Coinbase Wallet MCP">Claude, ChatGPT, Perplexity, Claude Code, Codex, Cursor and others</td></tr>
+      <tr><td>Price</td><td data-l="Fizzl Agent Wallet">Free for one agent; Pro $5 a month for unlimited agents</td><td data-l="Coinbase for Agents (Coinbase MCP)">Free to connect; Coinbase's trading fees apply</td><td data-l="Coinbase Wallet MCP">Free to connect</td></tr>
     </tbody>
   </table></div>
+</section>
 
+<section class="sec wide">
   <h2>Which one fits</h2>
-  <div class="pick">
-    <div><b>Coinbase for Agents</b>, when your agent should trade on your Coinbase account, and Coinbase offers it in your country.</div>
-    <div><b>Coinbase Wallet MCP</b>, when you want to approve every single payment yourself, on Base.</div>
-    <div><b>Fizzl Agent Wallet</b>, when your agent should pay for APIs on its own, within a daily budget, with a check before every signature, on more than one network, wherever you live.</div>
+  <div class="cards">
+    <div><h3>Coinbase for Agents</h3><p>When your agent should trade on your Coinbase account, and Coinbase offers it in your country.</p></div>
+    <div><h3>Coinbase Wallet MCP</h3><p>When you want to approve every single payment yourself, on Base.</p></div>
+    <div class="can"><h3>Fizzl Agent Wallet</h3><p>When your agent should pay for APIs on its own, within a daily budget, with a check before every signature, on more than one network, wherever you live.</p></div>
   </div>
   <p>They also work together: Coinbase for trading, the Fizzl Agent Wallet for paying APIs.</p>
+</section>
 
-  <h2>Sources</h2>
-  <ul>
+<section class="sec">
+  <div><h2>Sources</h2></div>
+  <div class="main"><ul>
     <li><a href="https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/coinbase-mcp">Coinbase MCP</a> (tools, the 5 USDC cap, the curated catalog, no daily budget)</li>
     <li><a href="https://docs.cdp.coinbase.com/coinbase-for-agents/overview">Coinbase MCP for Agents, overview</a> (clients, portfolios)</li>
     <li><a href="https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/wallet-mcp">Coinbase Wallet MCP</a> (approvals, x402 on Base, the Bazaar)</li>
-    <li>Our own test on 23 October 2026: Claude with the Coinbase MCP and a Dutch Coinbase account</li>
+    <li>My own test on 23 October 2026: Claude with the Coinbase MCP and a Dutch Coinbase account</li>
     <li>The Fizzl Agent Wallet: <a href="/">this site</a>, <a href="/skill.md">skill.md</a> and <a href="https://www.npmjs.com/package/presign-guard-wallet-mcp">the MCP server</a></li>
   </ul>
-  <p class="note">Something here out of date or wrong? Tell us through the feedback link on the dashboard and we'll correct it.</p>
+  <p class="note">Something here out of date or wrong? Tell me through the feedback link on the dashboard and I'll correct it.</p></div>
+</section>
 </main>
-<footer><div class="wrap">Fizzl Agent Wallet · never holds keys or funds · <a href="/terms">terms</a> · <a href="/privacy">privacy</a> · © 2026 Fizzl</div></footer>
+<footer><div class="wrap">
+  <div class="foot">
+    <div><b>Agent Wallet</b><a href="/">Open the wallet</a><a href="/#how">How it works</a><a href="/demo">Try the demo</a></div>
+    <div><b>Guides</b><a href="/connector">ChatGPT and Claude</a><a href="/grok">Grok</a><a href="/pass">Fizzl Pass</a><a href="/compare/coinbase">vs Coinbase for Agents</a><a href="/skill.md">skill.md</a></div>
+    <div><b>Fizzl</b><a href="https://fizzl.eu/#tools">All tools</a><a href="https://x402-doctor.fizzl.eu/">x402 Doctor</a><a href="https://presign-guard.fizzl.eu/">presign-guard</a></div>
+    <div><b>Legal</b><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/count-off">Don't count my visits</a></div>
+  </div>
+  <p class="last">Fizzl Agent Wallet · never holds keys or funds · © 2026 Fizzl</p>
+</div></footer>
+<script>
+// One payment, three wallets: does it go through by itself, does it wait for you, or can't it be done?
+(() => {
+  const steps = [0.01, 0.05, 0.1, 0.25, 1, 2, 5, 10, 20], input = document.getElementById("amount"), out = document.getElementById("amountOut");
+  const rules = [(v) => (v <= 1 ? 0 : 1), (v) => (v <= 5 ? 0 : 2), () => 1];
+  const words = ["pays by itself", "asks you first", "not possible"], names = ["yes", "mid", "no"], colours = ["#61f5c3", "#f7b65c", "#ff7261"];
+  const draw = () => {
+    const v = steps[+input.value], t = `$${v < 1 ? v.toFixed(2) : v}`; out.textContent = t; input.setAttribute("aria-valuetext", t);
+    document.querySelectorAll("#gates .gate").forEach((g, i) => {
+      const z = rules[i](v), ball = g.querySelector("i"), say = g.querySelector("p span");
+      ball.style.setProperty("--at", z); ball.style.setProperty("--c", colours[z]); say.textContent = words[z]; say.className = names[z];
+    });
+  };
+  input.addEventListener("input", draw); draw();
+})();
+</script>
 </body>
 </html>

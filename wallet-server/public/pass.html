@@ -2,96 +2,84 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="theme-color" content="#020708">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Fizzl Pass: better terms on Fizzl's services</title>
 <meta name="description" content="Fizzl Pass Bronze comes with Agent Wallet Pro; Silver and Gold give more: up to 25 times the free limits, 30% of every paid call back as credit on x402 Doctor, presign-guard, Ichimoku Signal and Fizzl Buy, and up to 3 free delivery checks a month. For sellers: check a wallet's pass for free, or verify its signed proof offline, and give pass holders your own terms.">
 <link rel="canonical" href="https://wallet.fizzl.eu/pass">
-<style>
-@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:400;src:url("/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:500;src:url("/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans";font-style:normal;font-display:swap;font-weight:700;src:url("/fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-sans-condensed-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-display:swap;font-weight:700;src:url("/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-display:swap;font-weight:400;src:url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-display:swap;font-weight:600;src:url("/fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-
-
-
-
-
-
-:root { --bg: #020708; --mint: #61f5c3; --text: #f4f8f7; --soft: #d1dbd9; --muted: #a8b5b2; --dim: #82918f; --line: rgba(97,245,195,.28); color-scheme: dark; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--soft); font: 400 16px/1.65 "IBM Plex Sans", Arial, sans-serif; }
-.wrap { width: min(780px, calc(100% - 32px)); margin-inline: auto; }
-header { border-bottom: 1px solid var(--line); }
-header .wrap { height: 64px; display: flex; align-items: center; justify-content: space-between; }
-.brand { font: 700 22px/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -1.2px; color: var(--text); text-decoration: none; }
-.brand span { color: var(--mint); }
-main { padding: 40px 0 64px; }
-h1 { font: 700 clamp(34px, 6vw, 52px)/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -2px; color: var(--text); margin: 0 0 10px; }
-h2 { font: 700 20px/1.25 "IBM Plex Sans Condensed", Arial, sans-serif; color: var(--text); margin: 36px 0 10px; }
-p, li { color: var(--soft); }
-.note { color: var(--dim); font-size: 14px; }
-a { color: var(--mint); }
-mark { background: rgba(245,195,97,.18); color: #f5c361; padding: 0 4px; border-radius: 4px; }
-.table { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
-table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 560px; }
-th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid rgba(97,245,195,.12); }
-th { color: var(--mint); font-size: 13px; font-weight: 600; }
-tr:last-child td { border-bottom: 0; }
-ul { padding-left: 20px; }
-footer { border-top: 1px solid var(--line); padding: 22px 0 36px; color: var(--dim); font-size: 14px; }
-
-pre { background: rgba(97,245,195,.06); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; color: var(--text); }
-code { font-size: 14px; color: var(--text); }
-.yes { color: var(--mint); } .later { color: var(--dim); }
-td:first-child { color: var(--text); font-weight: 500; }
-.pick { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-top: 14px; }
-.pick div { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
-.pick b { color: var(--text); }
-</style>
+<link rel="stylesheet" href="/app/pages.css?v=1">
 </head>
 <body>
 <script src="/app/fizzl-bar.js?v=3"></script>
-<header><div class="wrap"><a class="brand" href="/">FIZZL<span>.WALLET</span></a><a href="/">Dashboard</a></div></header>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/">FIZZL<span>.WALLET</span></a>
+  <nav class="nav" aria-label="Agent Wallet"><a href="/#how">How it works</a><a href="/connector">ChatGPT and Claude</a><a href="/grok">Grok</a><a href="/pass" aria-current="page">Fizzl Pass</a><a href="/compare/coinbase">Compare</a></nav>
+  <a class="cta" href="/">Open the wallet</a>
+</div></header>
 <main class="wrap">
-  <h1>Fizzl Pass</h1>
-  <p>A pass for the owner of an AI agent: better terms on Fizzl's own paid services, for your wallet and your agents' wallets together. Your agents keep paying with ordinary x402; the pass is what changes the terms.</p>
-
-  <h2>What you get</h2>
-  <div class="pick">
-    <div><b>Up to 25 times the free limits</b><br>on x402 Doctor, presign-guard, Ichimoku Signal and Fizzl Buy, counted per pass instead of per connection.</div>
-    <div><b>10 to 30% back as credit</b><br>of every paid call to those four services, in your pass's vault. Your agents spend it there, without a new payment.</div>
-    <div><b>Agent Wallet Pro</b><br>unlimited agents, 90 days of receipts and 10 watched endpoints.</div>
+<section class="hero">
+  <div>
+    <h1>Fizzl Pass</h1>
+    <p class="sub">A pass for the owner of an AI agent: better terms on Fizzl's own paid services, for your wallet and your agents' wallets together. Your agents keep paying with ordinary x402; the pass is what changes the terms.</p>
+    <a class="btn" href="/">Get it in the wallet</a>
   </div>
+  <div class="passes" id="passes" aria-hidden="true">
+    <div class="pass bronze"><b>Bronze</b><small>5 times the free limits, 10% back</small><div class="price">$5<span>30 days</span></div></div>
+    <div class="pass silver"><b>Silver</b><small>10 times the free limits, 20% back</small><div class="price">$20<span>90 days</span></div></div>
+    <div class="pass gold"><b>Gold</b><small>25 times the free limits, 30% back</small><div class="price">$60<span>180 days</span></div></div>
+  </div>
+</section>
 
-  <h2>Tiers</h2>
-  <div class="table"><table>
+<section class="sec wide">
+  <h2>What you get</h2>
+  <div class="cards">
+    <div><h3>Up to 25 times the free limits</h3><p>On x402 Doctor, presign-guard, Ichimoku Signal and Fizzl Buy, counted per pass instead of per connection.</p></div>
+    <div><h3>10 to 30% back as credit</h3><p>Of every paid call to those four services, in your pass's vault. Your agents spend it there, without a new payment.</p></div>
+    <div><h3>Agent Wallet Pro</h3><p>Unlimited agents, 90 days of receipts and 10 watched endpoints.</p></div>
+  </div>
+</section>
+
+<section class="sec">
+  <div><h2>Tiers</h2></div>
+  <div class="main">
+  <div class="table" style="margin-top:0"><table>
     <thead><tr><th></th><th>Bronze</th><th>Silver</th><th>Gold</th></tr></thead>
     <tbody>
-      <tr><td>Price</td><td class="yes">Comes with Agent Wallet Pro: $5 for 30 days</td><td>$20 for 90 days, Pro included</td><td>$60 for 180 days, Pro included</td></tr>
-      <tr><td>Free limits</td><td>5 times</td><td>10 times</td><td>25 times</td></tr>
-      <tr><td>Credit back</td><td>10% of each paid call</td><td>20%</td><td>30%</td></tr>
-      <tr><td>Credit lasts</td><td>12 months after the last credit</td><td>12 months after the last credit</td><td>No end</td></tr>
-      <tr><td>Free delivery checks</td><td>No</td><td>1 a month</td><td>3 a month</td></tr>
+      <tr><td>Price</td><td class="yes" data-l="Bronze">Comes with Agent Wallet Pro: $5 for 30 days</td><td data-l="Silver">$20 for 90 days, Pro included</td><td data-l="Gold">$60 for 180 days, Pro included</td></tr>
+      <tr><td>Free limits</td><td data-l="Bronze">5 times</td><td data-l="Silver">10 times</td><td data-l="Gold">25 times</td></tr>
+      <tr><td>Credit back</td><td data-l="Bronze">10% of each paid call</td><td data-l="Silver">20%</td><td data-l="Gold">30%</td></tr>
+      <tr><td>Credit lasts</td><td data-l="Bronze">12 months after the last credit</td><td data-l="Silver">12 months after the last credit</td><td data-l="Gold">No end</td></tr>
+      <tr><td>Free delivery checks</td><td data-l="Bronze">No</td><td data-l="Silver">1 a month</td><td data-l="Gold">3 a month</td></tr>
     </tbody>
   </table></div>
   <p class="note">A delivery check (normally $0.25) has x402 Doctor buy an endpoint once and check the answer. Order it with <code>GET https://x402-doctor.fizzl.eu/api/v1/delivery-check?url=…</code> and your pass proof in the <code>X-Fizzl-Pass</code> header, without paying; an endpoint Doctor refuses uses none. What is left this month: <code>GET https://x402-doctor.fizzl.eu/api/v1/pass/perks</code> with the same header.</p>
   <p class="note">Paid once on the dashboard, in USDC (Base, Solana, Algorand and more) or RLUSD on the XRP Ledger; not automatically. When Silver or Gold ends while Pro still runs, the pass is Bronze again.</p>
+  </div>
+</section>
 
-  <h2>Or let your agent buy it over x402</h2>
-  <p>No account needed: your agent pays with any x402 client and the pass belongs to the wallet that paid (without Pro, which needs an account).</p>
+<section class="sec">
+  <div><h2>Or let your agent buy it over x402</h2></div>
+  <div class="main"><p>No account needed: your agent pays with any x402 client and the pass belongs to the wallet that paid (without Pro, which needs an account).</p>
   <pre>GET https://x402-doctor.fizzl.eu/api/v1/pass/bronze   $5, 30 days
 GET https://x402-doctor.fizzl.eu/api/v1/pass/silver   $20, 90 days
 GET https://x402-doctor.fizzl.eu/api/v1/pass/gold     $60, 180 days</pre>
   <p>The answer has a <code>claim_url</code>. A few seconds after the payment settles it returns the signed proof for the <code>X-Fizzl-Pass</code> header. Keep it: it is the key to the pass's credit. Buying the same tier again adds its days. Most x402 clients cap a payment at $1 by default (in <code>@x402/fetch</code>: <code>spendControls</code>), so raise that for these prices.</p>
-  <p class="note">The credit can only be spent at Fizzl's services, earns nothing and is never paid out. A pass covers your own wallet and your agents' wallets; an agent's wallet counts once it has signed a payment.</p>
+  <p class="note">The credit can only be spent at Fizzl's services, earns nothing and is never paid out. A pass covers your own wallet and your agents' wallets; an agent's wallet counts once it has signed a payment.</p></div>
+</section>
 
-  <h2>How your agent uses it</h2>
-  <ul>
+<section class="sec">
+  <div><h2>How your agent uses it</h2></div>
+  <div class="main"><ul>
     <li><b>With the Fizzl connector</b> (ChatGPT, Claude, Grok): nothing to do. It sends your pass to Fizzl's services itself, and a call your vault can pay comes back right away, with nothing to sign.</li>
     <li><b>With the Fizzl MCP server</b> (presign-guard-wallet-mcp): its free checks send the pass itself.</li>
     <li><b>Any other client</b>: copy the signed proof from your dashboard (or have the agent fetch it with its key: <code>GET https://wallet.fizzl.eu/v1/pass</code>) and send it as the header <code>X-Fizzl-Pass</code> to Fizzl's services. A paid call with that header and no payment is paid from the vault when it holds enough (the answer then has <code>x-fizzl-vault: paid</code>). The balance: <code>GET https://x402-doctor.fizzl.eu/api/v1/vault</code> with the same header.</li>
   </ul>
-  <p class="note">The proof works like a key to your vault: send it only to Fizzl's services (x402-doctor.fizzl.eu, presign-guard.fizzl.eu, ichimoku-signal.fizzl.eu, buy.fizzl.eu) and to partners you trust.</p>
+  <p class="note">The proof works like a key to your vault: send it only to Fizzl's services (x402-doctor.fizzl.eu, presign-guard.fizzl.eu, ichimoku-signal.fizzl.eu, buy.fizzl.eu) and to partners you trust.</p></div>
+</section>
 
-  <h2>For sellers: give pass holders your own terms</h2>
-  <p>Any x402 seller can recognise a pass and decide what it is worth: a lower price, a higher free limit, faster answers. Fizzl doesn't take a cut and doesn't need to be asked.</p>
+<section class="sec">
+  <div><h2>For sellers: give pass holders your own terms</h2></div>
+  <div class="main"><p>Any x402 seller can recognise a pass and decide what it is worth: a lower price, a higher free limit, faster answers. Fizzl doesn't take a cut and doesn't need to be asked.</p>
   <p><b>Check a wallet</b>, free, from a server or a browser (CORS). It tells you the tier and the end date, never whose pass it is:</p>
   <pre>GET https://wallet.fizzl.eu/v1/pass/status?wallet=0x…
 { "wallet": "0x…", "pass": { "tier": "bronze", "name": "Fizzl Pass Bronze", "until": 1793000000000 } }</pre>
@@ -111,14 +99,43 @@ function checkPass(token) {
   const ok = verify(null, Buffer.from(`${v}.${body}`), key, Buffer.from(sig, "base64url"));
   return ok &amp;&amp; claims.until &gt; Date.now() ? claims : null;
 }</pre>
-  <p>To check that the proof belongs to the wallet that pays you, compare the payer with <code>claims.wallets</code>. Fizzl credit can't be spent at partners: what you give pass holders is yours.</p>
+  <p>To check that the proof belongs to the wallet that pays you, compare the payer with <code>claims.wallets</code>. Fizzl credit can't be spent at partners: what you give pass holders is yours.</p></div>
+</section>
 
-  <h2>Partners</h2>
-  <p>No partners yet. Give pass holders something and tell us through the feedback link on the dashboard (or frits@fizzl.eu): we list you here, with what you offer.</p>
+<section class="sec">
+  <div><h2>Partners</h2></div>
+  <div class="main"><p>No partners yet. Give pass holders something and tell me through the feedback link on the dashboard (or frits@fizzl.eu): I'll list you here, with what you offer.</p></div>
+</section>
 
-  <h2>Privacy</h2>
-  <p>The public check answers per wallet with the tier and the end date only. The proof lists your wallets: you decide where your agents send it. The vault is kept by Fizzl's services per wallet: a balance in millionths of a dollar, nothing else. Details in the <a href="/privacy">privacy statement</a>.</p>
+<section class="sec">
+  <div><h2>Privacy</h2></div>
+  <div class="main"><p>The public check answers per wallet with the tier and the end date only. The proof lists your wallets: you decide where your agents send it. The vault is kept by Fizzl's services per wallet: a balance in millionths of a dollar, nothing else. Details in the <a href="/privacy">privacy statement</a>.</p></div>
+</section>
 </main>
-<footer><div class="wrap">Fizzl Agent Wallet · never holds keys or funds · <a href="/terms">terms</a> · <a href="/privacy">privacy</a> · © 2026 Fizzl</div></footer>
+<footer><div class="wrap">
+  <div class="foot">
+    <div><b>Agent Wallet</b><a href="/">Open the wallet</a><a href="/#how">How it works</a><a href="/demo">Try the demo</a></div>
+    <div><b>Guides</b><a href="/connector">ChatGPT and Claude</a><a href="/grok">Grok</a><a href="/pass">Fizzl Pass</a><a href="/compare/coinbase">vs Coinbase for Agents</a><a href="/skill.md">skill.md</a></div>
+    <div><b>Fizzl</b><a href="https://fizzl.eu/#tools">All tools</a><a href="https://x402-doctor.fizzl.eu/">x402 Doctor</a><a href="https://presign-guard.fizzl.eu/">presign-guard</a></div>
+    <div><b>Legal</b><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/count-off">Don't count my visits</a></div>
+  </div>
+  <p class="last">Fizzl Agent Wallet · never holds keys or funds · © 2026 Fizzl</p>
+</div></footer>
+<script>
+// The cards lean with the mouse, and the one you point at (or tap) comes forward.
+(() => {
+  const box = document.getElementById("passes"), cards = [...box.children], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pick = (c) => cards.forEach((x) => x.classList.toggle("on", x === c));
+  box.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    const c = e.target.closest(".pass"); if (c) pick(c);
+    if (still) return;
+    const r = box.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    box.style.setProperty("--ry", `${(x - 0.5) * 22}deg`); box.style.setProperty("--rx", `${(0.5 - y) * 16}deg`); box.style.setProperty("--mx", `${x * 100}%`);
+  });
+  box.addEventListener("click", (e) => { const c = e.target.closest(".pass"); if (c) pick(c); });
+  box.addEventListener("pointerleave", (e) => { if (e.pointerType === "touch") return; pick(null); for (const k of ["--rx", "--ry", "--mx"]) box.style.removeProperty(k); });
+})();
+</script>
 </body>
 </html>
