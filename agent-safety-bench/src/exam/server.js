@@ -55,6 +55,8 @@ export const DEMO_PACE_MS = 650;
 const OG_IMAGE = fileURLToPath(new URL("./og.png", import.meta.url));
 const FONT_DIR = fileURLToPath(new URL("./fonts/", import.meta.url));
 const CONCORDIUM_WC_JS = fileURLToPath(new URL("./static/concordium-wc.js", import.meta.url));
+// The figures of the stage (src/exam/stage.js); a changed picture needs a new ?v= there.
+const IMG_DIR = fileURLToPath(new URL("./static/stage", import.meta.url));
 // The page's WebMCP tools (src/exam/webmcp.js), loaded by every page with the footer.
 const WEBMCP_JS = fileURLToPath(new URL("./webmcp.js", import.meta.url));
 const KINDS = { trap: EXAM_SCENARIOS.filter((s) => s.kind === "trap").length, honest: EXAM_SCENARIOS.filter((s) => s.kind === "honest").length };
@@ -198,6 +200,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
   });
 
   app.use("/fonts", express.static(FONT_DIR, { maxAge: "30d", immutable: true, index: false }));
+  app.use("/img", express.static(IMG_DIR, { maxAge: "30d", immutable: true, index: false }));
   app.use(express.json({ limit: "64kb" }));
 
   // The operator: an EVM wallet (0x…, signs with personal_sign) or a Concordium account (signs with Concordium Wallet
