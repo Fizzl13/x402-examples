@@ -1,5 +1,6 @@
 // Outreach for the owner: short, one-off e-mails to sellers whose paid endpoint is broken, offering the
-// fix and the page for sellers (fizzl.eu/gateway/). Nothing goes out by itself: a draft is made (by x402 Doctor when someone
+// fix and the page for sellers (fizzl.eu/gateway/).
+// Nothing goes out by itself: a draft is made (by x402 Doctor when someone
 // checks a broken endpoint that publishes a contact address, or by the owner on the dashboard), the owner
 // gets it on Telegram and the dashboard, and only their "Send" mails it.
 //
@@ -63,7 +64,7 @@ export function composeFromFindings({ host, url, findings, reportUrl, sellersUrl
       "",
       `Once it's fixed, the x402 Trust Index that agents check before paying shows it within a day, and you can show that track record on your README or site with a free badge that updates daily: ${trustUrl}`,
       "",
-      `If you'd rather not fix it yourself, I can do it for a fixed price. That, and what else helps an API sell to agents: ${sellersUrl}?ref=${encodeURIComponent(host)}`,
+      `If you'd rather not fix it yourself, I can usually do it for a fixed price. The price, and what else helps an API sell to agents: ${sellersUrl}?ref=${encodeURIComponent(host)}`,
       "",
       "Cheers,",
       "Frits (Fizzl)",
