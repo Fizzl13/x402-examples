@@ -37,6 +37,7 @@ protocol 10) through `@concordium/web-sdk` 12.
 | `GET /checkout` | Fizzl Checkout, an installable app (PWA) for sellers: make a pay link and its QR code (a title, a price in euro or CCD, your account, and what the buyer must prove: 18 or older, living in the EU, …), and see what was paid. With `CHECKOUT_SECRET` (see `checkout/`) |
 | `GET /c/<id>` | a Checkout pay link: for a person the pay page (prove with the Concordium app or Concordium Wallet for Web, then pay, the fee sponsored); for an agent the same link is a plain x402 endpoint (402 with `extra.buyerProof`, 200 once paid) |
 | `GET /` | a page for people: what it is, its live state, and the 402 option a seller adds |
+| `GET /site/<file>` | the style, fonts and pictures of the pages (`site/`, put around each page by `src/site.js`); nothing is loaded from third parties for the look. Pages, styles and scripts go out with gzip (`src/gzip.js`), JSON as it was |
 
 What `/verify` checks: one plain transfer of exactly `amount` of `asset` to `payTo`; this facilitator as sole sponsor;
 the buyer's signature against its on-chain keys; the buyer's next nonce; an expiry within `maxTimeoutSeconds`; no

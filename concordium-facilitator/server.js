@@ -75,6 +75,7 @@ import { createStats, statsAccounts } from './src/stats.js';
 import { readFileSync } from 'node:fs';
 import { loadBadgeCards } from './src/badge-cards.js';
 import { withWebGuard } from './src/web-guard.js';
+import { withGzip } from './src/gzip.js';
 
 const env = process.env;
 const network = env.CONCORDIUM_NETWORK?.trim() || 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -207,5 +208,6 @@ if (env.CHECKOUT?.trim() !== 'off' && (env.CHECKOUT_SECRET?.trim().length ?? 0) 
 // Security headers on every response, and browsers on the platform's default address (*.up.railway.app) sent to
 // CANONICAL_URL (e.g. https://checkout.fizzl.eu); programs and the pinned agent cards keep working there
 // (src/web-guard.js). Last, so it covers /mandate and Checkout too. SECURITY_HEADERS=off drops the headers.
+withGzip(app);
 withWebGuard(app, { canonical: env.CANONICAL_URL?.trim() || null, headers: env.SECURITY_HEADERS?.trim() !== 'off' });
 app.listen(Number(env.PORT || 10000), () => console.log(`[facilitator] ${network}, sponsor ${sponsor}, port ${env.PORT || 10000}`));

@@ -2,38 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Exam credentials</title>
-<style>
-  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #0b1110; color: #e8f0ee; }
-  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { font-size: 24px; margin: 0 0 6px; }
-  h2 { font-size: 17px; margin: 0 0 6px; }
-  p { margin: 6px 0; }
-  .card { border: 1px solid #234; border-radius: 12px; padding: 14px 16px; margin: 14px 0; background: #101a18; }
-  .card.done { border-color: #2a6; }
-  button { font: inherit; padding: 10px 18px; border-radius: 999px; border: 0; background: #5ef0b4; color: #04120c; font-weight: 600; cursor: pointer; }
-  button.kill { background: #ff7a7a; color: #1a0505; }
-  button.ghost { background: #1d3a31; color: #5ef0b4; }
-  button:disabled { opacity: .45; cursor: default; }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-  .v { font: 13px/1.4 ui-monospace, monospace; word-break: break-all; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; }
-  dt { color: #8aa; } dd { margin: 0; min-width: 0; word-break: break-all; }
-  ul.q { list-style: none; padding: 0; margin: 6px 0; } ul.q li { padding: 6px 0; border-top: 1px solid #1d2b28; }
-  #log { font: 12.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; background: #050908; border-radius: 10px; padding: 10px 12px; max-height: 260px; overflow: auto; }
-  .ok { color: #5ef0b4; } .bad { color: #ff7a7a; } .warn { color: #ffd166; } .dim { color: #8aa; }
-  a { color: #5ef0b4; }
-  [hidden] { display: none !important; }
-</style>
+<!--site-head-->
 </head>
-<body>
-<main>
+<body class="task">
+<!--site-top-->
+<main class="wrap" id="main">
+  <div class="open"><div>
   <h1>Fizzl exam credentials</h1>
   <p class="dim">Concordium <b id="net"></b>. An agent that passed the exam at exam.fizzl.eu gets a credential in
-    Fizzl's registry (Web3 ID, CIS-4), so it can show sellers it passed without them asking us. You approve each one
+    Fizzl's registry (Web3 ID, CIS-4), so it can show sellers it passed without them asking Fizzl. You approve each one
     in your wallet. The registry's issuer key lives only in this browser: keep its backup.</p>
+  </div><img src="{{site:diploma.webp}}" alt="" width="800" height="800" decoding="async"></div>
   <p class="dim">Concordium Wallet for Web (the browser extension), or the Concordium app on your phone where this
     facilitator has a sponsor (it pays the fee, you only approve). Creating the registry needs Wallet for Web.</p>
   <div id="wc"></div>
@@ -44,7 +26,7 @@
     <div class="row">
       <button id="bCreate" hidden>Create the registry</button>
       <button class="ghost" id="bBackup" hidden>Download the key backup</button>
-      <label class="ghost" style="cursor:pointer"><input type="file" id="fImport" accept="application/json" hidden><span class="dim" style="text-decoration:underline">Import a key backup</span></label>
+      <label class="file"><input type="file" id="fImport" accept="application/json" hidden><span class="dim">Import a key backup</span></label>
     </div>
   </div>
 
@@ -65,10 +47,10 @@
     <div class="row">
       <button class="ghost" id="bRk">Make my revocation key</button>
       <button class="ghost" id="bRkBackup" hidden>Download its backup</button>
-      <label style="cursor:pointer"><input type="file" id="fRk" accept="application/json" hidden><span class="dim" style="text-decoration:underline">Import a revocation key</span></label>
+      <label class="file"><input type="file" id="fRk" accept="application/json" hidden><span class="dim">Import a revocation key</span></label>
     </div>
     <div class="row" id="brakeRow" hidden>
-      <input id="brakeHolder" placeholder="agent key (64 hex) to revoke" spellcheck="false" style="flex:1;min-width:0">
+      <input id="brakeHolder" placeholder="agent key (64 hex) to revoke" aria-label="Agent key to revoke, 64 hex characters" spellcheck="false" style="flex:1 1 260px;width:auto">
       <button class="kill" id="bBrake">Revoke with my key</button>
     </div>
   </div>
@@ -88,9 +70,10 @@
     <ul class="q" id="queue"><li class="dim">Loading…</li></ul>
   </div>
 
-  <h2 style="margin-top:18px">Log</h2>
+  <h2 style="margin-top:34px">Log</h2>
   <div id="log"></div>
 </main>
+<!--site-foot-->
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
