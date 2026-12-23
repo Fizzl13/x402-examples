@@ -402,6 +402,7 @@
   }
 
   async function deny() {
+    msg("");
     const r = await api("POST", `/connector/payments/${encodeURIComponent(id)}/deny`);
     if (r.agent) render(r); else msg(r.message || "That didn't work. Try again.", "bad");
   }

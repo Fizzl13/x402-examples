@@ -174,7 +174,7 @@
     msg(r.agent ? "" : r.message || "That didn't work.", r.agent ? "" : "warn");
     render(r.agent ? r : r.view ?? view);
   }
-  async function deny() { const r = await api("POST", `/connector/swaps/${encodeURIComponent(id)}/deny`); render(r.agent ? r : r.view ?? view); }
+  async function deny() { msg(""); const r = await api("POST", `/connector/swaps/${encodeURIComponent(id)}/deny`); render(r.agent ? r : r.view ?? view); }
   load();
 })();
 </script>

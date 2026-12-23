@@ -184,6 +184,12 @@ td:last-child, th:last-child { padding-right: 0; } td:first-child { color: var(-
 /* the answer to a press stays in sight: at the bottom on a phone, over the bar at the top on a wide screen, where it covers no button */
 .task main > .msg:not(:empty) { position: sticky; bottom: 12px; z-index: 5; padding: 12px 18px; border: 1px solid currentColor; border-radius: 16px; background: var(--ink-3); box-shadow: 0 12px 40px rgba(0,0,0,.6); }
 @media (min-width: 700px) { .task main > .msg:not(:empty) { position: fixed; top: 10px; bottom: auto; left: 50%; width: max-content; max-width: 640px; margin: 0; transform: translateX(-50%); } }
+/* a long answer (a wallet's own error) scrolls inside its box, and what gets the keyboard focus stays clear of it */
+.task main > .msg:not(:empty) { max-height: min(40vh, 150px); overflow-y: auto; }
+html:has(.task .msg:not(:empty)) { scroll-padding: 170px 0; }
+/* no room to lie over the page: zoomed in far, or on a phone with the wallet app links open. Then it is back below the text */
+@media (max-height: 340px) { .task main > .msg:not(:empty) { position: static; transform: none; width: auto; max-width: none; max-height: none; margin: 16px 0 0; } }
+@media (max-width: 699px) { .task main:has(#wcBaseBox:not(:empty), #wcSolBox:not(:empty), #wcBox:not(:empty), #wc:not(:empty)) > .msg:not(:empty) { position: static; } }
 .task .card { background: linear-gradient(160deg, rgba(14,40,37,.9), rgba(5,17,17,.96) 60%); border: 1px solid var(--line-2); border-radius: 24px; padding: clamp(18px, 3vw, 26px); margin: 18px 0; box-shadow: 0 30px 80px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08); }
 .card dl { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px 18px; margin: 0; font-size: 16px; line-height: 1.5; }
 .card dt { color: var(--soft); } .card dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
