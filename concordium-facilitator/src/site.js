@@ -28,8 +28,8 @@ for (const dir of ['', 'fonts/']) {
 export function siteFile(path, version = null) {
   const f = FILES.get(path);
   if (!f) return null;
-  const forever = version === f.hash || path.startsWith('/site/fonts/');
-  return { type: f.type, body: f.body, cache: forever ? 'public, max-age=31536000, immutable' : 'public, max-age=300' };
+  const cache = version === f.hash ? 'public, max-age=31536000, immutable' : path.startsWith('/site/fonts/') ? 'public, max-age=604800' : 'public, max-age=300';
+  return { type: f.type, body: f.body, cache };
 }
 /** The address of a file of site/ with its hash, so a changed file gets a new address by itself. */
 export const asset = (name) => {
@@ -78,7 +78,7 @@ export const foot = ({ site = {}, net = site.net }) => `<footer><div class="wrap
     <div><b>Concordium</b>${site.checkout ? '<a href="/checkout">Fizzl Checkout</a>' : ''}<a href="https://fizzl.eu/concordium/">Fizzl on Concordium</a><a href="https://fizzl.eu/concordium/proof/">Proof on chain</a></div>
     <div><b>Fizzl</b><a href="https://fizzl.eu/#tools">All tools</a><a href="https://fizzl.eu/gateway/">Get paid by AI agents</a><a href="https://fizzl.eu/terms/">Terms</a><a href="https://fizzl.eu/privacy/">Privacy</a></div>
   </div>
-  <p class="end">Fizzl facilitator for Concordium${net === 'testnet' ? ' · testnet only: no real funds move' : ''} · made by <a href="https://fizzl.eu">Fizzl</a> · © 2026</p>
+  <p class="end">Fizzl facilitator for Concordium${net === 'testnet' ? ' · testnet only: no real funds move' : ''} · made by <a href="https://fizzl.eu">Fizzl</a> · © ${new Date().getUTCFullYear()}</p>
 </div></footer>`;
 
 /** A 3D picture that belongs to the page's opening; decoration, so without a text of its own. */

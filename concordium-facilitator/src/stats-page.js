@@ -38,7 +38,7 @@ const BODY = `<section class="hero small">
   <div><h2>What Fizzl's own agent bought by itself</h2></div>
   <div class="main">
     <p>An agent with its own Concordium account buys x402 services in CCD, within a mandate its owner signed on a phone (most per payment, most per day, revocable). The facilitator checks the mandate before it sponsors the fee; over the limit, the agent refuses itself before anything is signed.</p>
-    <p><b>This agent is Fizzl's own, not outside use.</b> From 3 to 9 December 2026 it bought on a timer, five times a day, from sellers it found itself, through Fizzl Pay. The CCD amount follows the seller's price, Fizzl Pay's fee and the CCD rate, within its mandate. When a seller doesn't deliver, Fizzl Pay sends the CCD straight back, so CCD also flows back to the agent. The "from outside Fizzl" numbers leave its purchases out.</p>
+    <p><b>This agent is Fizzl's own, not outside use.</b> From 3 to 9 December 2026 it bought on a timer, five times a day, from sellers it found itself, through Fizzl Pay. The CCD amount follows the seller's price, Fizzl Pay's fee and the CCD rate, within its mandate, then 25 CCD a payment. When a seller doesn't deliver, Fizzl Pay sends the CCD straight back, so CCD also flows back to the agent. Most sponsored payments since 3 December are this agent's; the "from outside Fizzl" numbers leave them out.</p>
     <ul class="facts" id="agentTiles"></ul>
     <p class="note" id="agentNote" style="margin:14px 0 18px"></p>
     <details class="more"><summary>Its latest purchases</summary><div class="table"><table><thead><tr><th>Time (UTC)</th><th>Paid</th><th>To</th><th>Transaction</th></tr></thead><tbody id="agentRows"></tbody></table></div></details>
@@ -78,7 +78,8 @@ const SCRIPT = `<script>
     const box = $("bubbles");
     $("daySec").hidden = false;
     const list = [];
-    for (let t = Date.parse(fac.period.to + "T00:00:00Z"), i = 0; i < 30; i++) list.unshift(new Date(t - i * 864e5).toISOString().slice(0, 10));
+    // The whole period, its first day included: "30 days back" from now touches 31 dates.
+    for (let t = Date.parse(fac.period.from + "T00:00:00Z"); t <= Date.parse(fac.period.to + "T00:00:00Z"); t += 864e5) list.push(new Date(t).toISOString().slice(0, 10));
     const most = Math.max(...[...byDay.values()].map((d) => d.payments));
     let drawn = 0;
     const draw = () => {

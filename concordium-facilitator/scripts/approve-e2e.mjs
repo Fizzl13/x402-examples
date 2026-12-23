@@ -3,6 +3,7 @@
 // accepts it, and the JSON the page hands over passes the payment-time check (src/approval.js) for the same terms.
 //   node scripts/approve-e2e.mjs   (needs Playwright's Chromium)
 import http from 'node:http';
+import { siteFile } from '../src/site.js';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { AccountAddress, buildBasicAccountSigner, signMessage } from '@concordium/web-sdk';
@@ -21,7 +22,12 @@ const info = { accountAddress: AccountAddress.fromBase58(OWNER), accountThreshol
 const node = { accountInfo: async (a) => (a === OWNER ? info : null), grpc: {} };
 
 const handle = createMandateRoutes({ nodes: { testnet: () => node, mainnet: () => node } });
-const server = http.createServer((req, res) => handle(req, res, new URL(req.url, 'http://x').pathname));
+const server = http.createServer((req, res) => {
+  const path = new URL(req.url, 'http://x').pathname, f = siteFile(path);
+  if (!f) return handle(req, res, path);
+  res.writeHead(200, { 'content-type': f.type });
+  res.end(f.body);
+});
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch();

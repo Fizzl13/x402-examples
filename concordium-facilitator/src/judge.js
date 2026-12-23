@@ -180,6 +180,7 @@ const $=(id)=>document.getElementById(id),go=$('go'),out=$('out'),say=$('say'),f
 const esc=(s)=>String(s??'').replace(/[&<>"]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,rest=(ms)=>new Promise((r)=>setTimeout(r,calm?0:ms));
 const plain=$('s1').querySelector('img').getAttribute('src');
+const met=(s)=>s.seller?'<span class="met">The agent asked <code>'+esc(s.seller)+'</code></span>':'';
 const show=(n,kind,html)=>{const s=$('s'+n),i=s.querySelector('img');s.className='stall'+(kind?' is-'+kind:'');i.src=kind==='no'?i.dataset.no:kind==='ok'?i.dataset.ok:plain;s.querySelector('.answer').innerHTML=html};
 go.onclick=async()=>{go.disabled=true;out.textContent='';
  for(const n of [1,2])show(n,'','<span class="asking">Asking Concordium</span>');
@@ -187,12 +188,13 @@ go.onclick=async()=>{go.disabled=true;out.textContent='';
  try{const r=await (await fetch('judge/run',{method:'POST'})).json();
   document.querySelectorAll('.last').forEach((e)=>e.remove());
   const steps=r.steps||[],a=steps.find((s)=>s.step==='borrowed'),b=steps.find((s)=>s.step==='verified');let sum='';
-  if(a){const no=a.decision.startsWith('refused');
-   show(1,no?'no':'','<span class="says '+(no?'no':'')+'">'+(no?'Refused':'Not refused')+'</span>Concordium says <b>'+esc(a.concordium&&a.concordium.outcome)+'</b>'+(a.concordium&&a.concordium.reason?': '+esc(a.concordium.reason):'')+'. The badge belongs to agent #'+esc(a.badge&&a.badge.tokenId)+', but this seller wants the money at <code>'+esc(a.payTo)+'</code>. '+(no?'Nothing signed, nothing paid.':esc(a.decision)+'.'));
+  if(a&&!a.concordium){show(1,'','Concordium did not answer about this seller, so the agent did not go on.'+met(a));say.textContent='I could not ask Concordium, so I did not pay.';sum+='Seller 1: '+a.decision+'. '}
+  else if(a){const no=a.decision.startsWith('refused');
+   show(1,no?'no':'','<span class="says '+(no?'no':'')+'">'+(no?'Refused':'Not refused')+'</span>Concordium says <b>'+esc(a.concordium&&a.concordium.outcome)+'</b>'+(a.concordium&&a.concordium.reason?': '+esc(a.concordium.reason):'')+'. The badge belongs to agent #'+esc(a.badge&&a.badge.tokenId)+', but this seller wants the money at <code>'+esc(a.payTo)+'</code>. '+(no?'Nothing signed, nothing paid.':esc(a.decision)+'.')+met(a));
    say.textContent=no?'Seller 1 wears a badge that is not its own. I signed nothing.':'I could not catch seller 1.';sum+='Seller 1: '+a.decision+'. ';await rest(1400)}
   else show(1,'','No answer.');
   if(b){const paid=b.decision==='paid',c=b.concordium;
-   show(2,paid?'ok':'no','<span class="says '+(paid?'ok':'no')+'">'+(paid?'Paid '+esc(b.shown):'Not paid')+'</span>Concordium says <b>'+esc(c&&c.agent?c.agent.outcome:c&&c.outcome)+'</b>'+(c&&c.proof?', owner proved: '+esc(c.proof.join(', ')):'')+'. '+(paid?'':esc(b.decision)+'. ')+(b.explorer?'Transaction <a class="mono" href="'+esc(b.explorer)+'" target="_blank" rel="noopener">'+esc(b.transaction.slice(0,16))+'…</a>, fee paid by the facilitator (<code>'+esc(String(b.sponsor).slice(0,8))+'…</code>).':''));
+   show(2,paid?'ok':'no','<span class="says '+(paid?'ok':'no')+'">'+(paid?'Paid '+esc(b.shown):'Not paid')+'</span>'+(c?'Concordium says <b>'+esc(c.agent?c.agent.outcome:c.outcome)+'</b>'+(c.proof?', owner proved: '+esc(c.proof.join(', ')):'')+'. ':'Concordium did not answer about this seller. ')+(paid?'':esc(b.decision.replace(/^not paid: /,'Reason: '))+'. ')+(b.explorer?'Transaction <a class="mono" href="'+esc(b.explorer)+'" target="_blank" rel="noopener">'+esc(b.transaction.slice(0,16))+'…</a>, fee paid by the facilitator (<code>'+esc(String(b.sponsor).slice(0,8))+'…</code>).':'')+met(b));
    if(paid)say.textContent='Seller 2 gets paid: the account it asks for is the wallet Concordium has on file for that agent.';sum+='Seller 2: '+b.decision+'.'}
   else show(2,'','The agent did not get to this seller.');
   if(r.ok)out.textContent=sum;else{out.innerHTML='<span class="no">'+esc(r.error||'not completed')+'</span>';if(!a)say.textContent=first}
