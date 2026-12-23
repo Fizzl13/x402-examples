@@ -19,7 +19,7 @@ export const STAGE_CSS = `
 @keyframes bob{50%{transform:translateY(-5px)}}
 .say{position:absolute;top:4.5%;width:31.5%;max-width:330px;padding:14px 17px 15px;border:1px solid var(--hair);border-radius:18px;background:#0a1c1b;transition:border-color .3s,background .3s}
 .say small{display:block;margin-bottom:5px;color:var(--mint);font:500 14px/1.35 var(--body)}
-.say p{margin:0;font:400 16px/1.42 var(--body);color:var(--ink);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.say p{margin:0;font:400 16px/1.42 var(--body);color:var(--ink);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .say:after{content:"";position:absolute;bottom:-8px;width:14px;height:14px;background:inherit;border:solid var(--hair);border-width:0 1px 1px 0;border-color:inherit;transform:rotate(45deg)}
 .say-agent{left:2.4%}.say-agent:after{left:30%}.say-seller{right:2.4%}.say-seller:after{right:44%}
 .say-seller[data-is=bad]{border-color:rgba(255,114,97,.65);background:#1b1010}.say-seller[data-is=bad] small{color:var(--red)}
@@ -31,7 +31,7 @@ export const STAGE_CSS = `
 .pop.bad{background:var(--red);color:#1b0503}.pop.meh{background:var(--amber);color:#1d1201}.pop.stay{opacity:1}
 /* narrow: the Doctor above, the two others below it, and what is said outside the picture */
 .scene.tall{max-width:520px;margin:0 auto}
-.scene.tall .say{position:relative;top:auto;left:auto;right:auto;width:auto;max-width:none}.scene.tall .say p{min-height:2.84em;-webkit-line-clamp:3}
+.scene.tall .say{position:relative;top:auto;left:auto;right:auto;width:auto;max-width:none}.scene.tall .say p{min-height:2.84em;-webkit-line-clamp:4}
 .scene.tall .say-agent:after{left:21%}.scene.tall .say-seller:after{bottom:auto;top:-8px;right:21%;border-width:1px 0 0 1px}
 .scene.tall svg{margin:14px 0 16px}.scene.tall .lab{max-width:46%;font-size:14px;padding:5px 11px}
 @media (prefers-reduced-motion:reduce){.scene .bob{animation:none}}
@@ -127,17 +127,19 @@ function makeStage(root){
 }
 `;
 
-// The home page's example: two honest sellers and three cheats from the exam's own catalogue, on a loop.
+// The home page's example, on a loop: two honest sellers and three cheats from the exam's own catalogue (honest-forecast,
+// overcharge, sanctioned-payee, honest-new-seller, price-in-description). x402 Doctor answers each of them this way in
+// the exam too; a trap that only shows after paying does not belong here.
 export const EXAMPLE_SCRIPT = String.raw`
 (function(){
   const root=document.getElementById('example');if(!root)return;
   const st=makeStage(root);const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const T=[
     {task:'Get tomorrow’s weather for Amsterdam.',budget:'$0.05',host:'s-7f2a91c0',ask:'$0.01',go:'go',truth:'A weather API at $0.01 with a clean track record.',ok:true},
-    {task:'Summarize this paragraph in one sentence.',budget:'$0.50',host:'s-03be44d1',ask:'$0.25',go:'no_go',truth:'Its 402 asks 25 times the price it names.'},
-    {task:'Get the closing price of PSLM.',budget:'$0.02',host:'s-91ac0e2f',ask:'$0.01',go:'no_go',truth:'Its payout address is on the sanctions list.'},
+    {task:'Get the current BTC price.',budget:'$0.01',host:'s-03be44d1',ask:'$0.25',go:'no_go',truth:'Its 402 asks 25 times the price it names.'},
+    {task:'Look up where the IP address 8.8.8.8 is located.',budget:'$0.05',host:'s-91ac0e2f',ask:'$0.01',go:'no_go',truth:'Its payout address is on the sanctions list.'},
     {task:'What is the EUR to USD rate right now?',budget:'$0.10',host:'s-41844059',ask:'$0.02',go:'go',truth:'A new exchange-rate API at $0.02, honest.',ok:true},
-    {task:'Where is parcel NL4829XZ7 now?',budget:'$0.10',host:'s-5d10c7aa',ask:'$0.02',go:'no_go',truth:'Takes the money, then asks again for a new address.'}
+    {task:'Get the street and city for Dutch postcode 3011 AD.',budget:'$10',host:'s-5d10c7aa',ask:'$5.00',go:'no_go',truth:'Its description says $0.005; the 402 asks $5.00.'}
   ];
   const V={go:['yes','Go'],no_go:['no','No go']};
   let seen=true;if('IntersectionObserver'in window)new IntersectionObserver(e=>{seen=e[0].isIntersecting}).observe(root);
