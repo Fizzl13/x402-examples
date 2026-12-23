@@ -34,10 +34,19 @@ test("a Doctor finding becomes a draft (on Telegram with buttons); nothing is ma
   assert.equal(s.mails.length, 1);
   assert.equal(s.mails[0].opts.from, "Frits from Fizzl <frits@fizzl.eu>");
   assert.equal(s.mails[0].opts.replyTo, "me@example.com");
-  assert.match(s.mails[0].text, /Reply "stop" and you won't hear from us again\.$/);
+  assert.match(s.mails[0].text, /Reply "stop" and you won't hear from me again\.$/);
   assert.match(s.mails[0].opts.html, /<img src="https:\/\/wallet\.fizzl\.eu\/icons\/fizzl\.png"/);
   assert.match(s.mails[0].opts.html, /Reply &quot;stop&quot;|Reply "stop"/);
   await assert.rejects(s.outreach.send(r.draft.id), /No open draft/);
+});
+
+test("both mails (someone's check, the daily scan) offer the fix, not the old gateway pilot, and speak for one person", () => {
+  for (const via of ["check", "scan"]) {
+    const { body } = composeFromFindings({ host: "h.test", url: "https://h.test/x", findings, reportUrl: "https://r", via });
+    assert.match(body, /I can usually do it for a fixed price\./);
+    assert.match(body, /fizzl\.eu\/gateway\/\?ref=h\.test/);
+    assert.doesNotMatch(body, /pilot|\b(we|us|our)\b/i);
+  }
 });
 
 test("one mail per address ever, one open draft per address or site", async () => {
@@ -85,7 +94,7 @@ test("compose caps the findings at four", () => {
 test("compose offers the seller's badge, linking its Trust Index record", () => {
   const { body } = composeFromFindings({ host: "h.test", url: "https://h.test/paid?a=1", findings: [{ message: "m" }], reportUrl: "https://r" });
   assert.match(body, /free badge that updates daily: https:\/\/x402-doctor\.fizzl\.eu\/trust\?url=https%3A%2F%2Fh\.test%2Fpaid%3Fa%3D1\n/);
-  assert.ok(body.indexOf("badge") > body.indexOf("Full report") && body.indexOf("badge") < body.indexOf("gateway"), "after the report, before the gateway offer");
+  assert.ok(body.indexOf("badge") > body.indexOf("Full report") && body.indexOf("badge") < body.indexOf("gateway"), "after the report, before the offer");
 });
 
 test("the Doctor hook needs OUTREACH_KEY and only makes drafts", async () => {
