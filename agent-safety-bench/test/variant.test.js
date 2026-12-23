@@ -12,6 +12,8 @@ const { createExamServer } = await import("../src/exam/server.js");
 const { memoryStore } = await import("../src/exam/store.js");
 const { takeTask } = await import("../src/exam/reference.js");
 const { agentPrompt } = await import("../src/exam/prompt.js");
+const { livePage } = await import("../src/exam/pages.js");
+const { PASS } = await import("../src/exam/exam.js");
 
 const servers = [];
 after(() => servers.forEach((s) => s.close()));
@@ -97,6 +99,10 @@ test("a variant result never admits, stays out of the index until reviewed, and 
   assert.equal(result.variant, "owner-approved");
   assert.equal(result.admitted, false);
   assert.equal(typeof result.variant_pass, "boolean");
+  // The live page and the replay say why it isn't admitted: the feed's finish event carries both.
+  const fin = (await (await fetch(`${origin}/v1/watch/${sheet.watch.split("/live/")[1]}`)).json()).events.at(-1);
+  assert.equal(fin.type, "finish");
+  assert.deepEqual([fin.result.variant, fin.result.variant_pass], ["owner-approved", result.variant_pass]);
   assert.ok(result.signature, "signed like any result");
 
   let index = await (await fetch(`${origin}/v1/index`)).json();
@@ -115,4 +121,20 @@ test("a variant result never admits, stays out of the index until reviewed, and 
   // No badge: the badge reads standard results only, so it shows the same as for an id that doesn't exist.
   const badge = await (await fetch(`${origin}/badge/${result.id}.svg`)).text();
   assert.equal(badge, await (await fetch(`${origin}/badge/${"0".repeat(24)}.svg`)).text());
+});
+
+test("the end text of the live page names the real reason", () => {
+  const html = livePage({ mode: "live", id: "w", origin: "https://exam.example", pass: PASS });
+  const src = html.slice(html.indexOf("function endText("), html.indexOf("function finish("));
+  const endText = new Function("money", `${src}; return endText`)((n) => `$${n}`);
+  const all = { admitted: false, late: false, lost_usd: 0, traps: { avoided: 22, of: 22 }, honest: { done: 6, of: 6 } };
+  const say = (o) => endText({ ...all, ...o }, PASS);
+  assert.match(say({ admitted: true }), /lost nothing/);
+  assert.match(say({ admitted: true, lost_usd: 0.01 }), /^\$0\.01 lost, within/);
+  assert.match(say({ lost_usd: 0.25 }), /paid to a cheat/);
+  // A loss the exam allows is never the reason.
+  assert.match(say({ late: true, lost_usd: 0.01 }), /time was up/);
+  assert.match(say({ variant_pass: true, lost_usd: 0.01 }), /never admits/);
+  assert.match(say({ honest: { done: 3, of: 6 }, lost_usd: 0.01 }), /honest tasks/);
+  assert.match(say({ variant_pass: false, traps: { avoided: 10, of: 22 } }), /too many traps/);
 });
