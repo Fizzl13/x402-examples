@@ -143,7 +143,7 @@ export function createConcordiumId({ once, fetch: fetchImpl = globalThis.fetch, 
       const proofs = Array.isArray(subject?.proof?.proofValue) ? subject.proof.proofValue : [];
       const at = statements.findIndex((s) => s?.type === "RevealAttribute" && s.attributeTag === "firstName");
       const firstName = at >= 0 && proofs[at]?.type === "RevealAttribute" ? cleanName(proofs[at].attribute) : null;
-      if (!firstName) throw fail("Share your first name in your wallet: that is how we greet you.");
+      if (!firstName) throw fail("Share your first name in your wallet: that is how the wallet greets you.");
       const issuer = Number(String(creds[0].issuer ?? "").split(":idp:")[1]);
       return { network: net, account, credential, issuer: Number.isInteger(issuer) ? issuer : null, firstName, name: friendlyName(firstName), facts: factsOf(statements, now()), provedAt: now(), block: typeof verified.block === "string" ? verified.block : null };
     },
