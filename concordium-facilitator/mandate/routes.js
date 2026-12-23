@@ -33,6 +33,7 @@ import fs from 'node:fs';
 import { REGISTRY_MODULE, REGISTRY_CONTRACT, credentialSchema, createExamLookup, createMandateCheck, issuerWithNode, presentMandate, registryWithNode, revokeParameter } from '../src/mandate.js';
 import { buyerChallengeFor, createBuyerProofCheck } from '../src/proof.js';
 import { createApprovalCheck } from '../src/approval.js';
+import { dress } from '../src/site.js';
 
 const file = (name) => fs.readFileSync(new URL(name, import.meta.url));
 const PAGE = file('./page.html');
@@ -66,11 +67,13 @@ const readJson = (req, max = 256_000) => new Promise((resolve, reject) => {
 // nodes: { testnet: () => node, mainnet: () => node } (created when first used). checkOf(net) and outcome(node, hash)
 // can be given to test the page against a stand-in chain (scripts/mandate-e2e.mjs).
 // sponsors: { mainnet?: { address, signer }, testnet?: … } for the phone kill switch; walletConnect: a Reown project id.
-export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo = DEMO_PAY_TO, checkOf: checkFor = null, outcome = outcomeOf, sponsors = {}, walletConnect = '', registryOf = registryWithNode, issuerOf = issuerWithNode, ownerProofOf = null, schemaOf = null, now = () => Date.now() }) {
+export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo = DEMO_PAY_TO, checkOf: checkFor = null, outcome = outcomeOf, sponsors = {}, walletConnect = '', registryOf = registryWithNode, issuerOf = issuerWithNode, ownerProofOf = null, schemaOf = null, site = {}, now = () => Date.now() }) {
   const base = PAGE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '').replace('__PHONE_NETS__', Object.keys(sponsors).filter((k) => sponsors[k]).join(','));
-  const approvePage = (n) => Buffer.from(APPROVE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '').replace('<b id="net"></b>', `<b id="net">${n}</b>`));
+  // The bars, style and footer are added per request: the menu depends on what else this service has (src/site.js).
+  const dressed = (html, n) => dress(html, { here: 'mandate', site: { mandate: true, ...site }, net: n });
+  const approvePage = (n) => dressed(APPROVE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '').replace('<b id="net"></b>', `<b id="net">${n}</b>`), n);
   // The network is in the HTML itself, so the page names it before (or without) its script.
-  const pages = Object.fromEntries(['testnet', 'mainnet'].map((n) => [n, Buffer.from(base.replace('<b id="net"></b>', `<b id="net">${n}</b>`).replace('<span id="net2"></span>', `<span id="net2">${n}</span>`))]));
+  const pages = Object.fromEntries(['testnet', 'mainnet'].map((n) => [n, base.replace('<b id="net"></b>', `<b id="net">${n}</b>`).replace('<span id="net2"></span>', `<span id="net2">${n}</span>`)]));
   let sponsoredDay = '', sponsoredCount = 0, initDay = '', initCount = 0;
   const initFor = new Set();
   const proofChecks = {};
@@ -97,7 +100,8 @@ export function createMandateRoutes({ nodes, fetchImpl = globalThis.fetch, payTo
     try {
       if (req.method === 'GET' && (path === '/mandate' || path === '/mandate/')) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'", 'x-robots-tag': 'noindex' });
-        return res.end(pages[u.searchParams.get('net') === 'mainnet' ? 'mainnet' : 'testnet']);
+        const n = u.searchParams.get('net') === 'mainnet' ? 'mainnet' : 'testnet';
+        return res.end(dressed(pages[n], n));
       }
       if (req.method === 'GET' && (path === '/mandate/approve' || path === '/mandate/approve/')) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'", 'x-robots-tag': 'noindex' });
@@ -303,7 +307,8 @@ export async function outcomeOf(node, hash) {
 // withMandatePage(app, { nodes, walletConnect, sponsors }): GET /mandate and its routes in front of the facilitator's
 // own (the same http server). nodes: { testnet: () => node, mainnet: () => node }.
 export function withMandatePage(app, options) {
-  const mandate = createMandateRoutes(options);
+  if (app.fizzlSite) app.fizzlSite.mandate = true; // in the pages' menu (src/site.js)
+  const mandate = createMandateRoutes({ site: app.fizzlSite, ...options });
   const [handler] = app.listeners('request');
   app.removeAllListeners('request');
   app.on('request', (req, res) => {

@@ -21,6 +21,7 @@ import {
   createExamCredentials, createExamResults, credentialWithNode, parseRegistry,
 } from '../src/exam-credential.js';
 import { prepareRevokeOther } from '../src/exam-auto.js';
+import { dress } from '../src/site.js';
 
 const PAGE = fs.readFileSync(new URL('./page.html', import.meta.url));
 const send = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -43,8 +44,8 @@ export function createOwnerReport({ key, url = 'https://wallet.fizzl.eu/hooks/ow
 // Options: nodes { testnet: () => node, mainnet: () => node }; registries { testnet?, mainnet? } ({index, subindex});
 // publicUrl (this service's https address, for the link in Frits's message); notify; file (the store's JSON file).
 // For tests: results, credentialOf, globalOf, ccdVerify, checkOf(net), issuerKeyOf(net).
-export function createExamCredentialRoutes({ nodes, registries = {}, accepted = null, autos = {}, autoPerDay = 10, publicUrl = null, walletConnect = '', notify = async () => {}, file = null, fetchImpl = globalThis.fetch, results = createExamResults({ fetchImpl }), credentialOf = null, globalOf = null, ccdVerify = null, checkOf = null, issuerKeyOf = null, now = () => Date.now() }) {
-  const page = Buffer.from(PAGE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : ''));
+export function createExamCredentialRoutes({ nodes, registries = {}, accepted = null, autos = {}, autoPerDay = 10, publicUrl = null, walletConnect = '', notify = async () => {}, file = null, fetchImpl = globalThis.fetch, results = createExamResults({ fetchImpl }), credentialOf = null, globalOf = null, ccdVerify = null, checkOf = null, issuerKeyOf = null, site = {}, now = () => Date.now() }) {
+  const base = PAGE.toString('utf8').replace('__WALLETCONNECT__', /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '');
   const globals = new Map();
   const global = globalOf ?? ((n) => {
     if (!globals.has(n)) globals.set(n, nodes[n]().grpc.getCryptographicParameters().catch((err) => { globals.delete(n); throw err; }));
@@ -89,7 +90,7 @@ export function createExamCredentialRoutes({ nodes, registries = {}, accepted = 
     try {
       if (req.method === 'GET' && (path === '/exam-credential' || path === '/exam-credential/')) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'", 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer' });
-        return res.end(page);
+        return res.end(dress(base, { site, net: u.searchParams.get('net') === 'mainnet' ? 'mainnet' : 'testnet' }));
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && path === '/exam-credential/schema.json') {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' });
@@ -158,7 +159,7 @@ export function createExamCredentialRoutes({ nodes, registries = {}, accepted = 
 
 // withExamCredentials(app, options): /exam-credential and its routes in front of the facilitator's own.
 export function withExamCredentials(app, options) {
-  const exams = createExamCredentialRoutes(options);
+  const exams = createExamCredentialRoutes({ site: app.fizzlSite, ...options });
   const [handler] = app.listeners('request');
   app.removeAllListeners('request');
   app.on('request', (req, res) => {

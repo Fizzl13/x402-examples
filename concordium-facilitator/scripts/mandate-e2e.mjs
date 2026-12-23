@@ -6,6 +6,7 @@
 //
 //   node scripts/mandate-e2e.mjs        (from concordium-facilitator/; needs Playwright's Chromium)
 import http from 'node:http';
+import { siteFile } from '../src/site.js';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
@@ -65,7 +66,7 @@ const checkOf = () => createMandateCheck({
   exam: async (id) => ({ id, valid: true, admitted: true, score: 94 }),
 });
 
-const server = withMandatePage(http.createServer((req, res) => { res.writeHead(404); res.end(); }), {
+const server = withMandatePage(http.createServer((req, res) => { const f = siteFile(new URL(req.url, 'http://x').pathname); res.writeHead(f ? 200 : 404, f ? { 'content-type': f.type } : {}); res.end(f?.body); }), {
   nodes: { testnet: () => node, mainnet: () => node },
   checkOf, outcome: async (_n, hash) => txs.get(hash) ?? { final: false },
 });

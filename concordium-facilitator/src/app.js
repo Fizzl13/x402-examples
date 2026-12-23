@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment } from './scheme.js';
 import { page } from './page.js';
+import { siteFile } from './site.js';
 import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
@@ -55,6 +56,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   let day = '', settled = 0;
   const used = createUsedSet({ now }); // submitted transactions that already paid for a request (in memory)
   const droppedAnswers = createDroppedAnswers({ now }); // /demo/paid-dropped (src/dropped.js)
+  // What the pages' menu shows (src/site.js); withMandatePage and withCheckout switch theirs on (server.fizzlSite).
+  const site = { net: chainName(network) ?? 'mainnet', stats: Boolean(stats), transactions: Boolean(explorer), judge: false, mandate: false, checkout: false };
   const startedAt = now(); // ...so one that landed before this start may have paid already: refused
   // POST /refund/send (src/refund-send.js): a seller paid into REFUND_ACCOUNT that could not deliver sends the CCD back.
   const refunder = refund ? createRefunder({ config: refund, network, sponsor, sponsorSigner, node, used, notBefore: startedAt, now, log }) : null;
@@ -258,6 +261,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
 
   // The judge's run (src/judge.js): testnet, with the demo seller and a testnet buyer key of this service's own.
   const judge = judgeKey && demo && identity ? createJudge({ network, node, identity, buyer: judgeKey.buyer, signer: judgeKey.signer, sponsor, demo, settle: (r, p, url) => settleOne(r, p, url), now, ...(judgeKey.fetchImpl ? { fetchImpl: judgeKey.fetchImpl } : {}) }) : null;
+  site.judge = Boolean(judge);
 
   // The sponsor-first payload: the buyer's wallet already sent the transaction /prepare signed. Nothing is submitted
   // here; the transaction is checked on chain and used for at most one request.
@@ -372,12 +376,18 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const wait = limits ? limits(req, /^\/transactions\/[^/]+$/.test(path) ? '/transactions/:tx' : /^\/delivery\/[^/]+$/.test(path) ? '/delivery/:tx' : path) : null;
     if (wait) return tooMany(res, wait, req);
     try {
+      if (req.method === 'GET' && path.startsWith('/site/')) {
+        const f = siteFile(path, new URL(req.url, 'http://x').searchParams.get('v'));
+        if (!f) return json(res, 404, { error: 'not found' });
+        res.writeHead(200, { 'content-type': f.type, 'cache-control': f.cache });
+        return res.end(f.body);
+      }
       // The overview also at /facilitator, for a host whose root is another page (checkout.fizzl.eu shows Checkout).
       if (req.method === 'GET' && (path === '/' || path === '/facilitator')) {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
         const onChain = history ? await history.get().catch(() => null) : null;
-        const html = page({ network, sponsor, settledToday: settledToday(), dailyLimit, sellersOnly: !!allowed, base: host ? `${proto}://${host}` : '', history: onChain, identityMode: identity ? identityMode : 'off', demo: Boolean(demo), buyerProof: Boolean(buyerProof), statement: Boolean(statement), feeCredit: feeCredit ? { freePerDay: feeCredit.freePerDay } : null, operator: operator ? operatorBlock((publicUrl || (host ? `${proto}://${host}` : '')).replace(/\/+$/, '')) : null });
+        const html = page({ network, sponsor, settledToday: settledToday(), dailyLimit, sellersOnly: !!allowed, base: host ? `${proto}://${host}` : '', history: onChain, identityMode: identity ? identityMode : 'off', demo: Boolean(demo), buyerProof: Boolean(buyerProof), statement: Boolean(statement), feeCredit: feeCredit ? { freePerDay: feeCredit.freePerDay } : null, operator: operator ? operatorBlock((publicUrl || (host ? `${proto}://${host}` : '')).replace(/\/+$/, '')) : null, site });
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         return res.end(html);
       }
@@ -421,7 +431,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const accept = String(req.headers.accept || '');
         if (path !== '/stats.json' && /text\/html/.test(accept) && !/application\/json/.test(accept.split(',')[0])) {
           res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', vary: 'Accept' });
-          return res.end(statsPage(chainName(network)));
+          return res.end(statsPage(chainName(network), site));
         }
         const s = await stats.get().catch(() => null);
         return json(res, s ? 200 : 503, s ?? { error: 'the chain could not be read just now' }, { ...OPEN, vary: 'Accept' });
@@ -445,7 +455,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           return json(res, 200, { ...ans, transactions }, OPEN);
         }
         res.writeHead(ans ? 200 : 503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
-        return res.end(explorerPage(ans ?? { network, sponsor, q }, ans ? {} : { error: 'The chain could not be read just now. Try again in a minute.' }));
+        return res.end(explorerPage(ans ?? { network, sponsor, q }, { site, ...(ans ? {} : { error: 'The chain could not be read just now. Try again in a minute.' }) }));
       }
       // One transaction (src/explorer-page.js transactionPage): its memo, receipt fingerprint and the payee's identity.
       if (explorer && req.method === 'GET' && /^\/transactions\/[^/]+$/.test(path)) {
@@ -453,12 +463,12 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const data = await explorer.get().catch(() => null);
         if (!data) {
           res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
-          return res.end(explorerPage({ network, sponsor, q: '' }, { error: 'The chain could not be read just now. Try again in a minute.' }));
+          return res.end(explorerPage({ network, sponsor, q: '' }, { site, error: 'The chain could not be read just now. Try again in a minute.' }));
         }
         const row = findTx(data, hash);
         const id = row?.to && identity ? await Promise.race([identity.check({ resourceUrl: null, payTo: row.to }), new Promise((r) => setTimeout(() => r(null), 8000))]).catch(() => null) : undefined;
         res.writeHead(row ? 200 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
-        return res.end(transactionPage(network, row, { identity: id, notFound: row ? null : hash }));
+        return res.end(transactionPage(network, row, { site, identity: id, notFound: row ? null : hash }));
       }
       // What was delivered for one payment (src/delivery.js): Fizzl Pay's proof, for a payment this facilitator settled.
       if (delivery && req.method === 'GET' && /^\/delivery\/[^/]+$/.test(path)) {
@@ -549,7 +559,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         const proto = req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https';
         const last = await judge.lastRun((publicUrl || `${proto}://${host}`).replace(/\/+$/, '')).catch(() => null);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        return res.end(judgePage(last));
+        return res.end(judgePage(last, site));
       }
       if (judge && req.method === 'POST' && path === '/judge/run') {
         const host = String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '');
@@ -640,5 +650,6 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     }
   });
   server.settleOne = settleOne;
+  server.fizzlSite = site;
   return server;
 }

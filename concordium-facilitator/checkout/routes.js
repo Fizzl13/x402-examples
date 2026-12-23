@@ -13,12 +13,13 @@ import { buyerChallengeFor, buyerRequirementsInfo, paymentError, BUYER_PROOF_EXT
 import { authorizationOf } from '../src/approval.js';
 import { sponsoredPayment, WALLET_PROXY } from '../src/history.js';
 import { createRouteLimits, tooMany } from '../src/limits.js';
+import { dress } from '../src/site.js';
 import { CheckoutError, FACT_WORDS, amountsFor, createRate, normalise, readCheckout, requirementsFor, signCheckout, statementsFor, tokenText, TOKEN_ID_RE } from './checkout.js';
 
 const file = (name) => fs.readFileSync(new URL(name, import.meta.url));
-const PAGE = file('./page.html').toString('utf8');
+const PAGE = dress(file('./page.html').toString('utf8'));
 // Fizzl Pay's "Try it" page (30 Nov 2026): a person pays a Fizzl Pay quote in CCD from the Concordium app.
-const FIZZL_PAY_PAGE = file('./fizzl-pay.html').toString('utf8');
+const FIZZL_PAY_PAGE = dress(file('./fizzl-pay.html').toString('utf8'));
 const FIZZL_PAY_EXAMPLES = [['BTC signal', 'BTC-USDT'], ['ETH signal', 'ETH-USDT'], ['SOL signal', 'SOL-USDT'], ['XRP signal', 'XRP-USDT']]
   .map(([label, pair]) => ({ label, url: `https://ichimoku-signal.fizzl.eu/signal/${pair}` }));
 const ASSETS = {
@@ -235,6 +236,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
 
 // Mounts the checkout on the facilitator's server (src/app.js createApp), before its own routes.
 export function withCheckout(app, options) {
+  if (app.fizzlSite) app.fizzlSite.checkout = true; // the button in the pages' bar (src/site.js)
   const checkout = createCheckoutRoutes({ settle: app.settleOne, ...options });
   const [handler] = app.listeners('request');
   app.removeAllListeners('request');
