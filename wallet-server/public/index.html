@@ -580,6 +580,8 @@ h1 span, h2 span, h1 em { color: var(--mint); font-style: normal; }
 .outlinks a:hover { color: var(--text); background: rgba(97,245,195,.1); }
 body:has(#loginView:not([hidden])) .outlinks { display: flex; }
 body:has(#loginView:not([hidden])) #live { display: none; }
+/* Until the page knows whether you are signed in, the footer keeps out of the way instead of jumping down later. */
+body:has(#loginView[hidden]):has(#app[hidden]) footer { visibility: hidden; }
 #compare, #faq { scroll-margin-top: 90px; }
 @media (max-width: 820px) { .outlinks a:not(:last-child) { display: none; } }
 /* the page before signing in: what the wallet does, next to the way in */
@@ -1515,10 +1517,17 @@ footer { font-size: 14px; line-height: 1.9; }
     };
   }
 
+  let configAsked = null;
+  function config() { // asked once; again after a failure
+    configAsked ??= fetch("/api/config").then((r) => r.json()).catch((err) => { configAsked = null; throw err; });
+    return configAsked;
+  }
   function showLogin() {
     if (pendingWatch) { $("#watchHint").hidden = false; $("#watchHint").innerHTML = `Sign in with your wallet to watch <b style="color:#fff;word-break:break-all">${esc(pendingWatch.url.replace(/^https:\/\//, ""))}</b>. One endpoint is free; no e-mail needed.`; }
-    $("#app").hidden = true; $("#logout").hidden = true; $("#addAgentTop").hidden = true; $("#who").hidden = true; $("#loginView").hidden = false; clearInterval(timer); setLive(false, "logged out");
-    fetch("/api/config").then((r) => r.json()).then((c) => {
+    $("#app").hidden = true; $("#logout").hidden = true; $("#addAgentTop").hidden = true; $("#who").hidden = true; clearInterval(timer); setLive(false, "logged out");
+    // The sign-in card shows once it knows which ways in there are, so nothing moves after that; without an answer it
+    // shows as it is after a second and a half.
+    const asked = config().then((c) => {
       const viaCode = c.wallet && STANDALONE;
       $("#walletLogin").hidden = !c.wallet || viaCode;
       $("#deviceLogin").hidden = !viaCode;
@@ -1538,7 +1547,8 @@ footer { font-size: 14px; line-height: 1.9; }
       $("#showPassword").hidden = !c.password || !c.wallet;
       $("#orLine").hidden = true;
       $("#loginForm").hidden = !c.password || c.wallet;
-    }, () => {});
+    }).catch(() => {});
+    Promise.race([asked, new Promise((r) => setTimeout(r, 1500))]).then(() => { if ($("#app").hidden) $("#loginView").hidden = false; });
   }
   $("#showPassword").addEventListener("click", () => { $("#loginForm").hidden = false; $("#showPassword").hidden = true; $("#password").focus(); });
   function walletBox(open) { $("#walletBox").hidden = !open; $("#walletToggle").setAttribute("aria-expanded", String(open)); $("#walletToggle").hidden = open; }
@@ -3874,7 +3884,10 @@ footer { font-size: 14px; line-height: 1.9; }
 
   // Start: logged in already?
   if (DEMO) { $("#demoBanner").hidden = false; document.title = "Agent Wallet demo | FIZZL"; start(); $("#logout").hidden = true; }
-  else fetch("/api/state", { credentials: "same-origin" }).then((r) => (r.ok ? start() : showLogin()), showLogin);
+  else {
+    config().catch(() => {}); // asked at the same time, for the sign-in card
+    fetch("/api/state", { credentials: "same-origin" }).then((r) => (r.ok ? start() : showLogin()), showLogin);
+  }
 })();
 </script>
 </body>
