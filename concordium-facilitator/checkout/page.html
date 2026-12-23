@@ -22,11 +22,11 @@
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .brand { display: flex; align-items: center; gap: 10px; font: 600 17px "IBM Plex Sans Condensed", "IBM Plex Sans", Arial, sans-serif; letter-spacing: .01em; }
   .brand img { width: 30px; height: 30px; }
-  .net { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); border: 1px solid var(--soft); border-radius: 99px; padding: 3px 10px; }
+  .net { font-size: 14px; color: var(--muted); border: 1px solid var(--soft); border-radius: 99px; padding: 3px 10px; }
   .net.test { color: var(--warn); border-color: rgba(255,207,107,.35); }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: grid; gap: 14px; }
   h1 { font: 600 clamp(22px, 6vw, 28px)/1.2 "IBM Plex Sans Condensed", "IBM Plex Sans", Arial, sans-serif; margin: 0; text-wrap: balance; }
-  h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0; }
+  h2 { font: 600 18px/1.3 "IBM Plex Sans Condensed", "IBM Plex Sans", Arial, sans-serif; color: var(--text); margin: 0; }
   p { margin: 0; }
   .dim { color: var(--muted); font-size: 14px; }
   .price { font: 600 34px/1.1 "IBM Plex Sans Condensed", "IBM Plex Sans", Arial, sans-serif; color: var(--mint); }
@@ -56,8 +56,31 @@
   .link { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--soft); border-radius: 12px; }
   .link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   a { color: var(--mint); }
-  footer { color: var(--muted); font-size: 13px; text-align: center; display: grid; gap: 4px; }
+  footer { color: var(--muted); font-size: 14px; text-align: center; display: grid; gap: 4px; }
   [hidden] { display: none !important; }
+  /* The seller's page: what it is and what the buyer will see beside the form (one column on a phone). */
+  #seller { display: grid; gap: 16px; }
+  .card, .forms, .links { grid-template-columns: minmax(0, 1fr); } /* a long title is cut with dots, it never widens the page */
+  h1, #madeTitle { overflow-wrap: anywhere; }
+  .forms { display: grid; gap: 16px; align-content: start; min-width: 0; }
+  .pitch { display: grid; gap: 14px; padding: 12px 0 4px; }
+  .pitch h1 { font-size: clamp(38px, 5vw, 60px); line-height: 1.02; letter-spacing: -.02em; }
+  .pitch h1 span { color: var(--mint); }
+  .pitch p { color: var(--muted); font-size: 18px; max-width: 34em; }
+  .see { display: grid; gap: 12px; justify-items: start; min-width: 0; }
+  .see > p { color: var(--muted); font-size: 15px; }
+  .phone { width: min(320px, 100%); border: 1px solid var(--line); border-radius: 34px; padding: 26px 20px 20px; display: grid; gap: 12px; background: radial-gradient(120% 60% at 80% 0, rgba(97,245,195,.12), transparent 60%), #06110f; box-shadow: 0 24px 60px rgba(0,0,0,.5); position: relative; min-width: 0; }
+  .phone::before { content: ""; position: absolute; top: 10px; left: 50%; width: 64px; height: 5px; margin-left: -32px; border-radius: 9px; background: rgba(255,255,255,.14); }
+  .phone b { font: 600 22px/1.2 "IBM Plex Sans Condensed", "IBM Plex Sans", Arial, sans-serif; overflow-wrap: anywhere; }
+  .phone .prove { font-size: 15px; padding: 9px 12px; }
+  .phone .fake { background: var(--mint); color: #02140f; font-weight: 600; text-align: center; border-radius: 14px; padding: 12px; }
+  @media (min-width: 900px) {
+    body[data-mode="seller"] main { max-width: 1120px; gap: 28px; padding-left: 28px; padding-right: 28px; }
+    #seller { grid-template-columns: minmax(0, 1fr) minmax(0, 480px); grid-template-rows: auto 1fr; column-gap: 72px; row-gap: 32px; padding-top: 28px; }
+    .pitch { grid-column: 1; grid-row: 1; padding: 0; }
+    .see { grid-column: 1; grid-row: 2; align-content: start; }
+    .forms { grid-column: 2; grid-row: 1 / span 2; }
+  }
 </style>
 </head>
 <body>
@@ -76,9 +99,13 @@
 
   <!-- The seller: make a pay link -->
   <section id="seller" hidden>
+    <div class="pitch">
+      <h1>Verify &amp; Pay, <span>in one link</span></h1>
+      <p>Your buyer proves what you ask (18 or older, living in the EU, …) with the Concordium app, and pays you in CCD. You learn only that it is true, never their name or birthday. Fizzl pays the network fee.</p>
+    </div>
+    <div class="forms">
     <div class="card">
-      <h1>Verify &amp; Pay, in one link</h1>
-      <p class="dim">Your buyer proves what you ask (18 or older, living in the EU, …) with the Concordium app, and pays you in CCD. You learn only that it is true, never their name or birthday. We pay the network fee.</p>
+      <h2>Make a pay link</h2>
       <form id="make" class="card" style="padding:0;border:0;background:none">
         <label>What you sell<input name="title" maxlength="80" required placeholder="Bottle of Rioja 2019"></label>
         <div class="row">
@@ -113,6 +140,16 @@
     <div class="card" id="mine" hidden>
       <h2>Your links on this device</h2>
       <div class="links" id="mineList"></div>
+    </div>
+    </div>
+    <div class="see" aria-hidden="true">
+      <p>What your buyer sees</p>
+      <div class="phone">
+        <b id="seeTitle">Bottle of Rioja 2019</b>
+        <div class="price" id="seePrice">€12.50</div>
+        <div class="proves" id="seeFacts"></div>
+        <div class="fake">Pay with Concordium</div>
+      </div>
     </div>
   </section>
 
@@ -257,12 +294,24 @@
     $("mineList").innerHTML = mine.map((l, i) => `<div class="link"><span>${esc(l.title)} · ${esc(l.price)}</span><button class="ghost" data-i="${i}" type="button">Show</button></div>`).join("");
     $("mineList").querySelectorAll("button").forEach((b) => { b.onclick = () => { showLink(mine[Number(b.dataset.i)]); scrollTo({ top: $("made").offsetTop - 10, behavior: "smooth" }); }; });
   }
+  // The buyer's page beside the form, filled in while the seller types (a picture of it: nothing is sent).
+  function preview() {
+    const f = $("make"), cur = f.currency.value, typed = f.price.value.trim() || "12.50", amount = cur === "EUR" && /^\d{1,5}([.,]\d{1,2})?$/.test(typed) ? Number(typed.replace(",", ".")).toFixed(2) : typed;
+    $("seeTitle").textContent = f.title.value.trim() || "Bottle of Rioja 2019";
+    $("seePrice").textContent = cur === "EUR" ? `€${amount}` : `${amount} ${cur === "token" ? f.token.value.trim() || "VCHF" : cur}`;
+    const facts = FACTS.filter(([id]) => f.querySelector(`input[value="${id}"]`)?.checked);
+    $("seeFacts").replaceChildren(...facts.map(([, words]) => { const d = document.createElement("div"); d.className = "prove"; const b = document.createElement("span"); b.textContent = "✓"; b.style.color = "var(--mint)"; d.append(b, words); return d; }));
+    $("seeFacts").hidden = !facts.length;
+  }
   function seller() {
     $("seller").hidden = false;
+    document.body.dataset.mode = "seller";
     $("factPick").insertAdjacentHTML("beforeend", FACTS.map(([f, w]) => `<label class="check"><input type="checkbox" name="facts" value="${f}"> ${w}</label>`).join(""));
     const last = store.get(`fizzl-checkout:${NET}:payTo`, "");
     if (last) $("make").payTo.value = last;
     renderMine();
+    $("make").addEventListener("input", preview);
+    preview();
     $("curPick").onchange = () => { $("tokenPick").hidden = $("curPick").value !== "token"; };
     $("make").onsubmit = async (e) => {
       e.preventDefault();

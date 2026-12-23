@@ -22,19 +22,19 @@ header .wrap { height: 64px; display: flex; align-items: center; justify-content
 .brand { font: 700 22px/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -1.2px; color: var(--text); text-decoration: none; }
 .brand span { color: var(--mint); }
 main { padding: 40px 0 64px; }
-h1 { font: 700 clamp(34px, 6vw, 52px)/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -2px; text-transform: uppercase; color: var(--text); margin: 0 0 10px; }
+h1 { font: 700 clamp(34px, 6vw, 52px)/1 "IBM Plex Sans Condensed", Arial, sans-serif; letter-spacing: -2px; color: var(--text); margin: 0 0 10px; }
 h2 { font: 700 20px/1.25 "IBM Plex Sans Condensed", Arial, sans-serif; color: var(--text); margin: 36px 0 10px; }
 p, li { color: var(--soft); }
-.note { color: var(--dim); font-size: 13px; }
+.note { color: var(--dim); font-size: 14px; }
 a { color: var(--mint); }
 mark { background: rgba(245,195,97,.18); color: #f5c361; padding: 0 4px; border-radius: 4px; }
 .table { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 560px; }
 th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid rgba(97,245,195,.12); }
-th { color: var(--mint); font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; font-weight: 600; }
+th { color: var(--mint); font-size: 13px; font-weight: 600; }
 tr:last-child td { border-bottom: 0; }
 ul { padding-left: 20px; }
-footer { border-top: 1px solid var(--line); padding: 22px 0 36px; color: var(--dim); font-size: 12px; }
+footer { border-top: 1px solid var(--line); padding: 22px 0 36px; color: var(--dim); font-size: 14px; }
 
 .btn { display: inline-block; border: 1px solid var(--line); background: transparent; color: var(--text); font: 600 15px/1 "IBM Plex Sans", Arial, sans-serif; padding: 13px 22px; border-radius: 999px; cursor: pointer; text-decoration: none; }
 .btn.pri { background: var(--mint); border-color: var(--mint); color: #021; }
@@ -54,7 +54,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
 .warn { color: #f5c361; } .bad { color: #ff7a90; } .good { color: var(--mint); }
 .pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin: 10px 0 14px; }
 .tok { border: 1px solid rgba(97,245,195,.18); border-radius: 14px; padding: 10px 12px; }
-.tok small { display: block; color: var(--dim); font-size: 12px; }
+.tok small { display: block; color: var(--dim); font-size: 13px; }
 .tok b { font: 700 20px/1.2 "IBM Plex Sans Condensed", Arial, sans-serif; color: var(--text); overflow-wrap: anywhere; }
 .arrow { color: var(--mint); font-size: 22px; }
 .verdict { border-radius: 12px; padding: 10px 12px; margin-top: 12px; font-size: 14px; }
@@ -63,7 +63,7 @@ h1 { text-transform: none; font-size: clamp(28px, 5vw, 40px); letter-spacing: -1
 </style>
 </head>
 <body>
-<script src="/app/fizzl-bar.js?v=2"></script>
+<script src="/app/fizzl-bar.js?v=3"></script>
 <header><div class="wrap"><a class="brand" href="/">FIZZL<span>.WALLET</span></a></div></header>
 <main class="wrap">
   <h1 id="title">Swap</h1>

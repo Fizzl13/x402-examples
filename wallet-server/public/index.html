@@ -27,7 +27,6 @@
 
 
 
-/* lab.fizzl.eu language: mint on near-black, Unbounded uppercase headings with an outlined second line, glass cards. */
 :root {
   --bg: #020708; --mint: #61f5c3; --amber: #f5c361; --violet: #a78bfa; --cyan: #5ad1ff; --rose: #ff7a90;
   --text: #f4f8f7; --soft: #d1dbd9; --muted: #a8b5b2; --dim: #82918f; --line: rgba(97,245,195,.28);
@@ -47,39 +46,39 @@ button, input, textarea { font: inherit; color: inherit; }
 .topbar .wrap { height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .brand { font: 700 24px/1 var(--display); letter-spacing: -1px; }
 .brand span { color: var(--mint); }
-.live { color: var(--mint); font-size: 10px; letter-spacing: 2px; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+.live { color: var(--mint); font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .live i, .eyebrow i, .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 12px currentColor; }
 .live.off { color: var(--rose); }
-.eyebrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--mint); letter-spacing: 4px; font-size: 11px; text-transform: uppercase; margin-bottom: 18px; }
+.eyebrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--mint); font-size: 14px; margin-bottom: 18px; }
 .eyebrow i { color: var(--mint); }
-h1, h2 { font-family: var(--display); text-transform: uppercase; line-height: .9; letter-spacing: -1.5px; margin: 0; text-wrap: balance; }
+h1, h2 { font-family: var(--display); line-height: .9; letter-spacing: -1.5px; margin: 0; text-wrap: balance; }
 h1 { font-size: clamp(48px, 7vw, 96px); }
 h2 { font-size: clamp(36px, 4.5vw, 60px); margin-bottom: 28px; }
 h1 span, h2 span { color: transparent; -webkit-text-stroke: 1.2px rgba(245,248,247,.88); }
 h3 { font: 600 20px/1.2 var(--display); margin: 0; }
 .login .login-title { font: 600 20px/1.2 var(--display); text-transform: none; letter-spacing: normal; }
 .signin-icon { display: block; width: 104px; height: 104px; margin: -10px 0 0 -12px; filter: drop-shadow(0 14px 24px rgba(97, 245, 195, .16)); }
-.tag { font: 700 10px/1.4 var(--body); letter-spacing: 2px; text-transform: uppercase; color: var(--mint); }
-.note { color: var(--dim); font-size: 12px; }
+.tag { font: 600 14px/1.4 var(--body); color: var(--mint); }
+.note { color: var(--dim); font-size: 14px; }
 .num { font-variant-numeric: tabular-nums; }
-.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 20px; border: 1px solid var(--mint); border-radius: 999px; background: transparent; font: 800 11px/1 var(--body); letter-spacing: 1.5px; text-transform: uppercase; cursor: pointer; }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 20px; border: 1px solid var(--mint); border-radius: 999px; background: transparent; font: 600 14px/1 var(--body); cursor: pointer; }
 .button:hover { box-shadow: 0 0 22px rgba(97,245,195,.25); }
 .button.primary { background: var(--mint); color: #02100c; }
 .button.ghost { border-color: rgba(244,248,247,.25); color: var(--soft); }
 .button.stop { border-color: var(--rose); color: var(--rose); }
-.button.small { min-height: 34px; padding: 0 14px; font-size: 10px; }
+.button.small { min-height: 34px; padding: 0 14px; font-size: 13px; }
 .button:disabled { opacity: .5; cursor: default; }
 .card { position: relative; min-width: 0; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(160deg, rgba(6,24,22,.72), rgba(3,12,13,.55)); overflow: hidden; }
 .card::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(420px 160px at 0 0, rgba(97,245,195,.10), transparent 70%); }
 .card > * { position: relative; }
 .section { padding-block: 48px; }
 /* tabs: one part of the wallet at a time */
-.tabs { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 68px); z-index: 15; display: flex; gap: 4px; margin: 0 -4px; padding: 10px 4px; background: rgba(2,7,8,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
-.tabs button { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--soft); font: 700 11px/1 var(--body); letter-spacing: 1.5px; text-transform: uppercase; cursor: pointer; }
+.tabs { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 65px); z-index: 15; display: flex; gap: 4px; margin: 0 -4px; padding: 10px 4px; background: rgba(2,7,8,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+.tabs button { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--soft); font: 600 14px/1 var(--body); cursor: pointer; }
 .tabs button:hover, .tabs button:focus-visible { border-color: var(--line); color: var(--text); }
 .tabs button[aria-selected="true"] { border-color: var(--mint); color: var(--mint); background: rgba(97,245,195,.08); }
 .tabs .ti { font-size: 14px; }
-.tbadge { font-style: normal; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--amber); color: #021; font-size: 10px; display: inline-flex; align-items: center; justify-content: center; letter-spacing: 0; }
+.tbadge { font-style: normal; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--amber); color: #021; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; letter-spacing: 0; }
 #app[data-tab] section[data-tab] { display: none; }
 #app .section { padding-block: 28px; }
 #app h2 { font-size: clamp(28px, 3.4vw, 44px); margin-bottom: 20px; }
@@ -87,7 +86,7 @@ h3 { font: 600 20px/1.2 var(--display); margin: 0; }
 #app[data-tab="overview"] section.overview { display: grid; }
 @media (max-width: 600px) {
   .tabs { position: fixed; top: auto; bottom: 0; left: 0; right: 0; margin: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)); justify-content: space-around; border-bottom: 0; border-top: 1px solid var(--line); background: rgba(2,7,8,.94); }
-  .tabs button { flex-direction: column; gap: 3px; padding: 6px 4px; font-size: 9px; letter-spacing: .5px; border-radius: 12px; flex: 1; min-width: 0; }
+  .tabs button { flex-direction: column; gap: 3px; padding: 6px 4px; font-size: 14px; border-radius: 12px; flex: 1; min-width: 0; }
   .tabs .ti { font-size: 18px; }
   .tbadge { position: absolute; top: 2px; right: 18%; }
   body { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
@@ -115,7 +114,7 @@ h3 { font: 600 20px/1.2 var(--display); margin: 0; }
 .start .route[open] { border-color: var(--mint); }
 .start .route > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-weight: 600; color: var(--text); }
 .start .route > summary::-webkit-details-marker { display: none; }
-.start .route > summary small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.start .route > summary small { color: var(--muted); font-weight: 400; font-size: 13px; }
 .start .route > summary::after { content: "▾"; margin-left: auto; color: var(--mint); }
 .start .route[open] > summary::after { content: "▴"; }
 .start .route-body { display: grid; gap: 8px; margin-top: 12px; }
@@ -127,7 +126,7 @@ h3 { font: 600 20px/1.2 var(--display); margin: 0; }
 @media (max-width: 760px) { .overview { grid-template-columns: 1fr 1fr; } .overview .day { grid-column: 1 / -1; } }
 /* agents: the explanation folds away */
 .howto { margin-top: 20px; border: 1px dashed var(--line); border-radius: 16px; padding: 12px 16px; }
-.howto > summary { cursor: pointer; color: var(--mint); font: 700 11px/1.4 var(--body); letter-spacing: 2px; text-transform: uppercase; list-style: none; }
+.howto > summary { cursor: pointer; color: var(--mint); font: 600 14px/1.4 var(--body); list-style: none; }
 .howto > summary::-webkit-details-marker { display: none; }
 .howto > summary::after { content: " ▾"; } .howto[open] > summary::after { content: " ▴"; }
 .howto[open] > summary { margin-bottom: 14px; }
@@ -149,7 +148,7 @@ details.advanced[open] > summary { margin-bottom: 14px; }
 details.connect { margin-top: 16px; }
 details.connect .connect-cards { display: grid; gap: 14px; }
 .budget { display: grid; gap: 6px; }
-.budget .row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: #c8d2d0; }
+.budget .row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; color: #c8d2d0; }
 .budget .row em { font-style: normal; font-family: var(--display); color: #fff; }
 .big { font: 700 44px/1 var(--display); letter-spacing: -1px; text-shadow: 0 0 22px rgba(97,245,195,.4); }
 .bar { position: relative; height: 8px; border-radius: 99px; background: rgba(97,245,195,.08); overflow: hidden; }
@@ -159,7 +158,7 @@ details.connect .connect-cards { display: grid; gap: 14px; }
 .rule .card { padding: 22px; }
 .price { font: 700 clamp(52px, 7vw, 88px)/1 var(--display); letter-spacing: -1.5px; background: linear-gradient(90deg, #fff, var(--mint) 60%, var(--cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; margin: 14px 0 4px; font-variant-numeric: tabular-nums; }
 .slider { display: grid; gap: 8px; margin-top: 18px; }
-.slider label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+.slider label { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: transparent; cursor: pointer; }
 input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: linear-gradient(90deg, var(--mint) var(--fill, 50%), rgba(97,245,195,.12) var(--fill, 50%)); }
 input[type=range]::-moz-range-track { height: 6px; border-radius: 99px; background: rgba(97,245,195,.12); }
@@ -167,19 +166,19 @@ input[type=range]::-moz-range-progress { height: 6px; border-radius: 99px; backg
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%; background: #061412; border: 2px solid var(--mint); box-shadow: 0 0 14px rgba(97,245,195,.6); }
 input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #061412; border: 2px solid var(--mint); }
 .save { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 18px; }
-textarea { width: 100%; min-height: 160px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2,10,10,.6); font: 12px/1.5 ui-monospace, Menlo, monospace; }
-details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+textarea { width: 100%; min-height: 160px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2,10,10,.6); font: 13px/1.5 ui-monospace, Menlo, monospace; }
+details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .list { display: grid; gap: 10px; }
 .asked { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 20px; align-items: center; padding: 18px 20px; border-color: rgba(245,195,97,.45); }
-.asked .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
+.asked .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
 .asked .btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.verdict { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; font: 700 10px/1 var(--display); letter-spacing: 2px; text-transform: uppercase; }
+.verdict { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; font: 600 14px/1 var(--display); }
 .v-green { color: var(--mint); } .v-orange { color: var(--amber); } .v-red { color: var(--rose); } .v-none { color: var(--dim); }
 .empty { padding: 22px; color: var(--muted); }
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .agent { padding: 20px; display: grid; gap: 10px; align-content: start; }
 .agent header { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
-.agent .state { font-size: 10px; letter-spacing: 2px; text-transform: uppercase; display: inline-flex; align-items: center; gap: 6px; }
+.agent .state { font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
 .agent .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 /* Five agents or more: one line each, opened with a tap for Pause / Remove. */
 .agents.compact { grid-template-columns: 1fr; gap: 6px; }
@@ -187,8 +186,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .agentrow > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 16px; }
 .agentrow > summary::-webkit-details-marker { display: none; }
 .agentrow .name { font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agentrow .meta { grid-column: 2 / 4; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agentrow .state { font-size: 10px; letter-spacing: 2px; text-transform: uppercase; }
+.agentrow .meta { grid-column: 2 / 4; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agentrow .state { font-size: 14px; }
 .agentrow .rowdot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
 .agentrow .btns { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 16px 14px; }
 .agentfilter { display: block; width: 100%; box-sizing: border-box; min-height: 42px; margin: 0 0 10px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); color: var(--text); font: inherit; }
@@ -203,53 +202,53 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .buybar input { flex: 1 1 200px; min-width: 0; min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); color: var(--text); font: inherit; font-size: 14px; }
 .buystats { margin: -4px 0 10px; }
 .buystats:empty { display: none; }
-.buyday { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; margin: 14px 2px 2px; color: var(--muted); font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; }
+.buyday { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; margin: 14px 2px 2px; color: var(--muted); font-size: 14px; }
 .buyday:first-child { margin-top: 0; }
 .buyday b { color: var(--soft); font-weight: 700; }
 #buyMore { margin-top: 12px; }
 .buyarchive { margin-top: 18px; padding: 16px 18px; display: grid; gap: 10px; }
 .buyarchive .btns { display: flex; gap: 8px; flex-wrap: wrap; }
-.buybar select { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); color: var(--text); font: inherit; font-size: 13px; }
-.buy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--mint); border-radius: 10px; background: rgba(2,10,10,.4); width: 100%; text-align: left; cursor: pointer; color: inherit; font: inherit; font-size: 13px; }
+.buybar select { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); color: var(--text); font: inherit; font-size: 14px; }
+.buy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--mint); border-radius: 10px; background: rgba(2,10,10,.4); width: 100%; text-align: left; cursor: pointer; color: inherit; font: inherit; font-size: 14px; }
 .buy.failed { border-left-color: var(--rose); } .buy.signing { border-left-color: var(--cyan); }
 .buy:hover, .buy:focus-visible { border-color: var(--mint); }
 .buy .w { color: #fff; font-weight: 600; overflow-wrap: anywhere; }
-.buy .m { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.buy .m { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .buy .a { grid-row: 1; grid-column: 2; color: #fff; font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.buy .s { grid-column: 2; text-align: right; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; white-space: nowrap; }
+.buy .s { grid-column: 2; text-align: right; font-size: 14px; white-space: nowrap; }
 .finder { display: grid; gap: 12px; }
 .searchbar { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 18px; border: 1px solid var(--mint); border-radius: 999px; background: rgba(2,10,10,.7); box-shadow: 0 0 30px rgba(97,245,195,.12); }
 .searchbar:focus-within { box-shadow: 0 0 0 3px rgba(97,245,195,.25), 0 0 40px rgba(97,245,195,.18); }
 .searchbar svg { width: 22px; height: 22px; color: var(--mint); flex: none; }
 .searchbar input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 16px; outline: none; padding: 10px 0; }
-.searchbar select { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 13px; padding: 8px 10px; }
+.searchbar select { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 14px; padding: 8px 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.chips button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 13px; padding: 6px 12px; cursor: pointer; }
+.chips button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 14px; padding: 6px 12px; cursor: pointer; }
 .chips button:hover, .chips button:focus-visible { border-color: var(--mint); color: var(--text); }
 .hits { display: grid; gap: 10px; }
 .hit { padding: 16px 18px; display: grid; gap: 8px; }
 .hit header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .hit .host { font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
 .hit .prices { display: flex; flex-wrap: wrap; gap: 6px; }
-.hit .prices span { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; color: var(--soft); white-space: nowrap; }
+.hit .prices span { font-size: 14px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; color: var(--soft); white-space: nowrap; }
 .hit .prices span:first-child { border-color: var(--mint); color: var(--mint); }
 .cats { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
-.cats button { flex: none; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.45); color: var(--soft); font: inherit; font-size: 13px; cursor: pointer; }
+.cats button { flex: none; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.45); color: var(--soft); font: inherit; font-size: 14px; cursor: pointer; }
 .cats button .ic { font-size: 15px; }
 .cats button b { color: var(--text); font-weight: 600; }
-.cats button small { color: var(--muted); font-size: 11px; }
+.cats button small { color: var(--muted); font-size: 13px; }
 .cats button small i { font-style: normal; color: var(--amber); }
 .cats button:hover, .cats button:focus-visible { border-color: var(--mint); }
 .cats button.on { border-color: var(--mint); background: rgba(97,245,195,.1); box-shadow: 0 0 0 1px var(--mint) inset; }
 .catbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.catbar button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+.catbar button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 14px; padding: 4px 10px; cursor: pointer; }
 .filters { display: grid; gap: 8px; }
 .filters .fbody { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .filters .fgroup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.filters button[aria-pressed], .filters .ftoggle, .filters .fclear { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 13px; padding: 6px 12px; cursor: pointer; }
+.filters button[aria-pressed], .filters .ftoggle, .filters .fclear { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 14px; padding: 6px 12px; cursor: pointer; }
 .filters button[aria-pressed="true"] { background: var(--mint); border-color: var(--mint); color: #02100c; font-weight: 700; }
 .filters button:hover, .filters button:focus-visible { border-color: var(--mint); }
-.filters select { border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); color: var(--soft); font: inherit; font-size: 13px; padding: 6px 10px; }
+.filters select { border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); color: var(--soft); font: inherit; font-size: 14px; padding: 6px 10px; }
 .filters .ftoggle { display: inline-flex; gap: 6px; align-items: center; justify-self: start; }
 .filters .ftoggle.on { border-color: var(--mint); color: var(--mint); }
 .filters .fbody { display: none; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: rgba(2,10,10,.45); }
@@ -263,12 +262,12 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .pager .gap { color: var(--dim); padding: 0 2px; }
 .skilltag.warn { color: var(--amber); border-color: var(--amber); }
 .fromfizzl { display: grid; gap: 10px; padding: 14px; border: 1px dashed var(--mint); border-radius: 18px; background: rgba(97,245,195,.04); }
-.skilltag { font-size: 10px; font-weight: 700; letter-spacing: 1.2px; color: var(--mint); border: 1px solid var(--mint); border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
+.skilltag { font-size: 14px; font-weight: 700; color: var(--mint); border: 1px solid var(--mint); border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
 .setup { padding: 20px; display: grid; gap: 12px; margin-top: 16px; }
 .setup .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.setup select { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); color: var(--text); font: inherit; font-size: 13px; }
+.setup select { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); color: var(--text); font: inherit; font-size: 14px; }
 .checks { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.checks li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px 10px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--mint); border-radius: 10px; background: rgba(2,10,10,.4); font-size: 13px; }
+.checks li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px 10px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--mint); border-radius: 10px; background: rgba(2,10,10,.4); font-size: 14px; }
 .checks li.warn { border-left-color: var(--amber); } .checks li.fail { border-left-color: var(--rose); }
 .checks .ic { grid-row: span 3; font-size: 18px; line-height: 1.2; text-align: center; }
 .checks b { color: var(--text); } .checks .fix { color: var(--soft); } .checks .fix::before { content: "What to do: "; color: var(--amber); font-weight: 700; }
@@ -290,29 +289,29 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .agentccd .ccdtag { margin-left: 0; margin-right: 6px; }
 .extras { margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 14px; }
 .agentrow .extras { margin: 4px 16px 12px; }
-.extras > summary { cursor: pointer; list-style: none; padding: 10px 14px; font-size: 12px; font-weight: 700; color: var(--soft); }
+.extras > summary { cursor: pointer; list-style: none; padding: 10px 14px; font-size: 14px; font-weight: 700; color: var(--soft); }
 .extras > summary::-webkit-details-marker { display: none; }
 .extras > summary::before { content: "+ "; color: var(--mint); }
 .extras[open] > summary::before { content: "– "; }
 .extras > summary span { color: var(--dim); font-weight: 400; margin-left: 4px; }
 .extra { padding: 10px 14px 12px; border-top: 1px solid var(--line); }
-.extra b { color: var(--text); font-size: 13px; }
-.extra p { margin: 3px 0 8px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.extra b { color: var(--text); font-size: 14px; }
+.extra p { margin: 3px 0 8px; color: var(--muted); font-size: 14px; line-height: 1.45; }
 .agentrow .extra .btns { padding: 0; }
-.ccdtag { font-size: 10px; font-weight: 700; letter-spacing: 1.2px; border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; white-space: nowrap; text-transform: uppercase; }
+.ccdtag { font-size: 14px; font-weight: 700; border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
 .ccdtag.ok { color: #8fd3ff; } .ccdtag.mid { color: var(--amber); } .ccdtag.bad { color: var(--rose); }
-.newtag { font-size: 10px; font-weight: 700; letter-spacing: 1.5px; color: #021; background: var(--amber); border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: middle; }
+.newtag { font-size: 14px; font-weight: 700; color: #021; background: var(--amber); border-radius: 999px; padding: 2px 8px; margin-left: 8px; vertical-align: middle; }
 .chips .newchip { border-color: var(--amber); color: var(--amber); }
-.hit .url { font: 12px/1.4 ui-monospace, Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.hit .url { font: 13px/1.4 ui-monospace, Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
 .hit .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 600px) { .searchbar { flex-wrap: wrap; border-radius: 22px; padding: 10px 12px; } .searchbar input { flex-basis: calc(100% - 40px); } .searchbar select, .searchbar .button { flex: 1; } }
 .fizzl { margin-top: 34px; display: grid; gap: 14px; }
 .fizzl > p { margin: 0; }
 .fz { padding: 20px; display: grid; gap: 10px; align-content: start; }
 .fz header { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
-.fz .cost { font-size: 12px; color: var(--soft); white-space: nowrap; }
+.fz .cost { font-size: 14px; color: var(--soft); white-space: nowrap; }
 #fizzlList { align-items: start; }
-.fz details summary { list-style: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border: 1px solid var(--mint); border-radius: 999px; color: var(--text); font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+.fz details summary { list-style: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border: 1px solid var(--mint); border-radius: 999px; color: var(--text); font-size: 14px; font-weight: 700; }
 .fz details summary::-webkit-details-marker { display: none; }
 .fz details[open] summary { background: var(--mint); color: #021; }
 .fz .how { display: grid; gap: 10px; margin-top: 12px; }
@@ -320,7 +319,7 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .askcard .copy, .fz .copy, #pairCard .copy, #connectorCard .copy, .start .copy { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; }
 #pairCard .copy { margin-top: 6px; }
 #pairCard .setup-steps a { color: var(--mint); text-decoration: underline; }
-.askcard .copy code, .fz .copy code, #pairCard .copy code, #connectorCard .copy code, .start .copy code { display: block; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2,10,10,.6); font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--soft); overflow-wrap: anywhere; white-space: pre-wrap; }
+.askcard .copy code, .fz .copy code, #pairCard .copy code, #connectorCard .copy code, .start .copy code { display: block; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2,10,10,.6); font: 13px/1.5 ui-monospace, Menlo, monospace; color: var(--soft); overflow-wrap: anywhere; white-space: pre-wrap; }
 .newkey { padding: 18px; border-color: var(--mint); display: grid; gap: 10px; }
 .wallet-more { width: 100%; margin-top: 10px; justify-content: center; }
 .more-wallets { display: grid; gap: 14px; margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(97,245,195,.04); }
@@ -328,76 +327,76 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .mw-phone img { flex: none; background: #fff; border-radius: 10px; padding: 4px; }
 .mw-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .mw-links img { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
-.mw-links a { border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; color: var(--soft); text-decoration: none; font-size: 13px; }
+.mw-links a { border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; color: var(--soft); text-decoration: none; font-size: 14px; }
 .mw-links a:hover, .mw-links a:focus-visible { border-color: var(--mint); color: var(--mint); }
 @media (max-width: 420px) { .mw-phone { flex-direction: column; align-items: flex-start; } }
 .monitor { margin-top: 14px; display: grid; gap: 10px; padding: 22px; }
 .monlist { display: grid; gap: 8px; }
 .monrow { display: grid; grid-template-columns: 12px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
-.monmain { display: grid; gap: 2px; min-width: 0; } .monmain b { overflow-wrap: anywhere; font-size: 13px; color: var(--text); }
+.monmain { display: grid; gap: 2px; min-width: 0; } .monmain b { overflow-wrap: anywhere; font-size: 14px; color: var(--text); }
 .mondot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); } .mondot.ok { background: var(--mint); } .mondot.down { background: var(--rose); } .mondot.paused { background: var(--amber); }
-.monact { white-space: nowrap; font-size: 13px; }
+.monact { white-space: nowrap; font-size: 14px; }
 @media (max-width: 520px) { .monrow { grid-template-columns: 12px minmax(0,1fr); } .monact { grid-column: 2; } }
 .fund { display: grid; gap: 8px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(97,245,195,.04); }
 .madewallet { display: grid; gap: 8px; }
 .madewallet code { overflow-wrap: anywhere; }
-.newkey .fund code, .newkey .madewallet code { display: inline; padding: 1px 5px; border-radius: 5px; font-size: 12px; }
-.warnline { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,190,90,.45); background: rgba(255,190,90,.08); color: var(--soft); font-size: 13px; }
+.newkey .fund code, .newkey .madewallet code { display: inline; padding: 1px 5px; border-radius: 5px; font-size: 13px; }
+.warnline { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,190,90,.45); background: rgba(255,190,90,.08); color: var(--soft); font-size: 14px; }
 .setup { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
-.newkey .setup-steps code { display: inline; padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+.newkey .setup-steps code { display: inline; padding: 1px 5px; border-radius: 5px; font-size: 13px; }
 .setup-steps { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .setup-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.setup-tabs button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 13px; padding: 6px 12px; cursor: pointer; }
+.setup-tabs button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 14px; padding: 6px 12px; cursor: pointer; }
 .setup-tabs button.on { background: var(--mint); border-color: var(--mint); color: #02100c; font-weight: 700; }
-.setup-code { margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(2,10,10,.7); font: 12px/1.45 ui-monospace, Menlo, monospace; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 380px; overflow: auto; }
+.setup-code { margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(2,10,10,.7); font: 13px/1.45 ui-monospace, Menlo, monospace; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 380px; overflow: auto; }
 .newkey code { display: block; padding: 10px 12px; border-radius: 10px; background: rgba(2,10,10,.7); font: 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; color: var(--mint); }
 .addform { display: flex; gap: 8px; flex-wrap: wrap; }
 .addform input { flex: 1 1 200px; min-height: 42px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); }
 .rows { display: grid; gap: 6px; }
-.trow { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 2px 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--mint); border-radius: 10px; background: rgba(2,10,10,.4); font-size: 13px; }
+.trow { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 2px 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--mint); border-radius: 10px; background: rgba(2,10,10,.4); font-size: 14px; }
 .trow.asked-ev { border-left-color: var(--amber); } .trow.bad { border-left-color: var(--rose); } .trow.info { border-left-color: var(--dim); }
-.trow .t { color: var(--dim); font-size: 11px; grid-row: span 2; font-variant-numeric: tabular-nums; }
+.trow .t { color: var(--dim); font-size: 14px; grid-row: span 2; font-variant-numeric: tabular-nums; }
 .trow .w { color: #fff; font-weight: 600; overflow-wrap: anywhere; }
-.trow .m { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-button.trow { width: 100%; text-align: left; cursor: pointer; color: inherit; font: inherit; font-size: 13px; }
+.trow .m { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+button.trow { width: 100%; text-align: left; cursor: pointer; color: inherit; font: inherit; font-size: 14px; }
 button.trow:hover { background: rgba(97,245,195,.07); }
-.trow .r { grid-column: 2; color: var(--mint); font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; }
+.trow .r { grid-column: 2; color: var(--mint); font-size: 14px; }
 dialog.receipt { width: min(560px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(160deg, #061816, #030c0d); color: var(--text); overflow: auto; }
 dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .receipt .head { padding: 22px 22px 16px; border-bottom: 1px dashed var(--line); display: grid; gap: 8px; }
 .receipt .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.receipt .close { border: 1px solid rgba(244,248,247,.25); border-radius: 999px; background: transparent; color: var(--soft); min-height: 32px; padding: 0 12px; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; cursor: pointer; }
+.receipt .close { border: 1px solid rgba(244,248,247,.25); border-radius: 999px; background: transparent; color: var(--soft); min-height: 32px; padding: 0 12px; font-size: 14px; cursor: pointer; }
 .receipt h3 { overflow-wrap: anywhere; }
 .receipt .amt { font: 700 40px/1 var(--display); letter-spacing: -1px; text-shadow: 0 0 22px rgba(97,245,195,.35); }
-.receipt dl { margin: 0; padding: 14px 22px 22px; display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr); gap: 10px 14px; font-size: 13px; }
-.receipt dt { color: var(--dim); font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; padding-top: 2px; }
+.receipt dl { margin: 0; padding: 14px 22px 22px; display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr); gap: 10px 14px; font-size: 14px; }
+.receipt dt { color: var(--dim); font-size: 14px; padding-top: 2px; }
 .receipt dd { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
 .receipt dd a { color: var(--mint); text-decoration: underline; text-underline-offset: 2px; }
-.receipt code { font: 12px/1.5 ui-monospace, Menlo, monospace; }
+.receipt code { font: 13px/1.5 ui-monospace, Menlo, monospace; }
 .receipt .rc-sec { padding: 16px 22px; border-bottom: 1px dashed var(--line); display: grid; gap: 12px; }
 .receipt .plain { margin: 0; font-size: 15px; line-height: 1.6; color: var(--soft); }
 .receipt .plain b { color: var(--text); }
-.receipt .pill { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; padding: 5px 12px; border-radius: 999px; border: 1px solid currentColor; }
+.receipt .pill { font-size: 14px; padding: 5px 12px; border-radius: 999px; border: 1px solid currentColor; }
 .receipt .p-signed { color: var(--mint); } .receipt .p-signing { color: var(--cyan); } .receipt .p-failed { color: var(--rose); }
 .onchain a { color: var(--mint); text-decoration: underline; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.steps li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-size: 13px; }
+.steps li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-size: 14px; }
 .steps li > span:last-child { display: grid; gap: 1px; }
-.steps .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 1px solid currentColor; }
+.steps .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; border: 1px solid currentColor; }
 .st-ok .ic { color: var(--mint); background: rgba(97,245,195,.12); } .st-warn .ic { color: var(--amber); } .st-bad .ic { color: var(--rose); } .st-wait .ic { color: var(--cyan); } .st-skip .ic { color: var(--dim); }
 .receipt .headline { display: grid; gap: 2px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: rgba(97,245,195,.05); }
 .receipt .headline .big { font: 700 26px/1.15 var(--display); letter-spacing: -1px; color: var(--text); overflow-wrap: anywhere; }
 .receipt .headline.t-good { border-color: rgba(97,245,195,.6); } .receipt .headline.t-bad { border-color: rgba(255,107,129,.6); background: rgba(255,107,129,.06); } .receipt .headline.t-mid { border-color: rgba(245,195,97,.6); background: rgba(245,195,97,.06); }
 .tone { font-weight: 700; } .t-good .tone, .tone.t-good { color: var(--mint); } .tone.t-bad, .t-bad .tone { color: var(--rose); } .tone.t-mid, .t-mid .tone { color: var(--amber); }
 .receipt dl.facts { padding: 0; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 8px 14px; }
-.receipt dl.facts dt { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--muted); }
+.receipt dl.facts dt { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--muted); }
 .receipt dl.facts dd { color: var(--text); }
 .receipt .sub { display: grid; gap: 8px; }
 .receipt .sub .item { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2,10,10,.4); font-size: 13px; }
 .receipt .sub .item dl.facts { grid-template-columns: minmax(0, 120px) minmax(0, 1fr); }
 .receipt .textans { white-space: pre-wrap; font-size: 14px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
-.receipt details.raw summary, .receipt details.tech summary { color: var(--muted); font-size: 12px; }
-.receipt details.raw pre { margin: 8px 0 0; padding: 12px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: rgba(2,10,10,.6); font: 11px/1.5 ui-monospace, Menlo, monospace; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.receipt details.raw summary, .receipt details.tech summary { color: var(--muted); font-size: 14px; }
+.receipt details.raw pre { margin: 8px 0 0; padding: 12px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: rgba(2,10,10,.6); font: 13px/1.5 ui-monospace, Menlo, monospace; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .receipt details.tech { padding: 14px 22px 4px; }
 .receipt details.tech dl { padding: 12px 0 18px; }
 .receipt .sep { grid-column: 1 / -1; border-top: 1px dashed var(--line); margin: 4px 0; }
@@ -406,7 +405,7 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .receipt .pll-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .receipt .pll-head .tag { display: inline-flex; align-items: center; gap: 8px; }
 .receipt .pll-head .tag svg { width: 15px; height: 15px; }
-.receipt .pll-sim { font: 700 10px/1 var(--body); letter-spacing: 1.5px; text-transform: uppercase; color: var(--violet); border: 1px dashed currentColor; border-radius: 999px; padding: 5px 10px; white-space: nowrap; }
+.receipt .pll-sim { font: 600 14px/1 var(--body); color: var(--violet); border: 1px dashed currentColor; border-radius: 999px; padding: 5px 10px; white-space: nowrap; }
 .receipt .pll-say { margin: 0; font-size: 15px; line-height: 1.55; color: var(--soft); }
 .receipt .pll-say b { color: var(--text); }
 .receipt .pll.s-returned .pll-say b { color: var(--mint); }
@@ -420,8 +419,8 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .pll-track li.k-dim::before, .pll-track li.k-dim::after, .pll-track li.k-wait::after { background: var(--line); opacity: 1; }
 .pll-track .dot { position: relative; z-index: 1; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid currentColor; background-color: #041210; font-weight: 700; font-size: 15px; }
 .pll-track .dot svg { width: 16px; height: 16px; }
-.pll-track b { font-size: 12px; color: var(--text); letter-spacing: .2px; }
-.pll-track span { font-size: 11px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.pll-track b { font-size: 14px; color: var(--text); letter-spacing: .2px; }
+.pll-track span { font-size: 14px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
 .pll-track .k-ok { color: var(--mint); } .pll-track .k-ok .dot { background-image: linear-gradient(rgba(97,245,195,.16), rgba(97,245,195,.16)); }
 .pll-track .k-home { color: var(--mint); } .pll-track .k-home .dot { background: var(--mint); color: #02100c; box-shadow: 0 0 18px rgba(97,245,195,.55); }
 .pll-track .k-bad { color: var(--rose); } .pll-track .k-bad .dot { background-image: linear-gradient(rgba(255,122,144,.14), rgba(255,122,144,.14)); }
@@ -429,13 +428,13 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .pll-track .k-dim { color: var(--dim); } .pll-track .k-dim b { color: var(--dim); }
 @keyframes pllpulse { 50% { box-shadow: 0 0 0 6px rgba(90,209,255,.12); } }
 @media (prefers-reduced-motion: reduce) { .pll-track .k-wait .dot { animation: none; } }
-.receipt .pll-why { margin: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(2,10,10,.45); font-size: 13px; color: var(--soft); }
-.receipt .pll-how summary { color: var(--mint); font-size: 12px; letter-spacing: .3px; }
-.receipt .pll-how ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--soft); }
-.pllchip { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--mint); border-radius: 999px; color: var(--mint); font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; vertical-align: middle; white-space: nowrap; }
+.receipt .pll-why { margin: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(2,10,10,.45); font-size: 14px; color: var(--soft); }
+.receipt .pll-how summary { color: var(--mint); font-size: 14px; }
+.receipt .pll-how ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; color: var(--soft); }
+.pllchip { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--mint); border-radius: 999px; color: var(--mint); font-size: 14px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
 .pllchip.k-wait { color: var(--cyan); border-color: var(--cyan); }
 @media (max-width: 420px) { .pll-track span { display: none; } }
-.status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; font: 700 10px/1 var(--display); letter-spacing: 2px; text-transform: uppercase; }
+.status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; font: 600 14px/1 var(--display); }
 .s-signed { color: var(--mint); } .s-signing { color: var(--cyan); } .s-failed { color: var(--rose); }
 @media (max-width: 480px) { .receipt dl, .receipt dl.facts { grid-template-columns: 1fr; gap: 2px; } .receipt .sub .item dl.facts { grid-template-columns: minmax(0, 84px) minmax(0, 1fr); gap: 4px 10px; } .receipt .sub .item dd { margin-bottom: 0; } .receipt dd { margin-bottom: 10px; } .receipt .headline .big { font-size: 22px; } }
 .login { min-height: 70vh; display: grid; place-items: center; }
@@ -444,25 +443,26 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .wallets img, #deviceLogin .button img { width: 24px; height: 24px; border-radius: 6px; }
 /* Sign-ins on other networks (Phantom on Solana, Xaman, Pera, Defly): small tiles side by side instead of a long column. */
 .wallets .netgrid { display: grid; gap: 8px; }
-.wallets .netgrid .button { flex-direction: column; justify-content: center; gap: 5px; min-height: 64px; padding: 8px 6px; border-radius: 14px; letter-spacing: 1px; }
-.wallets .netgrid .button small { font: 500 10px/1 var(--body); letter-spacing: 0; text-transform: none; color: var(--dim); }
+.wallets .netgrid .button { flex-direction: column; justify-content: center; gap: 5px; min-height: 64px; padding: 8px 6px; border-radius: 14px; }
+.wallets .netgrid .button small { font: 500 13px/1 var(--body); letter-spacing: 0; text-transform: none; color: var(--dim); }
 .login .intro { color: var(--soft); margin: 0 0 10px; font-size: 15px; line-height: 1.5; }
 .login .intro-steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 4px; color: var(--soft); font-size: 14px; line-height: 1.45; }
 .login .intro-steps b { color: var(--text); }
 #walletLogin .or { margin-bottom: 10px; }
-.login .or { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; }
+.login .or { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 14px; }
 .login .or::before, .login .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
-.link { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 13px; }
-.who { color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+.link { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 14px; }
+.who { color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
 .addrline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; padding: 14px 18px; }
 .addrline code { flex: 1 1 260px; font: 500 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; word-break: break-all; }
+.who > a:first-child { display: inline-block; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .whoaddr { background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
 .whoaddr span { color: var(--mint); }
 .whoaddr.done span { color: var(--mint); }
-.plan-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--mint); color: var(--mint); font: 700 10px/1 var(--display); letter-spacing: 2px; text-transform: uppercase; }
-.plan-badge.buy { background: var(--mint); color: #02100c; cursor: pointer; padding: 5px 10px; box-shadow: 0 0 14px rgba(97,245,195,.35); }
+.plan-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--mint); color: var(--mint); font: 600 14px/1 var(--display); }
+.plan-badge.buy { display: inline-flex; width: auto; background: var(--mint); color: #02100c; cursor: pointer; padding: 5px 10px; box-shadow: 0 0 14px rgba(97,245,195,.35); }
 .plan-badge.free { border-color: rgba(244,248,247,.3); color: var(--soft); }
-.devcode { font: 700 34px/1 var(--display); letter-spacing: 4px; color: var(--mint); text-align: center; padding: 16px; border: 1px dashed var(--line); border-radius: 14px; margin: 4px 0; }
+.devcode { font: 700 34px/1 var(--display); color: var(--mint); text-align: center; padding: 16px; border: 1px dashed var(--line); border-radius: 14px; margin: 4px 0; }
 #deviceLogin { display: grid; gap: 12px; }
 #deviceLogin[hidden] { display: none; }
 .pushbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 0; padding: 14px 18px; }
@@ -472,12 +472,12 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .account .card { padding: 22px; display: grid; gap: 12px; align-content: start; }
 .account .big { font-size: 34px; }
 .account .btns { display: flex; gap: 8px; flex-wrap: wrap; }
-.paylist { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.paylist { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
 .paylist div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px dashed var(--line); padding-top: 4px; }
-.msg { font-size: 13px; color: var(--soft); min-height: 1.2em; overflow-wrap: anywhere; }
+.msg { font-size: 14px; color: var(--soft); min-height: 1.2em; overflow-wrap: anywhere; }
 .msg.bad { color: var(--rose); } .msg.good { color: var(--mint); }
 .paste { display: flex; gap: 8px; flex-wrap: wrap; }
-.paste input { flex: 1 1 200px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); font: 12px ui-monospace, Menlo, monospace; }
+.paste input { flex: 1 1 200px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); font: 13px ui-monospace, Menlo, monospace; }
 .login .card { padding: 30px; width: min(420px, 100%); display: grid; gap: 14px; }
 .login .signin .login-title { font-size: 28px; margin: 0; }
 .login .signin .intro { margin: 0; }
@@ -513,48 +513,137 @@ dialog.receipt::backdrop { background: rgba(2,7,8,.72); backdrop-filter: blur(4p
 .yourkeys .points { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .yourkeys .points div { border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: rgba(2,10,10,.45); display: grid; gap: 6px; align-content: start; }
 .yourkeys .points b { color: var(--text); font-size: 14px; }
-.yourkeys .points span { color: var(--muted); font-size: 13px; }
+.yourkeys .points span { color: var(--muted); font-size: 14px; }
 @media (max-width: 720px) { .yourkeys .points { grid-template-columns: 1fr; } }
 /* How it compares: facts from each product's own announcements, dated */
 .compare { width: min(760px, 100%); display: grid; gap: 12px; }
 .compare h3 { margin: 0; font: 700 clamp(20px, 2.6vw, 26px)/1.1 var(--display); letter-spacing: -1px; }
 .compare h3 span { color: var(--mint); }
 .compare .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: rgba(2,10,10,.45); }
-.compare table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 13px; }
+.compare table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14px; }
 .compare th, .compare td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .compare tr:last-child td { border-bottom: 0; }
-.compare thead th { color: var(--soft); font-size: 12px; }
+.compare thead th { color: var(--soft); font-size: 13px; }
 .compare thead th:nth-child(2), .compare td:nth-child(2) { color: var(--text); background: rgba(97,245,195,.06); }
 .compare tbody th { color: var(--muted); font-weight: 600; width: 22%; }
 .compare td { color: var(--muted); }
 .compare .adds { margin: 0; color: var(--soft); font-size: 14px; }
 .compare .note a, .faq .note a { text-decoration: underline; }
-.faq .note { margin: 14px 0 0; font-size: 13px; }
+.faq .note { margin: 14px 0 0; font-size: 14px; }
 .login input { min-height: 46px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: rgba(2,10,10,.6); }
-.err { color: var(--rose); font-size: 13px; min-height: 1.2em; }
+.err { color: var(--rose); font-size: 14px; min-height: 1.2em; }
 .login .err:empty { display: none; } /* no empty error lines taking room on the sign-in card */
-.demo-banner { border-bottom: 1px solid var(--line); background: rgba(97,245,195,.08); color: var(--mint); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; padding-block: 10px; }
+.demo-banner { border-bottom: 1px solid var(--line); background: rgba(97,245,195,.08); color: var(--mint); font-size: 14px; padding-block: 10px; }
 .demo-banner a { text-decoration: underline; }
 .footbuy { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; text-transform: none; letter-spacing: 0; }
-.footbuy .note { font-size: 12px; }
+.footbuy .note { font-size: 14px; }
 @keyframes flash { 0%, 100% { box-shadow: none; } 50% { box-shadow: 0 0 0 3px var(--mint); } }
 .flash { animation: flash .9s ease 2; }
-footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10px; letter-spacing: 1px; text-transform: uppercase; margin-top: 30px; }
+footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--dim); font-size: 14px; margin-top: 30px; }
 @media (max-width: 860px) { .hero, .rule { grid-template-columns: 1fr; } }
 #addAgentTop .short { display: none; }
 .topbar .button, .who > * { white-space: nowrap; }
 #agentsSec { scroll-margin-top: 84px; }
-@media (max-width: 600px) { #addAgentTop .long { display: none; } #addAgentTop .short { display: inline; } #addAgentTop, #logout { padding: 0 10px; letter-spacing: 1px; } .topbar .wrap { gap: 8px; } .topbar .wrap > div { gap: 8px !important; } .brand { flex-shrink: 0; } }
-@media (max-width: 420px) { .brand span { display: none; } .plan-badge.buy .long { display: none; } }
-@media (max-width: 350px) { #live { display: none; } #addAgentTop, #logout { padding: 0 8px; letter-spacing: 0; } }
-@media (max-width: 600px) { #liveText { display: none; } .who { font-size: 11px; display: grid; justify-items: end; gap: 3px; } .brand { font-size: 20px; } }
+@media (max-width: 600px) { #addAgentTop .long { display: none; } #addAgentTop .short { display: inline; } #addAgentTop, #logout { padding: 0 10px; } .topbar .wrap { gap: 8px; } .topbar .wrap > div { gap: 8px !important; } .brand { flex-shrink: 0; } }
+@media (max-width: 460px) { .brand span { display: none; } .plan-badge.buy .long { display: none; } }
+@media (max-width: 370px) { #live { display: none; } #addAgentTop, #logout { padding: 0 8px; letter-spacing: 0; } }
+@media (max-width: 600px) { #liveText { display: none; } .who { font-size: 14px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 3px; flex: 0 1 auto; } .who > a:first-child { max-width: 100%; } .brand { font-size: 20px; } }
+/* A long e-mail address is cut with dots instead of pushing Log out off the screen. */
+.topbar .wrap > *, .who { min-width: 0; } .who > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .topbar .brand, .topbar .button { flex: none; } .whoaddr { vertical-align: bottom; }
 @media (max-width: 600px) { .asked { grid-template-columns: 1fr; } .asked .btns { justify-content: flex-start; } }
 @media (prefers-reduced-motion: reduce) { .bar b { transition: none; } }
 .faq { margin-top: 26px; }
 .faq h3 { margin-bottom: 8px; }
 .faq details { border-top: 1px solid var(--line); padding: 10px 0; }
 .faq summary { color: var(--text); font-size: 14px; }
-.faq p { color: var(--muted); font-size: 13.5px; line-height: 1.6; margin: 8px 0 0; }
+.faq p { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 8px 0 0; }
+/* fizzl brand v3 (22 Dec 2026): the look of fizzl.eu. Sentence case, text of 14px and up, mint for what matters. */
+:root { --line: rgba(97,245,195,.2); --muted: #b3c0bc; --dim: #94a5a0; }
+body { font-size: 16px; }
+h1, h2 { line-height: 1.04; letter-spacing: -.015em; }
+h1 span, h2 span, h1 em { color: var(--mint); font-style: normal; }
+#app h2 { font-size: clamp(26px, 3vw, 36px); }
+.grid-bg { opacity: .04; }
+.card { border-radius: 20px; }
+.button { min-height: 44px; font: 600 15px/1.2 var(--body); }
+.button.small { min-height: 38px; font-size: 14px; }
+.note { font-size: 14px; line-height: 1.5; }
+.topbar { background: rgba(2,7,8,.9); }
+.topbar .wrap { height: 64px; }
+.brand { letter-spacing: -.02em; }
+.live { gap: 7px; }
+.live i { width: 7px; height: 7px; box-shadow: none; }
+.live.off { color: var(--dim); }
+/* signed out: links about the wallet instead of the connection light */
+.outlinks { display: none; gap: 4px; }
+.outlinks a { padding: 9px 12px; border-radius: 10px; color: var(--soft); font-size: 15px; white-space: nowrap; }
+.outlinks a:hover { color: var(--text); background: rgba(97,245,195,.1); }
+body:has(#loginView:not([hidden])) .outlinks { display: flex; }
+body:has(#loginView:not([hidden])) #live { display: none; }
+#compare, #faq { scroll-margin-top: 90px; }
+@media (max-width: 820px) { .outlinks a:not(:last-child) { display: none; } }
+/* the page before signing in: what the wallet does, next to the way in */
+.login { grid-template-columns: minmax(0, 1.12fr) minmax(340px, .88fr); gap: 24px clamp(32px, 6vw, 88px); place-items: normal; align-items: start; align-content: start; min-height: 0; padding-block: clamp(28px, 5vw, 64px) 24px; }
+.login > * { width: auto; min-width: 0; }
+.login > .lead-in { grid-column: 1; }
+.login > .card.signin { grid-column: 2; grid-row: 1; width: auto; }
+.login > .film, .login > .how-it-works { margin-top: clamp(28px, 5vw, 64px); }
+.login > .yourkeys, .login > .compare, .login > .faq { grid-column: 1 / -1; width: 100%; margin-top: clamp(32px, 6vw, 80px); }
+.lead-in { display: grid; gap: clamp(28px, 4vw, 44px); }
+.pitch h1 { font-size: clamp(42px, 5.6vw, 68px); font-weight: 700; line-height: 1; }
+.pitch .lead { margin: 20px 0 0; max-width: 46ch; color: var(--soft); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.5; text-wrap: pretty; }
+.limit-demo { display: grid; gap: 14px; padding: clamp(18px, 2.4vw, 26px); border: 1px solid var(--line); border-radius: 20px; background: #061413; }
+.ld-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ld-head label { color: var(--soft); font-size: 16px; }
+.ld-head output { font: 700 32px/1 var(--display); color: var(--mint); font-variant-numeric: tabular-nums; }
+.login .limit-demo input[type=range] { min-height: 0; height: 28px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.limit-demo ul { margin: 0; padding: 0; list-style: none; }
+.limit-demo li { display: grid; grid-template-columns: minmax(0, 1fr) auto 122px; align-items: baseline; gap: 4px 14px; padding: 11px 0; border-top: 1px solid var(--line); font-size: 16px; }
+.limit-demo li b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.limit-demo li i { font-style: normal; font-size: 15px; text-align: right; color: var(--mint); }
+.limit-demo li.asks i { color: var(--amber); }
+.limit-demo li.never i { color: var(--rose); }
+.limit-demo .note { margin: 0; }
+.login .signin .login-title { font-size: 30px; font-weight: 700; line-height: 1.05; }
+.signin-icon { width: 88px; height: 88px; }
+.login .or { font-size: 14px; }
+.film h3, .how-it-works h3, .yourkeys h3, .compare h3, .faq h3 { font: 700 clamp(26px, 3.2vw, 38px)/1.08 var(--display); letter-spacing: -.015em; margin: 0; text-wrap: balance; }
+.film h3 span, .how-it-works h3 span, .yourkeys h3 span, .compare h3 span, .faq h3 span { color: inherit; }
+.how-it-works { gap: 18px; }
+.how-it-works .intro-steps { font-size: 17px; gap: 12px; padding-left: 22px; }
+.how-it-works .intro-steps li::marker { color: var(--mint); font-weight: 600; }
+.film .yt-btn { left: 50%; top: 50%; right: auto; bottom: auto; width: 68px; height: 68px; margin: -34px 0 0 -34px; background: var(--mint); box-shadow: 0 10px 34px rgba(0,0,0,.45); }
+.film .yt-btn::after { left: 27px; top: 22px; border-width: 12px 0 12px 19px; border-left-color: #02100c; }
+.yourkeys { gap: 20px; }
+.yourkeys .lead { font-size: 17px; line-height: 1.6; max-width: 68ch; }
+.yourkeys .points { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 22px 44px; }
+.yourkeys .points div { padding: 18px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.yourkeys .points b { font: 600 20px/1.25 var(--display); }
+.yourkeys .points span { color: var(--soft); font-size: 16px; line-height: 1.55; }
+.compare table { font-size: 15px; }
+.compare thead th { font-size: 15px; }
+.compare th, .compare td { padding: 14px 16px; line-height: 1.5; }
+.compare .adds { font-size: 16px; line-height: 1.6; max-width: 78ch; }
+.faq h3 { margin-bottom: 14px; }
+.faq details { padding: 14px 0; }
+.faq summary { font-size: 17px; font-weight: 500; cursor: pointer; }
+.faq p { max-width: 78ch; color: var(--soft); font-size: 16px; }
+footer { font-size: 14px; line-height: 1.9; }
+@media (max-width: 960px) {
+  .login { grid-template-columns: minmax(0, 1fr); }
+  .login > * { grid-column: 1 !important; }
+  .lead-in { display: contents; }
+  .login > .card.signin { grid-row: auto; order: 0; }
+  .login .pitch { order: -1; }
+  .login .limit-demo { order: 1; margin-top: 12px; }
+  .login > .film, .login > .how-it-works, .login > .yourkeys, .login > .compare, .login > .faq { order: 2; }
+}
+@media (max-width: 600px) {
+  .tabs button { font-size: 13px; }
+  .login .card { padding: 24px 20px; }
+  .limit-demo li { grid-template-columns: minmax(0, 1fr) auto; }
+  .limit-demo li i { grid-column: 1 / -1; text-align: left; }
+}
 </style>
 <script type="application/ld+json">
 {
@@ -669,26 +758,64 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
 </script>
 </head>
 <body>
-<script src="/app/fizzl-bar.js?v=2"></script>
+<script src="/app/fizzl-bar.js?v=3"></script>
 <div class="overlay"></div><div class="grid-bg"></div>
 <header class="topbar"><div class="wrap">
   <div class="brand">FIZZL<span>.WALLET</span></div>
   <div style="display:flex;gap:12px;align-items:center">
     <span class="who" id="who" hidden></span>
+    <nav class="outlinks" aria-label="About the wallet"><a href="#how">How it works</a><a href="#compare">Compare</a><a href="/connector">In ChatGPT, Claude or Grok</a><a href="/demo">Try the demo</a></nav>
     <span class="live" id="live"><i></i><span id="liveText">connecting</span></span>
     <button class="button primary small" id="addAgentTop" type="button" hidden aria-label="Add agent">+ <span class="long">Add agent</span><span class="short">Agent</span></button>
     <button class="button ghost small" id="logout" hidden>Log out</button>
   </div>
 </div></header>
 
-<div class="demo-banner" id="demoBanner" hidden><div class="wrap">LIVE DEMO · example agents and example data · nothing here moves money · <a href="https://github.com/Fizzl13/x402-examples/tree/main/wallet-server">run your own ↗</a></div></div>
+<div class="demo-banner" id="demoBanner" hidden><div class="wrap">Live demo · example agents and example data · nothing here moves money · <a href="https://github.com/Fizzl13/x402-examples/tree/main/wallet-server">run your own ↗</a></div></div>
 <main class="wrap">
   <section class="login" id="loginView" hidden>
+    <div class="lead-in">
+      <div class="pitch">
+        <h1>Your agent pays.<br><em>You decide.</em></h1>
+        <p class="lead">Set what each AI agent may spend. Small payments go through on their own, bigger ones ask you on your phone. The key stays with your agent: Fizzl never holds your money.</p>
+      </div>
+      <div class="limit-demo" id="limitDemo">
+        <div class="ld-head"><label for="ldLimit">Pays by itself up to</label><output id="ldOut" for="ldLimit">$0.10</output></div>
+        <input type="range" id="ldLimit" min="0" max="6" step="1" value="3" aria-valuetext="$0.10 a purchase">
+        <ul id="ldRows">
+          <li data-price="0.01"><span>Weather for tomorrow</span><b>$0.01</b><i></i></li>
+          <li data-price="0.02"><span>Check a token before buying it</span><b>$0.02</b><i></i></li>
+          <li data-price="0.25"><span>Company records</span><b>$0.25</b><i></i></li>
+          <li data-price="1.50"><span>Market report</span><b>$1.50</b><i></i></li>
+          <li class="never"><span>Payment to a sanctioned address</span><b></b><i>Never signed</i></li>
+        </ul>
+        <p class="note" id="ldNote">Move the limit. The purchases are examples.</p>
+      </div>
+      <script>
+        // The spending limit, to try before signing in: example purchases, nothing is sent anywhere.
+        (() => {
+          const steps = [0, 0.01, 0.05, 0.1, 0.5, 1, 2], input = document.getElementById("ldLimit"), out = document.getElementById("ldOut");
+          const rows = [...document.querySelectorAll("#ldRows li[data-price]")];
+          const show = () => {
+            const limit = steps[Number(input.value)];
+            out.textContent = limit ? `$${limit.toFixed(2)}` : "Nothing";
+            input.setAttribute("aria-valuetext", limit ? `$${limit.toFixed(2)} a purchase` : "Nothing: it always asks you");
+            input.style.setProperty("--fill", `${(Number(input.value) / (steps.length - 1)) * 100}%`);
+            for (const li of rows) {
+              const asks = Number(li.dataset.price) > limit;
+              li.classList.toggle("asks", asks);
+              li.querySelector("i").textContent = asks ? "Asks you first" : "Pays by itself";
+            }
+          };
+          input.addEventListener("input", show);
+          show();
+        })();
+      </script>
+    </div>
     <div class="card signin">
       <img class="signin-icon" src="/media/hero.webp" width="104" height="104" alt="" decoding="async">
       <span class="tag">Fizzl Agent Wallet</span>
-      <h1 class="login-title">Sign in</h1>
-      <p class="intro">Spending limits and phone approvals for your AI agents.</p>
+      <h2 class="login-title">Sign in</h2>
       <p class="note" id="watchHint" hidden style="margin:0"></p>
       <div id="passkeyLogin" hidden style="display:grid;gap:8px"><button class="button primary" type="button" id="passkeyGo">🙂 Sign in with Face ID</button><p class="note" style="margin:0" id="passkeyNote">Or Touch ID, a fingerprint or your screen lock.</p><div class="err" id="passkeyErr"></div></div>
       <div id="deviceLogin" hidden></div>
@@ -696,7 +823,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         <label class="signin-label" for="emailIn">With your e-mail</label>
         <form id="emailForm" class="paste big"><input id="emailIn" type="email" autocomplete="email" placeholder="you@example.com" required><button class="button primary small" type="submit">Send code</button></form>
         <form id="emailCodeForm" class="paste big" hidden><input id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6-digit code" aria-label="Code from the e-mail" required><button class="button primary small" type="submit">Sign in</button></form>
-        <p class="note" id="emailNote" style="margin:0">We mail you a 6-digit code. No password, no crypto wallet needed.</p>
+        <p class="note" id="emailNote" style="margin:0">You get a 6-digit code by mail. No password, no crypto wallet needed.</p>
         <div class="err" id="emailErr"></div>
       </div>
       <div id="walletLogin">
@@ -711,8 +838,8 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
             <img src="/qr.svg" alt="QR code that opens this page on your phone" width="132" height="132" loading="lazy">
             <div><b>Wallet on your phone?</b><p class="note" style="margin:4px 0 0">Scan this with your phone's camera, then open the page in your wallet app's browser (MetaMask, Coinbase Wallet, Trust, Phantom, OKX, …) and sign in there.</p></div>
           </div>
-          <div><span class="tag">OPEN IN YOUR WALLET APP</span><div class="mw-links" id="mwApps"></div></div>
-          <div><span class="tag">NO WALLET YET?</span><div class="mw-links">
+          <div><span class="tag">Open in your wallet app</span><div class="mw-links" id="mwApps"></div></div>
+          <div><span class="tag">No wallet yet?</span><div class="mw-links">
             <a href="https://metamask.io/download/" target="_blank" rel="noopener noreferrer"><img src="/icons/metamask.svg" alt="">MetaMask</a>
             <a href="https://www.coinbase.com/wallet/downloads" target="_blank" rel="noopener noreferrer"><img src="/icons/coinbase.svg" alt="">Coinbase Wallet</a>
             <a href="https://rabby.io/" target="_blank" rel="noopener noreferrer"><img src="/icons/rabby.svg" alt="">Rabby</a>
@@ -736,7 +863,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <p class="note signin-foot">New here? <a href="#film">Watch the film</a> · <a href="#how">How it works</a> · <a href="/demo">Try the demo</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
     </div>
     <div class="film" id="film">
-      <h3>See it work <span>in 87 seconds.</span></h3>
+      <h3>See it work <span>in 87 seconds</span></h3>
       <div class="frame" data-yt="g4V3qvDjCL4">
         <button type="button" class="yt-play" aria-label="Play the film: Fizzl Agent Wallet, your AI agent pays and you decide">
           <img src="/media/wallet-film.jpg" alt="" width="960" height="540" loading="lazy">
@@ -762,22 +889,22 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       </script>
     </div>
     <div class="how-it-works" id="how">
-      <h3>How it works <span>in three steps.</span></h3>
+      <h3>How it works</h3>
       <ol class="intro-steps"><li><b>Sign in</b> with e-mail, a passkey or a crypto wallet.</li><li><b>Add your agent.</b> It gets its own wallet, made in your browser, and a setup to paste into Claude, Cursor or your own app.</li><li><b>Set your limits.</b> Under them it pays by itself; above them it asks you first, on your phone.</li></ol>
-      <p class="note" style="margin:0">Free for 1 agent. Pro: unlimited agents, $5 a month. By signing in you agree to the <a href="/terms" style="text-decoration:underline">terms</a>. <a href="/privacy" style="text-decoration:underline">Privacy</a>: no passwords, no tracking cookies; with e-mail we keep only a fingerprint of your address.</p>
+      <p class="note" style="margin:0">Free for 1 agent. Pro: unlimited agents, $5 a month. By signing in you agree to the <a href="/terms" style="text-decoration:underline">terms</a>. <a href="/privacy" style="text-decoration:underline">Privacy</a>: no passwords, no tracking cookies; with e-mail only a fingerprint of your address is kept.</p>
     </div>
     <div class="yourkeys">
-      <h3>Your agent's money stays <span>in your agent's wallet.</span></h3>
+      <h3>Your agent's money stays <span>in your agent's wallet</span></h3>
       <p class="lead">Custodial agent wallets hold your money for you. Fizzl never does: your agent signs with its own key, and this server only counts, asks and records. If Fizzl disappeared tomorrow, the money would still be in your agent's wallet.</p>
       <div class="points">
-        <div><b>🛡️ Checked before every signature</b><span>presign-guard stops known drainers, sanctioned addresses and unlimited approvals. A red verdict is never signed.</span></div>
-        <div><b>📱 You decide above your limit</b><span>Approve or deny on your phone (the app or Telegram) or here. No answer means no payment.</span></div>
-        <div><b>🧾 Receipts that show what was bought</b><span>Every purchase: the safety check, your rule, the payment, and what your agent got back.</span></div>
-        <div><b>🔎 Data on demand</b><span>Ask your agent in your own words, like "what's the weather in Amsterdam the coming days?". It finds a paid service, pays within your rules, and brings back the answer.</span></div>
+        <div><b>Checked before every signature</b><span>presign-guard stops known drainers, sanctioned addresses and unlimited approvals. A red verdict is never signed.</span></div>
+        <div><b>You decide above your limit</b><span>Approve or deny on your phone (the app or Telegram) or here. No answer means no payment.</span></div>
+        <div><b>Receipts that show what was bought</b><span>Every purchase: the safety check, your rule, the payment, and what your agent got back.</span></div>
+        <div><b>Data on demand</b><span>Ask your agent in your own words, like "what's the weather in Amsterdam the coming days?". It finds a paid service, pays within your rules, and brings back the answer.</span></div>
       </div>
     </div>
     <div class="compare" id="compare">
-      <h3>How it compares <span>to other agent wallets.</span></h3>
+      <h3>How it compares <span>to other agent wallets</span></h3>
       <div class="scroll"><table>
         <thead><tr><th scope="col"></th><th scope="col">Fizzl Agent Wallet</th><th scope="col">MetaMask Agent Wallet</th><th scope="col">human.tech WaaP</th></tr></thead>
         <tbody>
@@ -791,7 +918,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <p class="note" style="margin:0">From their own announcements, as of October 2026: <a href="https://www.coindesk.com/tech/2026/06/08/metamask-launches-ai-agent-wallet-with-built-in-security-for-crypto-trades" target="_blank" rel="noopener noreferrer">MetaMask (CoinDesk)</a>, <a href="https://docs.waap.human.tech/for-agents" target="_blank" rel="noopener noreferrer">human.tech WaaP docs</a>.</p>
     </div>
     <div class="faq" id="faq">
-      <h3>Questions <span>agent owners ask.</span></h3>
+      <h3>Questions <span>agent owners ask</span></h3>
       <details><summary>How do I give an AI agent a wallet with spending limits?</summary><p>Sign in at https://wallet.fizzl.eu with your wallet (MetaMask, Coinbase Wallet, Phantom, Xaman, Pera or Defly) or a passkey, add an agent, and install the MCP server presign-guard-wallet-mcp in Claude, Cursor or another MCP client. The agent pays on its own up to your limit per purchase and per day, and asks you on your phone (the app or Telegram) above it. No answer means no payment.</p></details>
       <details><summary>Does Fizzl hold my keys or my money?</summary><p>No. The agent signs with its own key, which stays on your computer (in your MCP configuration or a key file), and the wallet server only says yes or no. Your limits are checked by the wallet program on your computer, not on the blockchain: an agent that can read your files could read the key and pay without them. So use a separate wallet for the agent with only what it may spend.</p></details>
       <details><summary>Can I approve with a signature from my own wallet instead of a tap?</summary><p>Yes, when you run the wallet yourself: with the npm package presign-guard-wallet (0.20 or later) or the MCP server with your own limits and AC2_OWNER, approvals above your limit are signed in AC2 Wallet on your phone over AC2, the Algorand Foundation's protocol for agents to ask their owner. The agent checks that the signature comes from your account, and the signed approval is kept with the payment as proof. The hosted wallet here asks in the app, on Telegram or on this dashboard.</p></details>
@@ -823,7 +950,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     </section>
     <section class="overview" id="overviewSec" data-tab="overview">
       <div class="card start" id="startCard" hidden>
-        <span class="tag">YOUR AGENT IN 3 STEPS · ABOUT 5 MINUTES</span>
+        <span class="tag">Your agent in 3 steps · about 5 minutes</span>
         <ol class="startsteps">
           <li id="st1"><b>Connect your agent</b><span class="note">Where does your AI assistant run? Tap one.</span>
             <div class="routes">
@@ -865,7 +992,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         <p class="note" id="stHide" style="margin:0" hidden>Your agent works. <button class="link" type="button" data-start="hide">Done, hide these steps</button></p>
       </div>
       <div class="card day">
-        <span class="tag" id="windowLabel">SPENT · ROLLING 24H</span>
+        <span class="tag" id="windowLabel">Spent · rolling 24h</span>
         <div id="budgets"></div>
         <span class="note" id="pausedNote"></span>
       </div>
@@ -898,7 +1025,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         <div class="chips" id="searchChips"><button type="button" class="newchip" id="newBtn">✨ New this week</button><span class="note">Try:</span><button type="button" data-q="crypto trend signal">crypto signal</button><button type="button" data-q="token safety check">token safety</button><button type="button" data-q="wallet approvals">wallet approvals</button><button type="button" data-q="weather forecast">weather</button><button type="button" data-q="web search">web search</button><button type="button" data-q="translate text">translate</button></div>
         <div class="cats" id="searchCats" aria-label="Categories"></div>
         <details class="follow" id="followBox" hidden>
-          <summary><span class="tag">🔔 NEW PROVIDERS</span><span class="note" id="followNow"></span></summary>
+          <summary><span class="tag">🔔 New providers</span><span class="note" id="followNow"></span></summary>
           <p class="note" style="margin:0">Get a message (phone app or Telegram) when a new seller joins the x402 catalog in a category you pick. At most one message an hour, and only when there's something new.</p>
           <div class="chips" id="followChips"></div>
           <div class="row" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="button primary small" type="button" id="followSave">Save</button><span class="msg" id="followMsg" role="status"></span></div>
@@ -913,7 +1040,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <h3 class="home-h">Your limits</h3>
       <div class="rule">
         <div class="card">
-          <span class="tag">AGENTS PAY USDC ON THEIR OWN UP TO</span>
+          <span class="tag">Agents pay USDC on their own up to</span>
           <div class="price" id="priceOut">$5</div>
           <div class="note">per purchase · above that, you're asked</div>
           <div class="slider"><label for="perTx"><span>Max per purchase</span><span id="perTxLbl"></span></label><input id="perTx" type="range" min="0" max="25" step="1"></div>
@@ -921,13 +1048,13 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
           <div class="save"><button class="button primary" id="saveRule">Save rule</button><span class="note" id="saveMsg"></span></div>
         </div>
         <div class="card" id="tellBox" hidden>
-          <span class="tag">TELL SELLERS WHY</span>
+          <span class="tag">Tell sellers why</span>
           <p class="note" style="margin:10px 0 10px">When a seller asks more than your limit, or wants a token your wallet doesn't pay, your wallet can tell that seller the reason, so they can fix their offer. Only the reason is sent (for example "price above the buyer's limit"): never your limits, amounts, wallet or anything about you. Off unless you turn it on.</p>
           <label class="note" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="tellOn"> Tell sellers why my agents didn't pay</label>
           <span class="msg" id="tellMsg" role="status"></span>
         </div>
         <div class="card" id="swapBox" hidden>
-          <span class="tag">SWAPS</span>
+          <span class="tag">Swaps</span>
           <p class="note" style="margin:10px 0 10px">Let your agent ask to swap USDC, EURC or ETH (as WETH) on Base through Uniswap. You send every swap from your own wallet; presign-guard checks it first, bound to exactly that swap, and a red verdict is never offered. Off unless you turn it on.</p>
           <label class="note" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="swapOn"> Let my agent ask to swap</label>
           <div class="slider"><label for="swapPer"><span>Max per swap</span><span id="swapPerLbl"></span></label><input id="swapPer" type="range" min="5" max="500" step="5"></div>
@@ -938,7 +1065,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         </div>
         <details class="advanced"><summary>More rules: what they may buy, other tokens</summary><div class="rule">
         <div class="card">
-          <span class="tag">WHAT MAY THEY BUY? IN YOUR OWN WORDS</span>
+          <span class="tag">What may they buy? In your own words</span>
           <p class="note" style="margin:10px 0 10px">Optional. Before each purchase an AI check (TypeSafe's Jev) compares what the agent is about to buy with your rule. It gets only your rule and the purchase, nothing that identifies you (<a href="/privacy" style="text-decoration:underline">privacy</a>). Outside it, the agent asks you first, or is stopped if you choose so. When the check isn't sure, it always asks.</p>
           <textarea id="ruleText" maxlength="300" rows="3" style="font:inherit;font-size:15px;min-height:96px" placeholder="e.g. Only crypto market data and token safety checks. No AI text, images or video." aria-label="Your spending rule in your own words"></textarea>
           <div class="save" style="gap:10px;flex-wrap:wrap"><label class="note" for="ruleMode">Outside the rule:</label>
@@ -947,14 +1074,14 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
           <p class="note" id="ruleOff" hidden style="margin-top:8px">The AI check is off on this server, so this rule isn't checked yet.</p>
         </div>
         <div class="card">
-          <span class="tag">ONLY VERIFIED SELLERS, ABOVE AN AMOUNT</span>
+          <span class="tag">Only verified sellers, above an amount</span>
           <p class="note" style="margin:10px 0 10px">Optional. Above this amount, a seller must be <b style="color:var(--text)">verified by Concordium</b> (a badge in its Agent Card, an identity-verified owner, and the payout address tied to it); otherwise you're asked first. A seller whose badge doesn't hold up is always stopped.</p>
           <div class="save" style="gap:10px;flex-wrap:wrap"><label class="note" for="verifiedAbove">Ask me above</label>
             <select id="verifiedAbove"><option value="">off</option><option value="0">any amount</option><option value="0.1">$0.10</option><option value="1">$1</option><option value="5">$5</option></select>
             <button class="button small" id="saveVerified">Save</button><span class="note" id="verifiedMsg"></span></div>
         </div>
         <div class="card">
-          <span class="tag">ALL RULES</span>
+          <span class="tag">All rules</span>
           <p class="note" style="margin:10px 0 12px">Other tokens (ETH, BNB, POL or any token by address), an allow list and the window. Same format as presign-guard-wallet's <code>limits</code>.</p>
           <details><summary>Edit as JSON</summary>
             <textarea id="policyJson" spellcheck="false" aria-label="Policy JSON"></textarea>
@@ -974,7 +1101,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <div class="agents" id="agents"></div>
       <details class="advanced connect" id="connectBox"><summary>Add or connect an agent · test it · what to ask</summary><div class="connect-cards">
       <div class="card setup" id="pairCard">
-        <span class="tag">EASIEST: LINK YOUR AGENT WITH A CODE · NO KEYS TO COPY</span>
+        <span class="tag">Easiest: link your agent with a code · no keys to copy</span>
         <ol class="setup-steps" style="margin:0">
           <li><b style="color:#fff">Install the wallet where your agent runs</b>, without keys:
             <p class="note" style="margin:6px 0 0"><b style="color:#fff">Claude Desktop:</b> <a href="/download/claude-desktop" data-track="pair_download">download the wallet</a> and open the file: Claude Desktop installs it. No Node.js needed.</p>
@@ -991,13 +1118,13 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         <div id="pairOut" role="status" aria-live="polite"></div>
       </div>
       <div class="card setup" id="connectorCard">
-        <span class="tag">IN THE CLAUDE OR CHATGPT APP · PHONE OR WEB</span>
+        <span class="tag">In the Claude or ChatGPT app · phone or web</span>
         <p class="note" style="margin:0">Add this address to the app as a custom connector, sign in with this account and tap Allow. The app then shows up here as an agent. You sign every payment yourself, in your own wallet app (MetaMask, Phantom or Xaman).</p>
         <div class="copy"><code class="mcpUrl">https://wallet.fizzl.eu/mcp</code><button class="button ghost small mcpUrl" type="button" data-copy="https://wallet.fizzl.eu/mcp">Copy</button></div>
         <p class="note" style="margin:0"><b style="color:#fff">Claude:</b> Settings → Connectors → Add custom connector. <b style="color:#fff">ChatGPT:</b> Settings → Apps &amp; Connectors → Advanced settings → Developer mode on, then Create. <a href="/connector" style="text-decoration:underline">Step by step, also for Grok</a></p>
       </div>
       <div class="card setup" id="apiKeyCard">
-        <span class="tag">ANOTHER WAY: AN API KEY</span>
+        <span class="tag">Another way: an API key</span>
         <p class="note" style="margin:0">For your own code, or an app you set up by hand: your agent sends this key with each payment request. You get the key and a ready-made setup to paste.</p>
         <form class="addform" id="addForm">
           <input id="agentName" placeholder="Agent name, e.g. claude" maxlength="40" required aria-label="New agent name">
@@ -1005,13 +1132,13 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         </form>
       </div>
       <div class="card setup" id="setupCard">
-        <span class="tag">IS EVERYTHING READY? TEST IT WITHOUT PAYING</span>
+        <span class="tag">Is everything ready? Test it without paying</span>
         <p class="note" style="margin:0">Checks the five things your agent needs: a key, contact with this wallet, rules that let it spend, USDC to pay with, and approvals on your phone. Nothing is paid or signed.</p>
         <div class="row"><select id="setupAgent" aria-label="Agent to test" hidden></select><label class="note" id="setupTgWrap"><input type="checkbox" id="setupTg" checked> send me a Telegram test message</label><button class="button primary small" type="button" id="setupRun">Test my setup</button></div>
         <div id="setupOut" role="status" aria-live="polite"></div>
       </div>
       <div class="card setup askcard">
-        <span class="tag">THEN JUST ASK: DATA ON DEMAND</span>
+        <span class="tag">Then just ask: data on demand</span>
         <p class="note" style="margin:0">Ask in your own words, in any language. Your agent finds a paid service in the x402 catalog, pays it within your rules and gives you the answer; the receipt shows up under Purchases. For example:</p>
         <div class="copy"><code>What's the weather in Amsterdam the coming days?</code><button class="button ghost small" type="button" data-copy="What's the weather in Amsterdam the coming days?" data-track="ask_example" data-from="agents">Copy</button></div>
         <div class="copy"><code>What is the Bitcoin price today?</code><button class="button ghost small" type="button" data-copy="What is the Bitcoin price today?" data-track="ask_example" data-from="agents">Copy</button></div>
@@ -1024,16 +1151,16 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <details class="howto" id="howto">
         <summary>How it works · what an agent is · Fizzl services</summary>
         <div class="yourkeys">
-          <h3>Your agent's money stays <span>in your agent's wallet.</span></h3>
+          <h3>Your agent's money stays <span>in your agent's wallet</span></h3>
           <p class="lead">Custodial agent wallets hold your money for you. Fizzl never does: your agent signs with its own key, and this server only counts, asks and records. If Fizzl disappeared tomorrow, the money would still be in your agent's wallet.</p>
           <div class="points">
-            <div><b>🛡️ Checked before every signature</b><span>presign-guard stops known drainers, sanctioned addresses and unlimited approvals. A red verdict is never signed.</span></div>
-            <div><b>📱 You decide above your limit</b><span>Approve or deny on your phone (the app or Telegram) or here. No answer means no payment.</span></div>
-            <div><b>🧾 Receipts that show what was bought</b><span>Every purchase: the safety check, your rule, the payment, and what your agent got back.</span></div>
+            <div><b>Checked before every signature</b><span>presign-guard stops known drainers, sanctioned addresses and unlimited approvals. A red verdict is never signed.</span></div>
+            <div><b>You decide above your limit</b><span>Approve or deny on your phone (the app or Telegram) or here. No answer means no payment.</span></div>
+            <div><b>Receipts that show what was bought</b><span>Every purchase: the safety check, your rule, the payment, and what your agent got back.</span></div>
           </div>
         </div>
       <div class="card skillbox">
-        <span class="tag">THE QUICKEST WAY TO CONNECT AN AGENT</span>
+        <span class="tag">The quickest way to connect an agent</span>
         <p style="margin:0">Paste this into Claude, Cursor or any agent. It reads the steps and walks you through them:</p>
         <div class="copy"><code id="skillLine">Connect to wallet.fizzl.eu/skill.md</code><button class="button primary small" type="button" id="skillCopy" data-track="skill_line" data-from="agents" data-copy="Connect to wallet.fizzl.eu/skill.md">Copy</button></div>
         <p class="note" style="margin:0">You stay in charge: it never asks you to paste a private key into the chat. <a href="/skill.md" target="_blank" rel="noopener" style="text-decoration:underline">Read what your agent will read</a></p>
@@ -1043,7 +1170,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         <p style="margin:0"><b>One agent can use every service</b>, including all four Fizzl services below. You don't add services as agents. More agents only help to keep assistants apart, so you can pause or remove one on its own.</p>
       </div>
       <div class="fizzl" id="fizzlAgents">
-        <span class="tag">FIZZL SERVICES YOUR AGENTS CAN USE</span>
+        <span class="tag">Fizzl services your agents can use</span>
         <p class="note">Paid services, not agents to add. Your agent calls them and pays per call in USDC through this wallet, so your price rule and daily budget apply, and every purchase shows up as a receipt.</p>
         <p class="note">Your agent can also find services itself: ask it to <i>"find a paid API for a bitcoin trend signal under $0.10 and buy one"</i>. The wallet MCP (version 0.4 or newer) searches the public x402 catalog, and your rules still apply.</p>
         <div class="agents" id="fizzlList"></div>
@@ -1062,7 +1189,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       <div class="rows" id="buys"></div>
       <button class="button ghost small" type="button" id="buyMore" hidden>Show more</button>
       <div class="card buyarchive" id="buyArchive">
-        <span class="tag">KEEP YOUR RECEIPTS</span>
+        <span class="tag">Keep your receipts</span>
         <p class="note" id="buyKeep" style="margin:0">Receipts are kept 7 days on Free and 90 days on Pro, then deleted. Download them to keep your own copy.</p>
         <div class="btns"><a class="button ghost small" href="/api/purchases/export" download data-track="receipts_csv">Download CSV</a><a class="button ghost small" href="/api/purchases/export?format=json" download data-track="receipts_json">Full receipts (JSON)</a></div>
       </div>
@@ -1084,11 +1211,11 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
         <article class="card" id="appCard" hidden></article>
         <article class="card" id="mailCard" hidden></article>
         <article class="card" id="keyCard" hidden></article>
-        <article class="card" id="feedCard"><span class="tag">💬 FEEDBACK</span><div class="big" style="font-size:20px">Tell us what to fix</div><p class="note" style="margin:0">Something unclear, broken or missing? It goes straight to the person who builds this.</p><textarea id="feedIn" rows="3" maxlength="1000" placeholder="What happened, or what would help?" aria-label="Your feedback" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);resize:vertical"></textarea><div class="btns"><button class="button small" type="button" id="feedGo">Send</button></div><div class="msg" id="feedMsg" role="status"></div></article>
-        <article class="card" id="hookCard" hidden><span class="tag">ALSO ON DISCORD OR SLACK</span><div class="monhook" id="monHook"></div></article>
+        <article class="card" id="feedCard"><span class="tag">💬 Feedback</span><div class="big" style="font-size:20px">Tell us what to fix</div><p class="note" style="margin:0">Something unclear, broken or missing? It goes straight to the person who builds this.</p><textarea id="feedIn" rows="3" maxlength="1000" placeholder="What happened, or what would help?" aria-label="Your feedback" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);resize:vertical"></textarea><div class="btns"><button class="button small" type="button" id="feedGo">Send</button></div><div class="msg" id="feedMsg" role="status"></div></article>
+        <article class="card" id="hookCard" hidden><span class="tag">Also on Discord or Slack</span><div class="monhook" id="monHook"></div></article>
       </div>
       <article class="card monitor" id="monitorCard" hidden>
-        <span class="tag">ENDPOINT MONITOR · FOR X402 SELLERS</span>
+        <span class="tag">Endpoint monitor · for x402 sellers</span>
         <div class="big" style="font-size:22px">Is your x402 endpoint still payable?</div>
         <p class="note" style="margin:0">Every hour we call your endpoint the way a paying agent does (without paying) and check that it still answers 402 with a valid x402 challenge. If it breaks, you get a notification in the app on your phone, or a message on Telegram (or Discord, Slack or your own webhook). <span id="monLimit"></span></p>
         <form class="addform" id="monForm"><input id="monUrl" type="url" required placeholder="https://api.example.com/paid" aria-label="Your x402 endpoint" style="flex:1;min-width:200px"><select id="monMethod" aria-label="Method"><option>GET</option><option>POST</option></select><button class="button primary small" type="submit">Watch</button></form>
@@ -1100,11 +1227,12 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   </div>
 </main>
 <dialog class="receipt" id="receipt" aria-labelledby="rcTitle"><div id="rcBody"></div></dialog>
-<footer><div class="wrap"><div class="footbuy" id="footBuy" hidden><button class="button primary small" type="button" id="buyFoot"></button><span class="note" id="buyFootNote"></span></div>FIZZL AGENT WALLET · never holds keys or funds · built on presign-guard-wallet · <a href="/connector" style="text-decoration:underline">use it in ChatGPT, Claude or Grok</a> · <a href="/compare/coinbase" style="text-decoration:underline">vs Coinbase for Agents</a> · <a href="/terms" style="text-decoration:underline">terms</a> · <a href="/privacy" style="text-decoration:underline">privacy</a><span id="footAccount" hidden> · <a href="#accountSec" style="text-decoration:underline">your account &amp; plan</a> · <a href="#feedCard" id="footFeedback" style="text-decoration:underline">feedback</a></span> · © 2026 Fizzl</div></footer>
+<footer><div class="wrap"><div class="footbuy" id="footBuy" hidden><button class="button primary small" type="button" id="buyFoot"></button><span class="note" id="buyFootNote"></span></div>Fizzl Agent Wallet · never holds keys or funds · built on presign-guard-wallet · <a href="/connector" style="text-decoration:underline">use it in ChatGPT, Claude or Grok</a> · <a href="/compare/coinbase" style="text-decoration:underline">vs Coinbase for Agents</a> · <a href="/terms" style="text-decoration:underline">terms</a> · <a href="/privacy" style="text-decoration:underline">privacy</a><span id="footAccount" hidden> · <a href="#accountSec" style="text-decoration:underline">your account &amp; plan</a> · <a href="#feedCard" id="footFeedback" style="text-decoration:underline">feedback</a></span> · © 2026 Fizzl</div></footer>
 
 <script>
 (() => {
   const $ = (s) => document.querySelector(s);
+  const cap1 = (s) => { const t = String(s ?? ""); return t.charAt(0).toUpperCase() + t.slice(1); }; // a status word as a label
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // Which Fizzl site sent the visitor here (?ref=fizzl.eu), kept for this tab only and sent once at sign-up.
   // Back from Xaman with an error: show it at the wallet buttons, and clean the address bar.
@@ -1760,11 +1888,11 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   function autoHtml() {
     const a = me.auto, price = me.billing.priceUsdc;
     if (!a) return `<p class="note" style="margin:0">Automatic payment: coming soon.</p>`;
-    if (!a.on) return `<div style="border-top:1px dashed var(--line);padding-top:12px;display:grid;gap:8px"><span class="tag">AUTOMATIC PAYMENT</span>
+    if (!a.on) return `<div style="border-top:1px dashed var(--line);padding-top:12px;display:grid;gap:8px"><span class="tag">Automatic payment</span>
       <p class="note" style="margin:0">$${esc(price)} is taken from your wallet every 30 days, by a <a href="https://basescan.org/address/${esc(a.contract)}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline">contract</a> that can only pay Fizzl $${esc(price)} per 30 days. You approve at most $${esc(price * 12)} (12 months), get a reminder (in the app on your phone or on Telegram) before each payment, and can turn it off any time.${me.proUntil && me.proUntil > Date.now() ? ` The first payment is when your current Pro ends (${esc(day(me.proUntil))}).` : ""}</p>
       <div class="btns"><button class="button small" type="button" data-auto="on">Turn on automatic payment</button></div><div class="msg" id="autoMsg" role="status"></div></div>`;
     const low = a.monthsApproved < 2;
-    return `<div style="border-top:1px dashed var(--line);padding-top:12px;display:grid;gap:8px"><span class="tag">AUTOMATIC PAYMENT · ON</span>
+    return `<div style="border-top:1px dashed var(--line);padding-top:12px;display:grid;gap:8px"><span class="tag">Automatic payment · on</span>
       <p class="note" style="margin:0">Next $${esc(price)} on <b style="color:#fff">${esc(day(a.nextCharge))}</b>. Approved for ${esc(a.monthsApproved)} more month${a.monthsApproved === 1 ? "" : "s"}${low ? ` <span style="color:var(--amber)">(renew soon)</span>` : ""}.${a.balanceUsdc !== null && a.balanceUsdc < price ? ` <span style="color:var(--amber)">Your wallet has ${esc(a.balanceUsdc)} USDC on Base: top it up before then.</span>` : ""}</p>
       <div class="btns">${low ? `<button class="button small" type="button" data-auto="renew">Renew approval · 12 months</button>` : ""}<button class="button ghost small" type="button" data-auto="off">Turn off</button></div><div class="msg" id="autoMsg" role="status"></div></div>`;
   }
@@ -1779,11 +1907,11 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     card.hidden = DEMO || (!CCD_ID && !id);
     if (card.hidden) return;
     card.innerHTML = id
-      ? `<span class="tag">CONCORDIUM ID · LINKED</span><div class="big" style="font-size:22px" title="First name on your identity: ${esc(id.firstName)}">${esc(id.name ?? id.firstName)}</div>
+      ? `<span class="tag">Concordium ID · linked</span><div class="big" style="font-size:22px" title="First name on your identity: ${esc(id.firstName)}">${esc(id.name ?? id.firstName)}</div>
         <p class="note" style="margin:0">Proven with your Concordium wallet on ${esc(day(id.provedAt))}, from account <code>${esc(id.account.slice(0, 6))}…${esc(id.account.slice(-4))}</code> (${esc(id.network)}). Checked by Concordium's verifier: first name${(id.facts ?? []).map((f) => `, ${esc(CCD_ID_FACT[f] ?? f)}`).join("")}.</p>
         <p class="note" style="margin:0">Your agents' Concordium badges can be linked on the Agents tab, when the agent is owned by this same account.</p>
         <div class="btns"><a class="button ghost small" href="/concordium-id">Prove again</a><button class="link" type="button" id="ccdIdRemove">Remove</button></div><div class="msg" id="ccdIdMsg" role="status"></div>`
-      : `<span class="tag">CONCORDIUM ID</span><div class="big" style="font-size:22px">Show who's behind this wallet</div>
+      : `<span class="tag">Concordium ID</span><div class="big" style="font-size:22px">Show who's behind this wallet</div>
         <p class="note" style="margin:0">Prove with your Concordium wallet that a real person, checked by an identity provider, stands behind this account. You share your first name (we greet you with it) and that you're 18 or older, nothing else. It's what lets you link your agents' Concordium badges.</p>
         <div class="btns"><a class="button small" href="/concordium-id">Link my Concordium ID</a></div>`;
   }
@@ -1803,7 +1931,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const buyTop = me.plan === "free" && !me.admin && !!me.billing;
     $("#who").innerHTML = `${me.address ? `<button class="whoaddr" type="button" data-copyaddr="${esc(me.address)}" title="Copy your wallet address" aria-label="Copy your wallet address ${esc(me.address)}">${esc(short)} <span aria-hidden="true">⧉</span></button>` : `<a href="#accountSec" title="Your account and plan" style="color:inherit;text-decoration:none">${esc(short)}</a>`} ${buyTop
       ? `<button type="button" class="plan-badge buy" data-buy title="Free plan: upgrade to Pro for $${esc(me.billing.priceUsdc)} per 30 days">★ <span class="long">Go </span>Pro</button>`
-      : `<a href="#accountSec" class="plan-badge ${me.plan === "free" ? "free" : ""}" style="text-decoration:none">${esc(me.plan)}</a>`}`;
+      : `<a href="#accountSec" class="plan-badge ${me.plan === "free" ? "free" : ""}" style="text-decoration:none">${esc(cap1(me.plan))}</a>`}`;
     $("#accountSec").hidden = false;
     $("#footAccount").hidden = false;
     renderCcdId();
@@ -1824,15 +1952,15 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     $("#addrLine").hidden = !me.address;
     // Your own wallet on Base can be topped up with a card too (Coinbase Onramp, POST /api/onramp checks it's yours).
     const evm = /^0x[0-9a-fA-F]{40}$/.test(me.address ?? "");
-    if (me.address) $("#addrLine").innerHTML = `<span class="tag">YOUR WALLET${me.chain === "solana" ? " · SOLANA" : me.chain === "xrpl" ? " · XRP LEDGER" : me.chain === "algorand" ? " · ALGORAND" : ""}</span><code>${esc(me.address)}</code><button class="button small" type="button" data-copy="${esc(me.address)}">Copy</button>${evm ? `<button class="button small primary" type="button" data-cardbuy="${esc(me.address)}" data-cardbuy-own ${CARD_BUY ? "" : "hidden"}>Buy $5 of USDC with a card</button><div class="msg" role="status" style="flex-basis:100%;margin:0"></div>` : ""}`;
+    if (me.address) $("#addrLine").innerHTML = `<span class="tag">Your wallet${me.chain === "solana" ? " · Solana" : me.chain === "xrpl" ? " · XRP Ledger" : me.chain === "algorand" ? " · Algorand" : ""}</span><code>${esc(me.address)}</code><button class="button small" type="button" data-copy="${esc(me.address)}">Copy</button>${evm ? `<button class="button small primary" type="button" data-cardbuy="${esc(me.address)}" data-cardbuy-own ${CARD_BUY ? "" : "hidden"}>Buy $5 of USDC with a card</button><div class="msg" role="status" style="flex-basis:100%;margin:0"></div>` : ""}`;
     if (me.admin) {
-      $("#planCard").innerHTML = `<span class="tag">YOUR PLAN</span><div class="big">Owner</div><p class="note">This is your own server: no limits. Customers sign in with their wallet and pay for Pro themselves.</p><div class="btns"><a class="button small" href="/api/admin/payments.csv">Download Pro payments (CSV)</a></div><div id="ownerWithdrawals" style="display:grid;gap:6px"></div><p class="note" style="margin:0">Your approvals go to the Telegram chat set in TELEGRAM_CHAT_ID on Render, and to your phone once you turn on notifications there (On your phone, below).</p>`;
+      $("#planCard").innerHTML = `<span class="tag">Your plan</span><div class="big">Owner</div><p class="note">This is your own server: no limits. Customers sign in with their wallet and pay for Pro themselves.</p><div class="btns"><a class="button small" href="/api/admin/payments.csv">Download Pro payments (CSV)</a></div><div id="ownerWithdrawals" style="display:grid;gap:6px"></div><p class="note" style="margin:0">Your approvals go to the Telegram chat set in TELEGRAM_CHAT_ID on Render, and to your phone once you turn on notifications there (On your phone, below).</p>`;
       if (!DEMO) api("GET", "/api/admin/withdrawals").then((r) => renderWithdrawals(r.withdrawals), () => {});
       $("#planCard").insertAdjacentHTML("beforeend", `<details id="promoAdmin"><summary>Tester codes (free Pro)</summary><div style="display:grid;gap:8px;margin-top:8px"><input id="promoNote" placeholder="For whom? (e.g. Bob · Reddit)" aria-label="For whom" maxlength="60"><div class="paste"><input id="promoDays" type="number" min="1" max="365" value="30" aria-label="Days of Pro"><input id="promoUses" type="number" min="1" max="1000" value="1" aria-label="How many testers"><button class="button small" type="button" id="promoMake">Make code</button></div><p class="note" style="margin:0">Days of Pro · how many people can use it (1 = a personal code). Each account can use one code once.</p><div id="promoList"></div></div></details>`);
       if (!DEMO) api("GET", "/api/admin/promos").then(renderPromos, () => {});
       $("#planCard").insertAdjacentHTML("beforeend", `<details id="grantAdmin"><summary>Give a Fizzl Pass (free)</summary><div style="display:grid;gap:8px;margin-top:8px"><input id="grantWallet" placeholder="Wallet address (0x…, Solana, r… or Algorand)" aria-label="Wallet address" autocomplete="off" spellcheck="false"><input id="grantNote" placeholder="For whom? (e.g. AgentFuel)" aria-label="For whom" maxlength="60"><div class="paste"><select id="grantTier" aria-label="Tier"><option value="gold">Gold (25×)</option><option value="silver">Silver (10×)</option><option value="bronze">Bronze (5×)</option></select><input id="grantDays" type="number" min="1" max="3650" placeholder="No end" aria-label="Days (empty: no end date)"><button class="button small" type="button" id="grantMake">Give pass</button></div><p class="note" style="margin:0">Higher free limits on Fizzl's services for that wallet. Days empty: no end date. Give the proof (Copy) only to its owner: whoever has it gets the pass. Revoke stops it everywhere within 6 hours.</p><div id="grantList"></div></div></details>`);
       if (!DEMO) api("GET", "/api/admin/passes").then(renderGrants, () => {});
-      $("#tgCard").innerHTML = `<span class="tag">AUTOMATIC PAYMENT</span><p class="note">Loading…</p>`;
+      $("#tgCard").innerHTML = `<span class="tag">Automatic payment</span><p class="note">Loading…</p>`;
       if (!DEMO) api("GET", "/api/admin/subscription").then(renderSetup, () => {});
       return;
     }
@@ -1840,17 +1968,17 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const big = me.tier ? TIER_NAMES[me.tier] : null;
     const status = pro ? (inGrace ? `<span style="color:var(--amber)">Ended ${esc(day(until))}: 3 days of grace until ${esc(day(me.graceUntil))}</span>` : `Pro until <b style="color:#fff">${esc(day(until))}</b>${big ? `, ${esc(big)} (${me.tier === "unlimited" ? "unlimited" : "20"} watched endpoints) until <b style="color:#fff">${esc(day(me.tierUntil))}</b>` : ""}`) : "1 agent, receipts kept 7 days.";
     if (me.needsWallet) {
-      $("#planCard").innerHTML = `<span class="tag">YOUR PLAN</span><div class="big">${pro ? "Pro" : "Free"}</div><p class="note" style="margin:0">${status}</p><p class="note" style="margin:0">Pro: unlimited agents, receipts kept 90 days, and up to 10 of your x402 endpoints watched every hour, from $${esc(me.proPriceUsdc ?? 5)} per 30 days in USDC. To pay, connect the wallet you pay from: one free signature, no transaction. Your agents keep their own wallets.</p><div class="wallets" id="linkWallets"></div><div class="msg" id="linkWalletMsg" role="status"></div>`;
+      $("#planCard").innerHTML = `<span class="tag">Your plan</span><div class="big">${pro ? "Pro" : "Free"}</div><p class="note" style="margin:0">${status}</p><p class="note" style="margin:0">Pro: unlimited agents, receipts kept 90 days, and up to 10 of your x402 endpoints watched every hour, from $${esc(me.proPriceUsdc ?? 5)} per 30 days in USDC. To pay, connect the wallet you pay from: one free signature, no transaction. Your agents keep their own wallets.</p><div class="wallets" id="linkWallets"></div><div class="msg" id="linkWalletMsg" role="status"></div>`;
       renderLinkWallets();
     } else if (!me.billing) {
-      $("#planCard").innerHTML = `<span class="tag">YOUR PLAN</span><div class="big">${pro ? "Pro" : "Free"}</div><p class="note" style="margin:0">${status}</p><p class="note" style="margin:0">${me.chain === "xrpl" ? `Pro: unlimited agents, receipts kept 90 days, and up to 10 of your x402 endpoints watched every hour. Pay in RLUSD from Xaman below (${esc(me.proPriceUsdc ?? 5)} RLUSD per 30 days).` : me.chain === "algorand" ? `Pro: unlimited agents, receipts kept 90 days, and up to 10 of your x402 endpoints watched every hour. ${me.algoPay ? `Pay in USDC on Algorand from your wallet below (${esc(me.proPriceUsdc ?? 5)} USDC per 30 days), or in RLUSD on the XRP Ledger.` : `Pay in RLUSD on the XRP Ledger below (${esc(me.proPriceUsdc ?? 5)} RLUSD per 30 days).`} Paying means you agree to the <a href="/terms" style="text-decoration:underline">terms</a>.` : "Paying for Pro from a Solana wallet isn't open on this server yet."}</p>`;
+      $("#planCard").innerHTML = `<span class="tag">Your plan</span><div class="big">${pro ? "Pro" : "Free"}</div><p class="note" style="margin:0">${status}</p><p class="note" style="margin:0">${me.chain === "xrpl" ? `Pro: unlimited agents, receipts kept 90 days, and up to 10 of your x402 endpoints watched every hour. Pay in RLUSD from Xaman below (${esc(me.proPriceUsdc ?? 5)} RLUSD per 30 days).` : me.chain === "algorand" ? `Pro: unlimited agents, receipts kept 90 days, and up to 10 of your x402 endpoints watched every hour. ${me.algoPay ? `Pay in USDC on Algorand from your wallet below (${esc(me.proPriceUsdc ?? 5)} USDC per 30 days), or in RLUSD on the XRP Ledger.` : `Pay in RLUSD on the XRP Ledger below (${esc(me.proPriceUsdc ?? 5)} RLUSD per 30 days).`} Paying means you agree to the <a href="/terms" style="text-decoration:underline">terms</a>.` : "Paying for Pro from a Solana wallet isn't open on this server yet."}</p>`;
     } else {
     const sol = me.chain === "solana", price = me.billing.priceUsdc, price20 = me.billing.price20Usdc ?? 9, priceUnl = me.billing.priceUnlimitedUsdc ?? 20, priceSilver = me.billing.priceSilverUsdc ?? 20, priceGold = me.billing.priceGoldUsdc ?? 60;
     const nets = me.billing.chains ?? [];
     const txLink = (p) => (p.chain === "xrpl" ? `https://livenet.xrpl.org/transactions/${p.tx}` : p.chain === "algorand" ? `https://explorer.perawallet.app/tx/${p.tx}` : p.chain === "solana" ? `https://solscan.io/tx/${p.tx}` : `${(nets.find((c) => c.chainId === (p.chainId ?? 8453)) ?? BASE_NET).explorer}/tx/${p.tx}`);
     let picked = 8453; try { picked = Number(localStorage.getItem("aw_paychain")) || 8453; } catch {}
     const netPick = sol || nets.length < 2 ? "" : `<div class="buybar" style="margin:0"><label class="note" for="payChain">Pay on</label><select id="payChain">${nets.map((c) => `<option value="${c.chainId}"${c.chainId === picked ? " selected" : ""}>${esc(c.name)}${c.chainId === 8453 ? " · lowest fees" : c.chainId === 1 ? " · higher network fees" : ""}</option>`).join("")}</select></div>`;
-    $("#planCard").innerHTML = `<span class="tag">YOUR PLAN</span>
+    $("#planCard").innerHTML = `<span class="tag">Your plan</span>
       <div class="big">${pro ? esc(big ?? "Pro") : "Free"}</div>
       <p class="note" style="margin:0">${status}</p>
       <p class="note" style="margin:0">Pro: unlimited agents, 90-day receipts and 10 watched endpoints, $${esc(price)} per 30 days in USDC${pro ? "; paying again adds 30 days" : ""}.</p>
@@ -1884,13 +2012,13 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       ? `<p class="note" style="margin:0">🎁 Tester code used: ${esc(me.promo.days)} days of Pro (${esc(day(me.promo.at))}). Thanks for testing!</p>`
       : `<details><summary>Have a tester code?</summary><form class="paste" id="promoForm" style="margin-top:8px"><input id="promoIn" placeholder="TEST-…" aria-label="Tester code" autocapitalize="characters" autocomplete="off" maxlength="20"><button class="button small" type="submit">Use code</button></form><div class="msg" id="promoMsg" role="status"></div></details>`);
     $("#tgCard").innerHTML = me.telegram.linked
-      ? `<span class="tag">TELEGRAM</span><div class="big">Connected</div><p class="note" style="margin:0">Approval requests and plan reminders go to ${me.telegram.username ? `@${esc(me.telegram.username)}` : "your Telegram"}.</p><div class="btns"><button class="button ghost small" type="button" id="tgUnlink">Disconnect</button></div>`
-      : `<span class="tag">TELEGRAM</span><div class="big">Not connected</div><p class="note" style="margin:0">Get approval requests on your phone with Approve / Deny buttons. One tap: no bot to make, no ids to look up.</p><div class="btns"><button class="button ${tgPending ? "ghost" : "primary"} small" type="button" id="tgLink">${tgPending ? "New link" : "Connect Telegram"}</button></div><div class="msg" id="tgMsg" role="status"></div>${tgPendingHtml()}`;
+      ? `<span class="tag">Telegram</span><div class="big">Connected</div><p class="note" style="margin:0">Approval requests and plan reminders go to ${me.telegram.username ? `@${esc(me.telegram.username)}` : "your Telegram"}.</p><div class="btns"><button class="button ghost small" type="button" id="tgUnlink">Disconnect</button></div>`
+      : `<span class="tag">Telegram</span><div class="big">Not connected</div><p class="note" style="margin:0">Get approval requests on your phone with Approve / Deny buttons. One tap: no bot to make, no ids to look up.</p><div class="btns"><button class="button ${tgPending ? "ghost" : "primary"} small" type="button" id="tgLink">${tgPending ? "New link" : "Connect Telegram"}</button></div><div class="msg" id="tgMsg" role="status"></div>${tgPendingHtml()}`;
     const wa = me.whatsapp ?? { linked: false };
     $("#waCard").hidden = !wa.linked && !wa.available;
     $("#waCard").innerHTML = wa.linked
-      ? `<span class="tag">WHATSAPP</span><div class="big">Connected</div><p class="note" style="margin:0">Approval requests go to ${esc(wa.number ?? "your WhatsApp")}, with Approve and Deny buttons.</p><div class="btns"><button class="button ghost small" type="button" id="waUnlink">Disconnect</button></div>`
-      : `<span class="tag">WHATSAPP</span><div class="big">Not connected</div><p class="note" style="margin:0">Get approval requests in WhatsApp with Approve / Deny buttons: send one message from your own WhatsApp to connect.</p><div class="btns"><button class="button ${waPending ? "ghost" : "primary"} small" type="button" id="waLink">${waPending ? "New code" : "Connect WhatsApp"}</button></div><div class="msg" id="waMsg" role="status"></div>${waPendingHtml()}`;
+      ? `<span class="tag">WhatsApp</span><div class="big">Connected</div><p class="note" style="margin:0">Approval requests go to ${esc(wa.number ?? "your WhatsApp")}, with Approve and Deny buttons.</p><div class="btns"><button class="button ghost small" type="button" id="waUnlink">Disconnect</button></div>`
+      : `<span class="tag">WhatsApp</span><div class="big">Not connected</div><p class="note" style="margin:0">Get approval requests in WhatsApp with Approve / Deny buttons: send one message from your own WhatsApp to connect.</p><div class="btns"><button class="button ${waPending ? "ghost" : "primary"} small" type="button" id="waLink">${waPending ? "New code" : "Connect WhatsApp"}</button></div><div class="msg" id="waMsg" role="status"></div>${waPendingHtml()}`;
   }
   // ---------- Pro paid in RLUSD on the XRP Ledger (Xaman or any XRPL wallet): to our account with your own destination tag ----------
   // USDC on Algorand from the account this account signed in with (Pera or Defly): a payment link opens Pera with the transfer filled
@@ -2041,7 +2169,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   function renderSetup(s) {
     const link = (a) => `<a href="https://basescan.org/address/${esc(a)}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline">${esc(a.slice(0, 6))}…${esc(a.slice(-4))}</a>`;
     if (!s.contract) {
-      $("#tgCard").innerHTML = `<span class="tag">AUTOMATIC PAYMENT</span><div class="big">Not set up</div>
+      $("#tgCard").innerHTML = `<span class="tag">Automatic payment</span><div class="big">Not set up</div>
         <p class="note" style="margin:0">Deploy the subscription contract once from your own wallet (a few cents of ETH on Base). It is fixed forever: USDC, $${esc(s.args.priceUsdc)} per ${esc(s.args.periodDays)} days, only to ${link(s.args.payee)}. No owner, nothing to change later.</p>
         <div class="btns"><button class="button primary small" type="button" id="deploySub">Deploy the contract</button></div><div class="msg" id="autoMsg" role="status"></div>`;
       $("#deploySub").onclick = async () => {
@@ -2059,7 +2187,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       return;
     }
     const ch = s.charger;
-    $("#tgCard").innerHTML = `<span class="tag">AUTOMATIC PAYMENT</span><div class="big">On</div>
+    $("#tgCard").innerHTML = `<span class="tag">Automatic payment</span><div class="big">On</div>
       <p class="note" style="margin:0">Contract ${link(s.contract)}: $${esc(s.args.priceUsdc)} per ${esc(s.args.periodDays)} days to ${link(s.args.payee)}.</p>
       <p class="note" style="margin:0">${ch ? `Charger ${link(ch.address)}: ${esc(ch.balanceEth.toFixed(5))} ETH for gas${ch.balanceEth < 0.0003 ? ` <span style="color:var(--amber)">(top it up)</span>` : ""}.` : `<span style="color:var(--amber)">Set CHARGER_KEY in Render so monthly charges go out.</span>`}</p>`;
   }
@@ -2185,7 +2313,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   function fizzlBlock(cat) {
     const mine = FIZZL_AGENTS.filter((a) => a.cats?.includes(cat));
     if (!mine.length) return "";
-    return `<div class="fromfizzl"><span class="tag">FROM FIZZL · THE MAKERS OF THIS WALLET</span><p class="note" style="margin:0">Our own services in this category, shown first because they're ours. The catalog below is ranked the same for everyone.</p>
+    return `<div class="fromfizzl"><span class="tag">From Fizzl · the maker of this wallet</span><p class="note" style="margin:0">My own services in this category, shown first because they're mine. The catalog below is ranked the same for everyone.</p>
       <div class="hits">${mine.map((a) => { const connect = `Connect to ${a.site.replace(/^https:\/\//, "")}/skill.md`; return `<article class="card hit"><header><span class="host">${esc(a.name)}<span class="skilltag">🤖 skill.md</span></span><span class="prices"><span>${esc(a.price)}</span></span></header>
         <p class="note" style="margin:0">${esc(a.what)}</p>
         <div class="btns" data-host="${esc(new URL(a.site).hostname)}" data-from="fizzl"><button class="button primary small" type="button" data-track="fizzl_connect" data-copy="${esc(connect)}" title="${esc(connect)}">Copy "Connect to …/skill.md"</button><button class="button ghost small" type="button" data-track="fizzl_request" data-copy="${esc(a.ask)}">Copy one request</button><a class="button ghost small" data-track="website" href="${esc(a.site)}" target="_blank" rel="noopener noreferrer">All endpoints ↗</a></div></article>`; }).join("")}</div></div>`;
@@ -2246,7 +2374,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
           foundHosts.add(r.host);
           const ask = `Use pay_x402 to call ${r.url}${r.method && r.method !== "GET" ? ` with ${r.method}` : ""} (max ${usd(Math.max(r.cheapest, 0.001) * 1.5)}).`;
           const connect = r.skill ? `Connect to ${r.skill.replace(/^https:\/\//, "")}` : null;
-          return `<article class="card hit" data-url="${esc(r.url)}"><header><span class="host">${esc(r.host)}${r.isNew ? `<span class="newtag">NEW</span>` : ""}${skillTag(r)}${recordTag(r.record)}</span><span class="prices">${r.prices.sort((a, b) => a.usd - b.usd).map((p) => `<span>${esc(usd(p.usd))} · ${esc(p.network)}</span>`).join("")}</span></header>
+          return `<article class="card hit" data-url="${esc(r.url)}"><header><span class="host">${esc(r.host)}${r.isNew ? `<span class="newtag">New</span>` : ""}${skillTag(r)}${recordTag(r.record)}</span><span class="prices">${r.prices.sort((a, b) => a.usd - b.usd).map((p) => `<span>${esc(usd(p.usd))} · ${esc(p.network)}</span>`).join("")}</span></header>
             ${r.description ? `<p class="note" style="margin:0">${esc(r.description)}</p>` : ""}
             <span class="url">${r.endpoints > 1 ? `${esc(r.endpoints)} paid endpoints · cheapest: ` : ""}${r.method ? `${esc(r.method)} ` : ""}${esc(r.url)}</span>
             <div class="btns" data-host="${esc(r.host)}" data-from="search">${connect ? `<button class="button primary small" type="button" data-track="connect" data-copy="${esc(connect)}" title="${esc(connect)}">Copy "Connect to …/skill.md"</button><button class="button ghost small" type="button" data-track="request" data-copy="${esc(ask)}">Copy one request</button>` : `<button class="button primary small" type="button" data-track="request" data-copy="${esc(ask)}">Copy request for your agent</button>`}${r.endpoints > 1 ? `<button class="button ghost small" type="button" data-track="all_services" data-q-host="${esc(r.host)}">All ${esc(r.endpoints)} services</button>` : ""}<a class="button ghost small" data-track="website" href="https://${esc(r.host)}/" target="_blank" rel="noopener noreferrer nofollow">Website ↗</a></div></article>`;
@@ -2289,9 +2417,9 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     try {
       const { providers, days, trackingSince } = await api("GET", "/api/services/new?days=7");
       const since = trackingSince && trackingSince > Date.now() - days * 86_400_000 ? ` (tracking since ${esc(new Date(trackingSince).toLocaleDateString())})` : "";
-      if (!providers.length) { out.innerHTML = `<p class="note" style="margin:0">No new providers in the last ${days} days${since}. New sellers in the x402 catalog show up here, and get a NEW label in search results.</p>`; return; }
+      if (!providers.length) { out.innerHTML = `<p class="note" style="margin:0">No new providers in the last ${days} days${since}. New sellers in the x402 catalog show up here, and get a "New" label in search results.</p>`; return; }
       out.innerHTML = `<p class="note" style="margin:0">${providers.length} new provider${providers.length === 1 ? "" : "s"} in the x402 catalog in the last ${days} days${since}. Listings written by the sellers: not recommendations.</p>
-        <div class="hits">${providers.map((p) => `<article class="card hit"><header><span class="host">${esc(p.host)}<span class="newtag">NEW</span>${skillTag(p)}</span><span class="prices"><span>from ${esc(usd(p.cheapest))}</span>${p.networks.map((n) => `<span>${esc(n)}</span>`).join("")}</span></header>
+        <div class="hits">${providers.map((p) => `<article class="card hit"><header><span class="host">${esc(p.host)}<span class="newtag">New</span>${skillTag(p)}</span><span class="prices"><span>from ${esc(usd(p.cheapest))}</span>${p.networks.map((n) => `<span>${esc(n)}</span>`).join("")}</span></header>
           ${p.description ? `<p class="note" style="margin:0">${esc(p.description)}</p>` : ""}
           <span class="url">first seen ${esc(new Date(p.firstSeen).toLocaleDateString())} · ${esc(p.listings)} paid endpoint${p.listings === 1 ? "" : "s"}</span>
           <div class="btns" data-host="${esc(p.host)}" data-from="new"><button class="button primary small" type="button" data-track="all_services" data-q-host="${esc(p.host)}">Show its services</button>${p.skill ? `<button class="button ghost small" type="button" data-track="connect" data-copy="${esc(`Connect to ${p.skill.replace(/^https:\/\//, "")}`)}">Copy "Connect to …/skill.md"</button>` : ""}<a class="button ghost small" data-track="website" href="https://${esc(p.host)}/" target="_blank" rel="noopener noreferrer nofollow">Website ↗</a></div></article>`).join("")}</div>`;
@@ -2419,7 +2547,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     <li><b>Always Base.</b> USDC sent on another network doesn't reach this wallet's balance here. No ETH needed: x402 payments are signatures, the seller's side pays the fee.</li></ol></details>`;
   function fundHtml(agent, balance) {
     const low = !balance || balance.status !== "ok";
-    return `<div class="fund"><span class="tag">${low ? "FUND YOUR AGENT" : "TOP UP"}</span>
+    return `<div class="fund"><span class="tag">${low ? "Fund your agent" : "Top up"}</span>
       <p class="note" style="margin:0">Send USDC on Base to <b>${esc(agent.name)}</b>'s wallet. ${low ? "Only what it may spend: a few dollars is plenty for x402 calls (no ETH needed)." : ""}</p>
       <div class="btns" style="margin:0">${[1, 5, 10].map((n) => `<button class="button ${n === 5 && low ? "primary" : "ghost"} small" type="button" data-fund="${n}">Send ${n} USDC</button>`).join("")}<button class="button ghost small" type="button" data-copy="${esc(agent.address)}">Copy address</button></div>
       ${CARD_BUY ? `<p class="note" style="margin:0"><b style="color:var(--text)">No crypto yet?</b> <button class="button ghost small" type="button" data-cardbuy="${esc(agent.address)}">Buy $5 of USDC with a card</button> Coinbase sells it to you (card, Apple Pay or Google Pay; outside the US you sign in to Coinbase) and sends it straight to this wallet on Base. Fizzl never holds the money.</p>` : ""}
@@ -2511,7 +2639,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     try { back = sessionStorage.getItem("fizzl.funded") === "1"; sessionStorage.removeItem("fizzl.funded"); } catch {}
     if (!back) return;
     const bar = $("#fundedBar");
-    bar.innerHTML = `<span class="tag">BACK FROM COINBASE</span><p class="note" style="margin:0"><b style="color:var(--text)">Thanks.</b> Coinbase is sending your USDC to the wallet on Base. It usually arrives within a few minutes, and the balance here updates by itself. Coinbase e-mails you the receipt.</p><div class="btns" style="margin:0"><button class="button ghost small" type="button" id="fundedClose">OK</button></div>`;
+    bar.innerHTML = `<span class="tag">Back from Coinbase</span><p class="note" style="margin:0"><b style="color:var(--text)">Thanks.</b> Coinbase is sending your USDC to the wallet on Base. It usually arrives within a few minutes, and the balance here updates by itself. Coinbase e-mails you the receipt.</p><div class="btns" style="margin:0"><button class="button ghost small" type="button" id="fundedClose">OK</button></div>`;
     bar.hidden = false;
     onboardDone(); // the steps on Home are done
     if (state) render();
@@ -2538,7 +2666,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     }, 600);
   }
   function noWalletYetHtml() {
-    return `<div class="fund" id="fundFirst"><span class="tag">BUY USDC WITH A CARD</span>
+    return `<div class="fund" id="fundFirst"><span class="tag">Buy USDC with a card</span>
       <p class="note" style="margin:0"><b style="color:var(--text)">First a wallet for the USDC.</b> Coinbase sends what you buy to a wallet on Base, and there's none here yet. Pick one; the card button then appears:</p>
       <ol class="setup-steps" style="margin:0">
         <li><b>Your agent's own wallet</b> (best: it holds only what it may spend). Link your agent in one step on <a href="https://fizzl.eu/start/">fizzl.eu/start</a>: Claude Desktop, or in a terminal <code>npx x402-safe-fetch connect</code>. The button then shows here, under the test.</li>
@@ -2924,7 +3052,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
       pastedSite = null;
       const { agent, key } = await api("POST", "/api/agents", { name, ...(site ? { site } : {}) });
       $("#agentName").value = "";
-      $("#newKey").innerHTML = `<div class="card newkey"><span class="tag">KEY FOR ${esc(agent.name)} · SHOWN ONCE</span><code id="keyText">${esc(key)}</code><div class="addform"><button class="button small" id="copyKey" type="button">Copy</button><button class="button ghost small" id="hideKey" type="button">I've stored it</button></div><span class="note">Put it in the agent's environment as WALLET_SERVER_KEY. It is not stored here, only its hash: lost means make a new agent.</span>${setupHtml(key)}</div>`;
+      $("#newKey").innerHTML = `<div class="card newkey"><span class="tag">Key for ${esc(agent.name)} · shown once</span><code id="keyText">${esc(key)}</code><div class="addform"><button class="button small" id="copyKey" type="button">Copy</button><button class="button ghost small" id="hideKey" type="button">I've stored it</button></div><span class="note">Put it in the agent's environment as WALLET_SERVER_KEY. It is not stored here, only its hash: lost means make a new agent.</span>${setupHtml(key)}</div>`;
       $("#copyKey").onclick = () => navigator.clipboard?.writeText(key).then(() => { $("#copyKey").textContent = "Copied"; }, () => { getSelection().selectAllChildren($("#keyText")); });
       $("#hideKey").onclick = () => { if (madeKey && !confirm("Did you copy the config with your agent's wallet key into your app? It can't be shown again.")) return; madeKey = null; $("#newKey").innerHTML = ""; };
       wireSetup(key, agent);
@@ -2958,7 +3086,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   };
   function setupHtml(key) {
     if (DEMO) return "";
-    return `<div class="setup"><span class="tag">SET UP YOUR AGENT</span>
+    return `<div class="setup"><span class="tag">Set up your agent</span>
       <div class="mkwallet" id="mkWallet">
         <p class="note" style="margin:0"><b style="color:var(--text)">1. Your agent needs its own wallet</b>, with only what it may spend (never your main wallet).</p>
         <div class="btns" style="margin:0"><button class="button primary small" type="button" id="mkAgentWallet">Make a wallet for this agent</button><button class="link" type="button" id="useOwnWallet">I'll use a wallet I made myself</button></div>
@@ -2978,7 +3106,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   // agent key, so the key itself is a placeholder here (it was shown once, when the agent was added).
   const connectKey = (name) => `awk_…the key shown when you added ${name}…`;
   function connectHtml(name) {
-    return `<div class="setup"><span class="tag">CONNECT ${esc(name.toUpperCase())}</span>
+    return `<div class="setup"><span class="tag">Connect ${esc(name)}</span>
       <p class="note" style="margin:0">Paste this into your app. Fill in the key you copied when you added ${esc(name)} (it starts with <code>awk_</code>) and your agent wallet's private key. Lost the key? Remove ${esc(name)} and add it again: you get a new one.</p>
       <div class="setup-tabs" role="tablist">${SETUP_CLIENTS.map(([id, label], i) => `<button type="button" role="tab" class="${i ? "" : "on"}" data-csetup="${id}" aria-selected="${i ? "false" : "true"}">${label}</button>`).join("")}</div>
       <p class="note" id="cSetupWhere" style="margin:0">${esc(SETUP_WHERE.desktop)}</p>
@@ -3057,7 +3185,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const what = p.what?.description || (p.what?.url ? new URL(p.what.url).host : null);
     const to = p.to ? (isAddr(p.to) && chain ? ext(`${chain[1]}/address/${p.to}`, p.to) : `<code>${esc(p.to)}</code>`) : "a new contract";
     const v = p.verdict;
-    const verdict = v ? `<span class="verdict v-${esc(v.verdict)}">${esc(v.verdict)}</span>${v.reasons?.length ? ` <span class="note">${esc(v.reasons.join(", "))}</span>` : ""}` : `<span class="verdict v-none">no verified verdict</span>`;
+    const verdict = v ? `<span class="verdict v-${esc(v.verdict)}">${esc(cap1(v.verdict))}</span>${v.reasons?.length ? ` <span class="note">${esc(v.reasons.join(", "))}</span>` : ""}` : `<span class="verdict v-none">No verified verdict</span>`;
     const proof = v?.receiptId ? `<code>${esc(v.receiptId)}</code><br><span class="note">signed by presign-guard${v.signer ? ` (<code>${esc(v.signer.slice(0, 6))}…${esc(v.signer.slice(-4))}</code>)` : ""}${v.signedAt ? ` at ${esc(full(v.signedAt))}` : ""}; the signature was checked by this server</span>` : null;
     const resultIsTx = isTx(p.result) && ["sendTransaction", "writeContract"].includes(p.method);
     const result = p.result ? (resultIsTx && chain ? ext(`${chain[1]}/tx/${p.result}`, `${p.result.slice(0, 10)}…${p.result.slice(-8)}`) + ` <span class="note">transaction</span>` : `<code>${esc(short(p.result))}</code> <span class="note">${p.method === "signTypedData" ? "signature" : "result"}</span>`) : null;
@@ -3161,13 +3289,13 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const got = p.outcome?.content ? contentHtml(p.outcome.content)
       : isApiCall(p) && !failed ? `<p class="note" style="margin:0">Your agent didn't send back what it got. Agents using presign-guard-wallet-mcp 0.3 or newer do, and then it shows here.</p>` : "";
     return `<div class="head">
-      <div class="top"><span class="tag">${esc(p.agentName)} BOUGHT</span><button type="button" class="close" data-close>Close</button></div>
+      <div class="top"><span class="tag">${esc(p.agentName)} bought</span><button type="button" class="close" data-close>Close</button></div>
       <h3 id="rcTitle">${esc(what ?? "A payment without a description")}</h3>
       <div class="top"><span class="amt num">${esc(amount)}</span><span class="pill p-${esc(p.status)}">${esc({ signed: "Paid", signing: "Paying…", failed: "Not paid" }[p.status] ?? p.status)}</span></div>
     </div>
     <div class="rc-sec">${plain}${stepsHtml}${p.status === "signed" ? onchain : ""}${sellerLine}${canAsk ? `<p class="note" style="margin:10px 0 0">Didn't get what was paid for? <button class="link" type="button" data-act="refund-ask">Ask the seller for a refund</button> (through x402 Doctor, which then follows it on chain)</p>` : ""}<div class="msg" id="rcRefundMsg" role="status"></div></div>
     ${pllHtml}
-    ${got ? `<div class="rc-sec"><span class="tag">WHAT YOUR AGENT GOT</span>${got}</div>` : ""}
+    ${got ? `<div class="rc-sec"><span class="tag">What your agent got</span>${got}</div>` : ""}
     <details class="tech"><summary>Technical details</summary>
     <dl>
       ${row("What", p.what?.url ? ext(safeUrl(p.what.url), p.what.url) : (p.what ? "" : `<span class="note">The agent didn't say. Wrap purchases in withPurchase() to record it.</span>`))}
@@ -3289,7 +3417,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   });
   async function openReceipt(id, opener) {
     const dlg = $("#receipt");
-    $("#rcBody").innerHTML = `<div class="head"><div class="top"><span class="tag">RECEIPT</span><button type="button" class="close" data-close>Close</button></div><p class="note" id="rcTitle">Loading…</p></div>`;
+    $("#rcBody").innerHTML = `<div class="head"><div class="top"><span class="tag">Receipt</span><button type="button" class="close" data-close>Close</button></div><p class="note" id="rcTitle">Loading…</p></div>`;
     dlg.returnTo = opener;
     if (!dlg.open) dlg.showModal();
     try { const { purchase } = await api("GET", `/api/purchases/${encodeURIComponent(id)}`); rcShown = purchase; $("#rcBody").innerHTML = receiptHtml(purchase); }
@@ -3306,7 +3434,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   function render() {
     const s = state;
     // budgets
-    $("#windowLabel").textContent = `SPENT · ROLLING ${String(s.policy.window || "24h").toUpperCase()}`;
+    $("#windowLabel").textContent = `Spent · rolling ${s.policy.window || "24h"}`;
     $("#budgets").innerHTML = s.spending.length ? s.spending.map((b) => {
       const pct = b.perDay ? Math.min(100, Number(b.used) / Number(b.perDay) * 100) : 0;
       return `<div class="budget"><div class="big num">${esc(b.token === "USDC" ? money(b.used) : b.used)} <span class="note" style="letter-spacing:0">${esc(b.token)}${b.perDay ? ` of ${esc(b.perDay)}` : ""}</span></div><div class="bar"><b class="${pct > 80 ? "hot" : ""}" style="width:${pct}%"></b></div><div class="row"><span>left</span><em class="num">${esc(b.left ?? "no daily limit")}</em></div></div>`;
@@ -3340,12 +3468,12 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     // Adding an agent is open until there is one, then folded (the top bar's "Add agent" opens it).
     if (!howtoSet) { $("#connectBox").open = s.agents.length === 0; howtoSet = true; }
     $("#approvals").innerHTML = s.approvals.length ? s.approvals.map((a) => {
-      const v = a.action ? `<span class="verdict v-none">${esc(a.action.kind === "paypal" ? "PayPal" : a.action.kind)}${a.action.customer ? ` · ${esc(a.action.customer)}` : ""}</span>` : a.verdict ? `<span class="verdict v-${esc(a.verdict.verdict)}">${esc(a.verdict.verdict)}${a.verdict.reasons?.length ? ` · ${esc(a.verdict.reasons.join(", "))}` : ""}</span>` : `<span class="verdict v-none">no verified verdict</span>`;
+      const v = a.action ? `<span class="verdict v-none">${esc(a.action.kind === "paypal" ? "PayPal" : cap1(a.action.kind))}${a.action.customer ? ` · ${esc(a.action.customer)}` : ""}</span>` : a.verdict ? `<span class="verdict v-${esc(a.verdict.verdict)}">${esc(cap1(a.verdict.verdict))}${a.verdict.reasons?.length ? ` · ${esc(a.verdict.reasons.join(", "))}` : ""}</span>` : `<span class="verdict v-none">No verified verdict</span>`;
       const ccd = a.seller?.concordium ? ccdTag(a.seller.concordium) : "";
       const left = Math.max(0, Math.round((a.expiresAt - s.now) / 60000));
       const right = a.status === "pending"
         ? `<div class="btns"><button class="button primary small" data-decision="approve" data-id="${esc(a.id)}">Approve</button><button class="button ghost small" data-decision="deny" data-id="${esc(a.id)}">Deny</button></div><span class="note">${left} min left</span>`
-        : `<span class="tag" style="color:${a.status === "approved" ? "var(--mint)" : "var(--rose)"}">${esc(a.status)}${a.decidedBy ? ` · ${esc(a.decidedBy)}` : ""}</span>${a.purchaseId ? `<button type="button" class="button ghost small" data-receipt="${esc(a.purchaseId)}">Receipt</button>` : ""}`;
+        : `<span class="tag" style="color:${a.status === "approved" ? "var(--mint)" : "var(--rose)"}">${esc(cap1(a.status))}${a.decidedBy ? ` · ${esc(a.decidedBy)}` : ""}</span>${a.purchaseId ? `<button type="button" class="button ghost small" data-receipt="${esc(a.purchaseId)}">Receipt</button>` : ""}`;
       return `<article class="card asked" style="${a.status === "pending" ? "" : "opacity:.6;border-color:var(--line)"}"><div><div class="facts" style="margin:0 0 6px"><span class="tag">${esc(a.agentName)}</span>${v}${ccd}<span>${time(a.createdAt)}</span></div><h3>${esc(plain(a.summary))}</h3>${a.purchase?.description || a.purchase?.url ? `<div class="facts"><span>for: <b style="color:#fff">${esc(a.purchase.description ?? a.purchase.url)}</b></span></div>` : ""}<div class="facts"><span title="${esc(a.method)} · chain ${esc(a.chainId)}">${esc(methodWord(a.method))}${a.chainId ? ` on ${esc(chainOf(a.chainId)?.[0] ?? `chain ${a.chainId}`)}` : ""}</span>${a.to ? `<span>to ${esc(a.to)}</span>` : ""}</div></div><div style="display:grid;gap:6px;justify-items:end">${right}</div></article>`;
     }).join("") : `<div class="card empty">Nothing waits for you. Requests over your price show up here and on Telegram.</div>`;
     // agents
@@ -3356,7 +3484,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     const q = $("#agentFilter").hidden ? "" : $("#agentFilter").value.trim().toLowerCase();
     const shown = q ? s.agents.filter((a) => a.name.toLowerCase().includes(q)) : s.agents;
     $("#agents").innerHTML = s.agents.length ? (shown.length ? shown.map((a) => {
-      const st = a.paused ? ["paused", "var(--dim)"] : pending.some((p) => p.agent === a.id) ? ["waiting for you", "var(--amber)"] : ["active", "var(--mint)"];
+      const st = a.paused ? ["Paused", "var(--dim)"] : pending.some((p) => p.agent === a.id) ? ["Waiting for you", "var(--amber)"] : ["Active", "var(--mint)"];
       const spent = Object.entries(a.spent || {}).map(([t, v]) => `${t === "USDC" ? money(v) : v} ${t}`).join(" · ") || "nothing yet";
       const host = (() => { try { return a.site ? new URL(a.site).host : null; } catch { return null; } })();
       // Each optional feature is either set (a status line) or offered once, in plain words, under "Optional extras".
@@ -3471,7 +3599,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     let later = false; try { later = localStorage.getItem("aw_pushbar") === "later"; } catch {}
     $("#pushBar").hidden = !(STANDALONE && pushInfo?.enabled && PUSH_OK && !mine && Notification.permission === "default" && !later);
     if (installPrompt && !STANDALONE) btns += `<button class="button small" type="button" data-push="install">Install as app</button>`;
-    card.innerHTML = `<span class="tag">📱 ON YOUR PHONE</span>${body}${btns ? `<div class="btns">${btns}</div>` : ""}<div class="msg" id="pushMsg" role="status"></div>${list}
+    card.innerHTML = `<span class="tag">📱 On your phone</span>${body}${btns ? `<div class="btns">${btns}</div>` : ""}<div class="msg" id="pushMsg" role="status"></div>${list}
       <details><summary>Sign in the app on your phone with a code</summary><div class="paste" style="margin-top:8px"><input id="codeIn" placeholder="ABCD-EFGH" aria-label="Code from the app" autocomplete="off" autocapitalize="characters" maxlength="12"><button class="button small" type="button" id="codeGo">Confirm</button></div><div class="msg" id="codeMsg" role="status"></div></details>`;
   }
   async function pushAction(what) {
@@ -3576,7 +3704,7 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
     if (!PASSKEYS) { card.hidden = true; return; }
     card.hidden = false;
     const keys = me.passkeys ?? [];
-    card.innerHTML = `<span class="tag">🙂 FACE ID</span><div class="big">${keys.length ? `On · ${keys.length} device${keys.length === 1 ? "" : "s"}` : "Not added"}</div>
+    card.innerHTML = `<span class="tag">🙂 Face ID</span><div class="big">${keys.length ? `On · ${keys.length} device${keys.length === 1 ? "" : "s"}` : "Not added"}</div>
       <p class="note" style="margin:0">Sign in with Face ID, Touch ID, a fingerprint or your screen lock: no code, no wallet. The passkey stays on your device (synced by iCloud Keychain or Google Password Manager); we keep only its public key.</p>
       ${keys.length ? `<div class="paylist">${keys.map((k) => `<div><span>${esc(k.label)} · added ${esc(day(k.at))}${k.usedAt ? `, used ${esc(day(k.usedAt))}` : ""}</span><button class="link" type="button" data-keyrm="${esc(k.id)}">Remove</button></div>`).join("")}</div>` : ""}
       ${IN_WALLET_APP ? `<p class="note" style="margin:0;color:var(--amber)">${esc(WALLET_APP_NOTE)}</p>` : `<div class="btns"><button class="button ${keys.length ? "" : "primary"} small" type="button" id="keyAdd">Add Face ID on this device</button></div>`}<div class="msg" id="keyMsg" role="status"></div>`;
@@ -3626,12 +3754,12 @@ footer { padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--d
   function renderMail() {
     const card = $("#mailCard");
     if (!card || !me || me.admin || DEMO) return;
-    if (me.signedInWith === "email") { card.hidden = false; card.innerHTML = `<span class="tag">✉️ E-MAIL</span><div class="big" style="font-size:20px">${esc(me.email ?? "")}</div><p class="note" style="margin:0">You sign in with a code mailed to this address.${me.address ? ` Pro is paid from ${esc(me.address.slice(0, 6))}…${esc(me.address.slice(-4))}; that wallet signs in here too.` : ""}</p>`; return; }
+    if (me.signedInWith === "email") { card.hidden = false; card.innerHTML = `<span class="tag">✉️ E-mail</span><div class="big" style="font-size:20px">${esc(me.email ?? "")}</div><p class="note" style="margin:0">You sign in with a code mailed to this address.${me.address ? ` Pro is paid from ${esc(me.address.slice(0, 6))}…${esc(me.address.slice(-4))}; that wallet signs in here too.` : ""}</p>`; return; }
     if (!me.emailSignIn) { card.hidden = true; return; }
     card.hidden = false;
     card.innerHTML = me.email
-      ? `<span class="tag">✉️ E-MAIL</span><div class="big" style="font-size:20px">${esc(me.email)}</div><p class="note" style="margin:0">You can sign in with your wallet or with a code mailed to this address.</p><div class="btns"><button class="button ghost small" type="button" id="mailRemove">Remove</button></div><div class="msg" id="mailMsg" role="status"></div>`
-      : `<span class="tag">✉️ E-MAIL</span><div class="big">Not added</div><p class="note" style="margin:0">Add an e-mail address to sign in without your wallet too, for example in the app on your phone. We keep a fingerprint of it, not the address.</p>
+      ? `<span class="tag">✉️ E-mail</span><div class="big" style="font-size:20px">${esc(me.email)}</div><p class="note" style="margin:0">You can sign in with your wallet or with a code mailed to this address.</p><div class="btns"><button class="button ghost small" type="button" id="mailRemove">Remove</button></div><div class="msg" id="mailMsg" role="status"></div>`
+      : `<span class="tag">✉️ E-mail</span><div class="big">Not added</div><p class="note" style="margin:0">Add an e-mail address to sign in without your wallet too, for example in the app on your phone. We keep a fingerprint of it, not the address.</p>
         <form class="paste" id="mailAddForm"><input id="mailAddIn" type="email" autocomplete="email" placeholder="you@example.com" aria-label="E-mail address" required><button class="button small" type="submit">Send code</button></form>
         <form class="paste" id="mailAddCode" hidden><input id="mailAddCodeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6-digit code" aria-label="Code from the e-mail" required><button class="button primary small" type="submit">Add</button></form>
         <div class="msg" id="mailMsg" role="status"></div>`;
