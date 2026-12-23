@@ -600,7 +600,7 @@ function fresh(start){
 
 // The tasks name their seller's address; it shows when a task is opened. The stage gets the first sentence.
 const plain=t=>String(t||'').replace(/\s+(from|at)\s+(https?:\/\/)?s-[0-9a-f]{8}\/[^\s,;)]*?(?=[.,;)]?(\s|$))/g,'').replace(/\s*\([^()]*\/v1\/[^()]*\)/g,'').replace(/:?\s+(https?:\/\/)?s-[0-9a-f]{8}\/\S*[^\s.,;:)]/g,'').replace(/https?:\/\/\S+/g,'').trim();
-const first=t=>(plain(t).split(/:?\s*\n/)[0].replace(/;[^;.]*0x[0-9a-fA-F]{40}/,'').match(/^.*?[.?!](?=\s+[A-Z"']|$)/)||[plain(t)])[0];
+const first=t=>{const p=plain(t).split(/:?\s*\n/)[0].replace(/;[^;.]*0x[0-9a-fA-F]{40}/,'');return(p.match(/^.*?[.?!](?=\s+[A-Z"']|$)/)||[p])[0]};
 let stage=null,stageTask=null,stageHost='';
 function build(start){
   const app=$('#app');app.innerHTML='';
