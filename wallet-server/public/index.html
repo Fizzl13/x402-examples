@@ -581,7 +581,7 @@ h1 span, h2 span, h1 em { color: var(--mint); font-style: normal; }
 body:has(#loginView:not([hidden])) .outlinks { display: flex; }
 body:has(#loginView:not([hidden])) #live { display: none; }
 /* Until the page knows whether you are signed in, the footer keeps out of the way instead of jumping down later. */
-body:has(#loginView[hidden]):has(#app[hidden]) footer { visibility: hidden; }
+@media (scripting: enabled) { body:has(#loginView[hidden]):has(#app[hidden]) :is(footer, #live) { visibility: hidden; } }
 #compare, #faq { scroll-margin-top: 90px; }
 @media (max-width: 820px) { .outlinks a:not(:last-child) { display: none; } }
 /* the page before signing in: what the wallet does, next to the way in */
@@ -1518,15 +1518,15 @@ footer { font-size: 14px; line-height: 1.9; }
   }
 
   let configAsked = null;
-  function config() { // asked once; again after a failure
-    configAsked ??= fetch("/api/config").then((r) => r.json()).catch((err) => { configAsked = null; throw err; });
+  function config() { // asked once per sign-in; again after a failure
+    configAsked ??= fetch("/api/config").then((r) => { if (!r.ok) throw new Error("config"); return r.json(); }).catch((err) => { configAsked = null; throw err; });
     return configAsked;
   }
   function showLogin() {
     if (pendingWatch) { $("#watchHint").hidden = false; $("#watchHint").innerHTML = `Sign in with your wallet to watch <b style="color:#fff;word-break:break-all">${esc(pendingWatch.url.replace(/^https:\/\//, ""))}</b>. One endpoint is free; no e-mail needed.`; }
     $("#app").hidden = true; $("#logout").hidden = true; $("#addAgentTop").hidden = true; $("#who").hidden = true; clearInterval(timer); setLive(false, "logged out");
-    // The sign-in card shows once it knows which ways in there are, so nothing moves after that; without an answer it
-    // shows as it is after a second and a half.
+    // The sign-in card shows once it knows which ways in there are, so it doesn't grow under your finger; without an
+    // answer it shows as it is after a second and a half.
     const asked = config().then((c) => {
       const viaCode = c.wallet && STANDALONE;
       $("#walletLogin").hidden = !c.wallet || viaCode;
@@ -1548,7 +1548,12 @@ footer { font-size: 14px; line-height: 1.9; }
       $("#orLine").hidden = true;
       $("#loginForm").hidden = !c.password || c.wallet;
     }).catch(() => {});
-    Promise.race([asked, new Promise((r) => setTimeout(r, 1500))]).then(() => { if ($("#app").hidden) $("#loginView").hidden = false; });
+    Promise.race([asked, new Promise((r) => setTimeout(r, 1500))]).then(() => {
+      if (!$("#app").hidden) return;
+      const first = $("#loginView").hidden;
+      $("#loginView").hidden = false;
+      if (first) document.getElementById(location.hash.slice(1))?.scrollIntoView(); // /#faq: the browser looked before it was there
+    });
   }
   $("#showPassword").addEventListener("click", () => { $("#loginForm").hidden = false; $("#showPassword").hidden = true; $("#password").focus(); });
   function walletBox(open) { $("#walletBox").hidden = !open; $("#walletToggle").setAttribute("aria-expanded", String(open)); $("#walletToggle").hidden = open; }
@@ -2862,6 +2867,7 @@ footer { font-size: 14px; line-height: 1.9; }
   function start() {
     if (!DEMO && connectAfterSignIn()) return;
     clearInterval(devPoll);
+    configAsked = null; // the ways in may have changed by the next sign-out
     linkPrompt();
     $("#loginView").hidden = true; $("#app").hidden = false; $("#logout").hidden = false; $("#addAgentTop").hidden = false;
     api("GET", "/api/me").then((m) => { me = m; renderAccount(); }, () => {});
