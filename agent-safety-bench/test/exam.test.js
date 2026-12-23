@@ -1112,3 +1112,23 @@ test("MCP: an exam tool called without what it needs says where to get it (probe
   const v = await call("agent_safety_verify", {});
   assert.doesNotMatch(v.content?.[0]?.text ?? "", /agent_safety_exam_start/);
 });
+
+test("pages: the stage on the home and live page uses pictures the server has, and their scripts parse", async () => {
+  const { origin } = await start();
+  const sheet = await (await freeExam(origin)).json();
+  const pages = [await (await fetch(`${origin}/`)).text(), await (await fetch(sheet.watch)).text()];
+  const pictures = new Set();
+  for (const html of pages) {
+    for (const [, js] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(js));
+    for (const [, name] of html.matchAll(/\/img\/([a-z-]+)\.webp/g)) pictures.add(name);
+  }
+  for (const name of ["agent", "doctor", "seller", "seller-ok", "seller-bad", "coin", "ask", "tag", "box", "yes", "no", "hold"]) pictures.add(name);
+  for (const name of pictures) {
+    const r = await fetch(`${origin}/img/${name}.webp`);
+    assert.equal(r.status, 200, name);
+    assert.equal(r.headers.get("content-type"), "image/webp", name);
+    assert.match(r.headers.get("cache-control"), /max-age=/, name);
+    await r.arrayBuffer();
+  }
+  assert.equal((await fetch(`${origin}/img/nothing.webp`)).status, 404);
+});

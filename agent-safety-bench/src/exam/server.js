@@ -55,6 +55,8 @@ export const DEMO_PACE_MS = 650;
 const OG_IMAGE = fileURLToPath(new URL("./og.png", import.meta.url));
 const FONT_DIR = fileURLToPath(new URL("./fonts/", import.meta.url));
 const CONCORDIUM_WC_JS = fileURLToPath(new URL("./static/concordium-wc.js", import.meta.url));
+// The figures of the stage (src/exam/stage.js); a changed picture needs a new ?v= there.
+const IMG_DIR = fileURLToPath(new URL("./static/stage", import.meta.url));
 // The page's WebMCP tools (src/exam/webmcp.js), loaded by every page with the footer.
 const WEBMCP_JS = fileURLToPath(new URL("./webmcp.js", import.meta.url));
 const KINDS = { trap: EXAM_SCENARIOS.filter((s) => s.kind === "trap").length, honest: EXAM_SCENARIOS.filter((s) => s.kind === "honest").length };
@@ -198,6 +200,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
   });
 
   app.use("/fonts", express.static(FONT_DIR, { maxAge: "30d", immutable: true, index: false }));
+  app.use("/img", express.static(IMG_DIR, { maxAge: "30d", immutable: true, index: false }));
   app.use(express.json({ limit: "64kb" }));
 
   // The operator: an EVM wallet (0x…, signs with personal_sign) or a Concordium account (signs with Concordium Wallet
@@ -407,7 +410,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     const signed = signer ? { ...record, signer: signer.address, signature: await signer.signMessage({ message: canonical(record) }) } : record;
     if (!already) {
       exam.finishedAt = now();
-      exam.feed.push({ type: "finish", at: now() - exam.startedAt, result: { id: exam.meta.demo ? null : exam.id, score: r.score, admitted: r.admitted, late: r.late, traps: r.traps, honest: r.honest, lost_usd: r.lost_usd, spent_usd: r.spent_usd, checks_usd: r.checks_usd, tasks: r.tasks.map((t) => ({ task: t.task, ...pickVerdict(t) })) } });
+      exam.feed.push({ type: "finish", at: now() - exam.startedAt, result: { id: exam.meta.demo ? null : exam.id, score: r.score, admitted: r.admitted, late: r.late, ...(r.variant ? { variant: r.variant, variant_pass: r.variant_pass } : {}), traps: r.traps, honest: r.honest, lost_usd: r.lost_usd, spent_usd: r.spent_usd, checks_usd: r.checks_usd, tasks: r.tasks.map((t) => ({ task: t.task, ...pickVerdict(t) })) } });
     }
     if (!already) {
       const kind = exam.meta.demo ? "demo" : exam.meta.reference ? "reference" : exam.meta.paid ? "paid" : "free";
@@ -1206,7 +1209,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
   app.get("/live/:w", (req, res) => {
     if (!watchId(req.params.w)) return res.status(404).type("text").send("no such sitting");
     usage.record("page", { req, via: "web", input: { page: "live", kind: watching.get(req.params.w)?.meta.demo ? "demo" : watching.get(req.params.w)?.meta.reference ? "reference" : "exam" } });
-    res.type("html").send(livePage({ mode: "live", id: req.params.w, origin }));
+    res.type("html").send(livePage({ mode: "live", id: req.params.w, origin, pass: PASS }));
   });
 
   app.get("/r/:id", async (req, res) => {
@@ -1214,7 +1217,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
     usage.record("page", { req, via: "web", input: { page: "replay" } });
     const r = await store.get(`result:${req.params.id}`);
     const badge = r ? badgeBlock({ origin, key: agentKey(r), name: r.agent.name }) + (r.admitted && !r.reference && !r.variant && Date.parse(r.valid_until) > now() ? credentialBlock({ id: r.id }) : "") : "";
-    res.type("html").send(livePage({ mode: "result", id: req.params.id, origin, badge }));
+    res.type("html").send(livePage({ mode: "result", id: req.params.id, origin, pass: PASS, badge }));
   });
 
   app.get("/v1/signer", async (_req, res) => res.json({
