@@ -1213,13 +1213,13 @@ footer { font-size: 14px; line-height: 1.9; }
         <article class="card" id="appCard" hidden></article>
         <article class="card" id="mailCard" hidden></article>
         <article class="card" id="keyCard" hidden></article>
-        <article class="card" id="feedCard"><span class="tag">💬 Feedback</span><div class="big" style="font-size:20px">Tell us what to fix</div><p class="note" style="margin:0">Something unclear, broken or missing? It goes straight to the person who builds this.</p><textarea id="feedIn" rows="3" maxlength="1000" placeholder="What happened, or what would help?" aria-label="Your feedback" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);resize:vertical"></textarea><div class="btns"><button class="button small" type="button" id="feedGo">Send</button></div><div class="msg" id="feedMsg" role="status"></div></article>
+        <article class="card" id="feedCard"><span class="tag">💬 Feedback</span><div class="big" style="font-size:20px">Tell me what to fix</div><p class="note" style="margin:0">Something unclear, broken or missing? It goes straight to the person who builds this.</p><textarea id="feedIn" rows="3" maxlength="1000" placeholder="What happened, or what would help?" aria-label="Your feedback" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.03);resize:vertical"></textarea><div class="btns"><button class="button small" type="button" id="feedGo">Send</button></div><div class="msg" id="feedMsg" role="status"></div></article>
         <article class="card" id="hookCard" hidden><span class="tag">Also on Discord or Slack</span><div class="monhook" id="monHook"></div></article>
       </div>
       <article class="card monitor" id="monitorCard" hidden>
         <span class="tag">Endpoint monitor · for x402 sellers</span>
         <div class="big" style="font-size:22px">Is your x402 endpoint still payable?</div>
-        <p class="note" style="margin:0">Every hour we call your endpoint the way a paying agent does (without paying) and check that it still answers 402 with a valid x402 challenge. If it breaks, you get a notification in the app on your phone, or a message on Telegram (or Discord, Slack or your own webhook). <span id="monLimit"></span></p>
+        <p class="note" style="margin:0">Every hour the wallet calls your endpoint the way a paying agent does (without paying) and checks that it still answers 402 with a valid x402 challenge. If it breaks, you get a notification in the app on your phone, or a message on Telegram (or Discord, Slack or your own webhook). <span id="monLimit"></span></p>
         <form class="addform" id="monForm"><input id="monUrl" type="url" required placeholder="https://api.example.com/paid" aria-label="Your x402 endpoint" style="flex:1;min-width:200px"><select id="monMethod" aria-label="Method"><option>GET</option><option>POST</option></select><button class="button primary small" type="submit">Watch</button></form>
         <div class="msg" id="monMsg" role="status"></div>
         <div id="monList"></div>
@@ -1473,7 +1473,7 @@ footer { font-size: 14px; line-height: 1.9; }
           a.lastSeen ? { id: "contact", status: "ok", title: "Your agent reaches the wallet", detail: `Last contact from ${a.name}: ${Math.max(1, Math.round((Date.now() - a.lastSeen) / 60_000))} minutes ago.` } : { id: "contact", status: "fail", title: "Your agent reaches the wallet", detail: `${a.name} has never contacted the wallet.`, fix: `Check WALLET_SERVER_URL and WALLET_SERVER_KEY, restart your agent, then ask it "what is my wallet status?" and run this test again.` },
           D.paused || a.paused ? { id: "rules", status: "fail", title: "Your agents may spend", detail: D.paused ? "All agents are paused: nothing is signed." : `${a.name} is paused.`, fix: D.paused ? "Click Resume all agents at the top." : `Click Resume on ${a.name}.` } : { id: "rules", status: "ok", title: "Your agents may spend", detail: `Up to $${D.policy.tokens?.USDC?.perTx ?? "any amount"} per purchase on their own, $${left.toFixed(2)} left today. Above that, they ask you.` },
           a.address ? { id: "balance", status: "ok", title: "Money to pay with", detail: `${a.name}'s wallet (${a.address.slice(0, 6)}…${a.address.slice(-4)}) has 12.40 USDC on Base (demo number).` } : { id: "balance", status: "warn", title: "Money to pay with", detail: `The wallet doesn't know ${a.name}'s address yet, so it can't see its balance.`, fix: "Paste your agent's wallet address (0x…, public, not the private key) below, or it's filled in after its first purchase." },
-          { id: "telegram", status: "ok", title: "Approvals on your phone", detail: body.telegram ? "Telegram and the app on your phone are on: on your own account we'd send you a test message now (demo: nothing sent)." : "Telegram and the app on your phone are on." },
+          { id: "telegram", status: "ok", title: "Approvals on your phone", detail: body.telegram ? "Telegram and the app on your phone are on: on your own account you'd get a test message now (demo: nothing sent)." : "Telegram and the app on your phone are on." },
         ];
         return { agent: { id: a.id, name: a.name, address: a.address ?? null }, checks, ready: checks.every((c) => c.status !== "fail") };
       }
@@ -1927,7 +1927,7 @@ footer { font-size: 14px; line-height: 1.9; }
         <p class="note" style="margin:0">Your agents' Concordium badges can be linked on the Agents tab, when the agent is owned by this same account.</p>
         <div class="btns"><a class="button ghost small" href="/concordium-id">Prove again</a><button class="link" type="button" id="ccdIdRemove">Remove</button></div><div class="msg" id="ccdIdMsg" role="status"></div>`
       : `<span class="tag">Concordium ID</span><div class="big" style="font-size:22px">Show who's behind this wallet</div>
-        <p class="note" style="margin:0">Prove with your Concordium wallet that a real person, checked by an identity provider, stands behind this account. You share your first name (we greet you with it) and that you're 18 or older, nothing else. It's what lets you link your agents' Concordium badges.</p>
+        <p class="note" style="margin:0">Prove with your Concordium wallet that a real person, checked by an identity provider, stands behind this account. You share your first name (the wallet greets you with it) and that you're 18 or older, nothing else. It's what lets you link your agents' Concordium badges.</p>
         <div class="btns"><a class="button small" href="/concordium-id">Link my Concordium ID</a></div>`;
   }
   $("#ccdIdCard").addEventListener("click", async (e) => {
@@ -1997,7 +1997,7 @@ footer { font-size: 14px; line-height: 1.9; }
       <div class="big">${pro ? esc(big ?? "Pro") : "Free"}</div>
       <p class="note" style="margin:0">${status}</p>
       <p class="note" style="margin:0">Pro: unlimited agents, 90-day receipts and 10 watched endpoints, $${esc(price)} per 30 days in USDC${pro ? "; paying again adds 30 days" : ""}.</p>
-      <details><summary>How paying works</summary>      <p class="note" style="margin:0">Pro: unlimited agents, receipts kept 90 days, and up to 10 of your x402 endpoints watched every hour. $${esc(price)} per 30 days in USDC on ${sol ? "Solana" : nets.length > 1 ? "Base, Arbitrum, Optimism, Polygon or Ethereum" : "Base"}, straight from your wallet. ${pro ? "Paying again adds 30 days." : ""} We remind you 3 days before it ends, in the app on your phone or on Telegram. Paying means you agree to the <a href="/terms" style="text-decoration:underline">terms</a>.</p></details>
+      <details><summary>How paying works</summary>      <p class="note" style="margin:0">Pro: unlimited agents, receipts kept 90 days, and up to 10 of your x402 endpoints watched every hour. $${esc(price)} per 30 days in USDC on ${sol ? "Solana" : nets.length > 1 ? "Base, Arbitrum, Optimism, Polygon or Ethereum" : "Base"}, straight from your wallet. ${pro ? "Paying again adds 30 days." : ""} You get a reminder 3 days before it ends, in the app on your phone or on Telegram. Paying means you agree to the <a href="/terms" style="text-decoration:underline">terms</a>.</p></details>
       ${netPick}
       <div class="btns"><button class="button primary small" type="button" data-pay="1">Pay 1 month · $${esc(price)}</button><button class="button small" type="button" data-pay="12">12 months · $${esc(price * 12)}</button></div>
       <details><summary>More watched endpoints: Pro 20 and Unlimited</summary><p class="note" style="margin:8px 0 0">The same as Pro, paid per month or year (automatic payment is for Pro): <b style="color:#fff">Pro 20</b>, up to 20 endpoints, $${esc(price20)} per 30 days; <b style="color:#fff">Pro Unlimited</b>, as many as you need (fair use: 250), $${esc(priceUnl)} per 30 days.</p>
@@ -2006,7 +2006,7 @@ footer { font-size: 14px; line-height: 1.9; }
       <details><summary>Fizzl Pass Silver and Gold</summary><p class="note" style="margin:8px 0 0">Pro included, plus more on Fizzl's services (<a href="/pass">what the pass gives</a>): <b style="color:#fff">Silver</b>, 20% back as credit, 10 times the free limits and 1 free delivery check a month, $${esc(priceSilver)} for 90 days; <b style="color:#fff">Gold</b>, 30% back (credit that doesn't end), 25 times the free limits and 3 free delivery checks a month, $${esc(priceGold)} for 180 days. Paid once, not automatically.</p>
       <div class="btns"><button class="button small" type="button" data-pay="1" data-tier="silver">Silver · 90 days · $${esc(priceSilver)}</button><button class="button small" type="button" data-pay="1" data-tier="gold">Gold · 180 days · $${esc(priceGold)}</button></div></details>
       <div class="msg" id="payMsg" role="status"></div>
-      ${sol ? `<p class="note" style="margin:0">Automatic payment works with an Ethereum wallet (Base). On Solana you pay per month or per year; we remind you before it ends.</p>` : autoHtml()}
+      ${sol ? `<p class="note" style="margin:0">Automatic payment works with an Ethereum wallet (Base). On Solana you pay per month or per year, with a reminder before it ends.</p>` : autoHtml()}
       <details><summary>Paid, but it didn't show up?</summary><div class="paste" style="margin-top:8px"><input id="txPaste" placeholder="${sol ? "Solana transaction signature" : "0x… transaction hash"}" aria-label="Transaction hash or signature"><select id="txTier" aria-label="Which plan you paid for"><option value="">Pro</option><option value="pro20">Pro 20</option><option value="unlimited">Unlimited</option><option value="silver">Pass Silver</option><option value="gold">Pass Gold</option></select><button class="button ghost small" type="button" id="txClaim">Check</button></div></details>
       ${withdrawHtml()}
       ${me.payments.length ? `<div class="paylist">${me.payments.map((p) => `<div><span>${esc(day(p.at))} · ${esc(p.amount)} ${p.chain === "xrpl" ? "RLUSD" : "USDC"}</span><a href="${esc(txLink(p))}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline">${esc(p.tx.slice(0, 10))}…</a></div>`).join("")}</div>` : ""}`;
@@ -2052,7 +2052,7 @@ footer { font-size: 14px; line-height: 1.9; }
   function xrplPayHtml(x) {
     const copy = (v) => `<code>${esc(v)}</code> <button class="button small" type="button" data-copy="${esc(v)}">Copy</button>`;
     return `<details id="xrplPay"><summary>Pay in RLUSD (XRP Ledger, e.g. Xaman)</summary><div style="display:grid;gap:8px;margin-top:8px">
-      <p class="note" style="margin:0">Send RLUSD (Ripple's dollar) from any XRPL wallet. <b style="color:#fff">Always add the destination tag</b>: it tells us the payment is yours.</p>
+      <p class="note" style="margin:0">Send RLUSD (Ripple's dollar) from any XRPL wallet. <b style="color:#fff">Always add the destination tag</b>: it shows the payment is yours.</p>
       <div class="note">To: ${copy(x.payTo)}</div>
       <div class="note">Destination tag: ${copy(String(x.destinationTag))}</div>
       <p class="note" style="margin:0">Amount (RLUSD, 1 = $1): Pro <b style="color:#fff">${esc(x.priceUsdc)}</b> per 30 days (12 months: ${esc(x.priceUsdc * 12)}) · Pro 20 <b style="color:#fff">${esc(x.price20Usdc)}</b> · Unlimited <b style="color:#fff">${esc(x.priceUnlimitedUsdc)}</b>${x.priceSilverUsdc ? ` · Pass Silver <b style="color:#fff">${esc(x.priceSilverUsdc)}</b> (90 days) · Pass Gold <b style="color:#fff">${esc(x.priceGoldUsdc)}</b> (180 days)` : ""}. Then paste the transaction hash:</p>
@@ -3106,7 +3106,7 @@ footer { font-size: 14px; line-height: 1.9; }
       <div class="mkwallet" id="mkWallet">
         <p class="note" style="margin:0"><b style="color:var(--text)">1. Your agent needs its own wallet</b>, with only what it may spend (never your main wallet).</p>
         <div class="btns" style="margin:0"><button class="button primary small" type="button" id="mkAgentWallet">Make a wallet for this agent</button><button class="link" type="button" id="useOwnWallet">I'll use a wallet I made myself</button></div>
-        <p class="note" style="margin:0">Made here, in your browser: the key goes straight into the config below. This page doesn't keep it and our server never sees it.</p>
+        <p class="note" style="margin:0">Made here, in your browser: the key goes straight into the config below. This page doesn't keep it and the server never sees it.</p>
       </div>
       <div id="agentWalletOut"></div>
       <p class="note" style="margin:0">Why its own wallet: your limits are checked by the wallet program on your computer, not on the blockchain. An agent that can read your files or run commands (Claude Code, Cursor) could read the key and pay without them. So keep only a few dollars on it.${state?.onchain ? " Want the chain to keep the limit too? Turn on <b>On-chain limit</b> on its card: your USDC stays in your wallet, and its wallet is topped up a little at a time." : ""}</p>
@@ -3721,7 +3721,7 @@ footer { font-size: 14px; line-height: 1.9; }
     card.hidden = false;
     const keys = me.passkeys ?? [];
     card.innerHTML = `<span class="tag">🙂 Face ID</span><div class="big">${keys.length ? `On · ${keys.length} device${keys.length === 1 ? "" : "s"}` : "Not added"}</div>
-      <p class="note" style="margin:0">Sign in with Face ID, Touch ID, a fingerprint or your screen lock: no code, no wallet. The passkey stays on your device (synced by iCloud Keychain or Google Password Manager); we keep only its public key.</p>
+      <p class="note" style="margin:0">Sign in with Face ID, Touch ID, a fingerprint or your screen lock: no code, no wallet. The passkey stays on your device (synced by iCloud Keychain or Google Password Manager); the wallet keeps only its public key.</p>
       ${keys.length ? `<div class="paylist">${keys.map((k) => `<div><span>${esc(k.label)} · added ${esc(day(k.at))}${k.usedAt ? `, used ${esc(day(k.usedAt))}` : ""}</span><button class="link" type="button" data-keyrm="${esc(k.id)}">Remove</button></div>`).join("")}</div>` : ""}
       ${IN_WALLET_APP ? `<p class="note" style="margin:0;color:var(--amber)">${esc(WALLET_APP_NOTE)}</p>` : `<div class="btns"><button class="button ${keys.length ? "" : "primary"} small" type="button" id="keyAdd">Add Face ID on this device</button></div>`}<div class="msg" id="keyMsg" role="status"></div>`;
   }
@@ -3752,7 +3752,7 @@ footer { font-size: 14px; line-height: 1.9; }
       mailTo = $("#emailIn").value.trim();
       await post("/api/signin/email", { email: mailTo });
       $("#emailCodeForm").hidden = false;
-      $("#emailNote").innerHTML = `We sent a 6-digit code to <b style="color:#fff">${esc(mailTo)}</b>. It works for 10 minutes; check your spam folder if it isn't there. <button class="link" type="button" id="emailAgain">Send again</button>`;
+      $("#emailNote").innerHTML = `A 6-digit code is on its way to <b style="color:#fff">${esc(mailTo)}</b>. It works for 10 minutes; check your spam folder if it isn't there. <button class="link" type="button" id="emailAgain">Send again</button>`;
       $("#emailCode").focus();
     } catch (err) { $("#emailErr").textContent = err.message; }
     finally { b.disabled = false; }
@@ -3775,7 +3775,7 @@ footer { font-size: 14px; line-height: 1.9; }
     card.hidden = false;
     card.innerHTML = me.email
       ? `<span class="tag">✉️ E-mail</span><div class="big" style="font-size:20px">${esc(me.email)}</div><p class="note" style="margin:0">You can sign in with your wallet or with a code mailed to this address.</p><div class="btns"><button class="button ghost small" type="button" id="mailRemove">Remove</button></div><div class="msg" id="mailMsg" role="status"></div>`
-      : `<span class="tag">✉️ E-mail</span><div class="big">Not added</div><p class="note" style="margin:0">Add an e-mail address to sign in without your wallet too, for example in the app on your phone. We keep a fingerprint of it, not the address.</p>
+      : `<span class="tag">✉️ E-mail</span><div class="big">Not added</div><p class="note" style="margin:0">Add an e-mail address to sign in without your wallet too, for example in the app on your phone. The wallet keeps a fingerprint of it, not the address.</p>
         <form class="paste" id="mailAddForm"><input id="mailAddIn" type="email" autocomplete="email" placeholder="you@example.com" aria-label="E-mail address" required><button class="button small" type="submit">Send code</button></form>
         <form class="paste" id="mailAddCode" hidden><input id="mailAddCodeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6-digit code" aria-label="Code from the e-mail" required><button class="button primary small" type="submit">Add</button></form>
         <div class="msg" id="mailMsg" role="status"></div>`;

@@ -481,7 +481,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
       const addr = cleanEmail(email);
       if (!EMAIL_RE.test(addr) || addr.length > 254) throw Object.assign(new Error("That doesn't look like an e-mail address."), { status: 400 });
       const key = emailId(addr), s = sendsPerEmail.get(key);
-      if (s && now() - s.since < 3_600_000 && s.n >= 5) throw Object.assign(new Error("We sent several codes to that address already. Wait a while, or use the last one."), { status: 429 });
+      if (s && now() - s.since < 3_600_000 && s.n >= 5) throw Object.assign(new Error("Several codes went to that address already. Wait a while, or use the last one."), { status: 429 });
       sendsPerEmail.set(key, s && now() - s.since < 3_600_000 ? { n: s.n + 1, since: s.since } : { n: 1, since: now() });
       if (purpose === "link") {
         const taken = await g.getAccount(key);
@@ -960,7 +960,7 @@ export function createAccounts({ store, telegram = null, whatsapp = null, adminC
         await store.scope(id).addEvent({ at: now(), type: "plan", summary: `Withdrew from Pro: ${w.refundUsdc} USDC will be refunded to ${to}` });
         usage.record("pro_withdrawn", { account: id, ref: a.ref, usd: w.refundUsdc, input: { network } });
         if (telegram && adminChatId) await telegram.send(adminChatId, `Withdrawal (EU 14-day right): refund ${w.refundUsdc} USDC on ${network} to ${to} within 14 days. Pro has ended for this account. Mark it refunded on the owner dashboard once sent.`).catch(() => {});
-        await tell(id, `We received your withdrawal from Fizzl wallet Pro. You'll get ${w.refundUsdc} ${network === "XRP Ledger (RLUSD)" ? "RLUSD" : "USDC"} back at ${to} within 14 days. Your account stays, on the free plan.`, { type: "pro_withdrawn" });
+        await tell(id, `Your withdrawal from Fizzl wallet Pro is in. You'll get ${w.refundUsdc} ${network === "XRP Ledger (RLUSD)" ? "RLUSD" : "USDC"} back at ${to} within 14 days. Your account stays, on the free plan.`, { type: "pro_withdrawn" });
         return api.me(id);
       });
     },
