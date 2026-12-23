@@ -27,6 +27,7 @@ test("a Doctor finding becomes a draft (on Telegram with buttons); nothing is ma
   assert.match(r.draft.body, /1\. payTo has no USDC token account[\s\S]*Fix: Send 0\.01 USDC once\.[\s\S]*2\. Bazaar declaration/);
   assert.match(r.draft.body, /x402-doctor\.fizzl\.eu\/\?url=https%3A%2F%2Fapi\.seller\.test%2Fx/);
   assert.match(r.draft.body, /fizzl\.eu\/gateway\/\?ref=api\.seller\.test/);
+  assert.doesNotMatch(r.draft.body, /pilot|\bwe\b|we're/i); // the Gateway pilot is gone, and one person writes these mails
   assert.equal(s.mails.length, 0);
   assert.deepEqual(s.tg[0].rows[0].map((b) => b.text), ["Versturen", "Weggooien"]);
   const sent = await s.outreach.send(r.draft.id, "dashboard");
@@ -34,7 +35,7 @@ test("a Doctor finding becomes a draft (on Telegram with buttons); nothing is ma
   assert.equal(s.mails.length, 1);
   assert.equal(s.mails[0].opts.from, "Frits from Fizzl <frits@fizzl.eu>");
   assert.equal(s.mails[0].opts.replyTo, "me@example.com");
-  assert.match(s.mails[0].text, /Reply "stop" and you won't hear from us again\.$/);
+  assert.match(s.mails[0].text, /Reply "stop" and you won't hear from me again\.$/);
   assert.match(s.mails[0].opts.html, /<img src="https:\/\/wallet\.fizzl\.eu\/icons\/fizzl\.png"/);
   assert.match(s.mails[0].opts.html, /Reply &quot;stop&quot;|Reply "stop"/);
   await assert.rejects(s.outreach.send(r.draft.id), /No open draft/);

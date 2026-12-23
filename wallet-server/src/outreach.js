@@ -1,5 +1,5 @@
 // Outreach for the owner: short, one-off e-mails to sellers whose paid endpoint is broken, offering the
-// fix and the Fizzl gateway pilot. Nothing goes out by itself: a draft is made (by x402 Doctor when someone
+// fix and the page for sellers (fizzl.eu/gateway/). Nothing goes out by itself: a draft is made (by x402 Doctor when someone
 // checks a broken endpoint that publishes a contact address, or by the owner on the dashboard), the owner
 // gets it on Telegram and the dashboard, and only their "Send" mails it.
 //
@@ -42,7 +42,7 @@ export function toHtml(text, { logoUrl = null } = {}) {
 
 // The mail Doctor's findings turn into. Kept here so the wording lives in one place.
 // via: "check" (someone ran the URL through the free check) or "scan" (Doctor's daily scan of the Bazaar).
-export function composeFromFindings({ host, url, findings, reportUrl, gatewayUrl = "https://fizzl.eu/gateway/", via = "check" }) {
+export function composeFromFindings({ host, url, findings, reportUrl, sellersUrl = "https://fizzl.eu/gateway/", via = "check" }) {
   const list = findings.slice(0, MAX_FINDINGS);
   const items = list.map((f, i) => `${i + 1}. ${clean(f.message, 400)}${f.hint ? `\n   Fix: ${clean(f.hint, 300)}` : ""}`).join("\n");
   const more = findings.length > list.length ? `\n(and ${findings.length - list.length} more in the report)` : "";
@@ -63,7 +63,7 @@ export function composeFromFindings({ host, url, findings, reportUrl, gatewayUrl
       "",
       `Once it's fixed, the x402 Trust Index that agents check before paying shows it within a day, and you can show that track record on your README or site with a free badge that updates daily: ${trustUrl}`,
       "",
-      `If you'd rather not maintain the payment side yourself: we're piloting a gateway that puts x402 (Base, Solana) and MPP (Base, Tempo) in front of an API, with payouts straight to your own wallets. Free during the pilot: ${gatewayUrl}?ref=${encodeURIComponent(host)}`,
+      `If you'd rather not fix it yourself, I can do it for a fixed price. That, and what else helps an API sell to agents: ${sellersUrl}?ref=${encodeURIComponent(host)}`,
       "",
       "Cheers,",
       "Frits (Fizzl)",
@@ -75,7 +75,7 @@ export function composeFromFindings({ host, url, findings, reportUrl, gatewayUrl
 export function createOutreach({ store, mailer, telegram = null, adminChatId = null, from = null, replyTo = null, dailyLimit = 10, dashboardUrl = null, logoUrl = null, recheck = null, now = () => Date.now() } = {}) {
   const g = store.global;
   const day = () => new Date(now()).toISOString().slice(0, 10);
-  const footer = (host) => `\n\n--\nYou got this one-off note because ${host ? `${host} lists` : "your site lists"} this address as its contact. Reply "stop" and you won't hear from us again.`;
+  const footer = (host) => `\n\n--\nYou got this one-off note because ${host ? `${host} lists` : "your site lists"} this address as its contact. Reply "stop" and you won't hear from me again.`;
   const err = (status, message) => Object.assign(new Error(message), { status });
 
   const open = async () => (await g.listOutreach()).filter((d) => d.status === "draft" && now() - d.createdAt < DRAFT_DAYS * 86_400_000);
