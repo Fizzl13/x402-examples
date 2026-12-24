@@ -141,6 +141,6 @@ npm test                          # the MCP server with a pretend PayPal
 PAYPAL_SANDBOX_CLIENT_ID=… PAYPAL_SANDBOX_SECRET=… node test/sandbox.mjs   # against the PayPal sandbox
 ```
 
-GitHub Actions runs the sandbox check on every change ([paypal-sandbox.yml](https://github.com/Fizzl13/x402-examples/blob/main/.github/workflows/paypal-sandbox.yml)): two customers pay by card, then over MCP a $12 refund runs, a $300 refund waits for the owner and runs after Approve, and a second refund of a payment already refunded in full is stopped.
+GitHub Actions runs the sandbox check when it is started by hand ([paypal-sandbox.yml](https://github.com/Fizzl13/x402-examples/blob/main/.github/workflows/paypal-sandbox.yml)): two customers pay by card, then over MCP a $12 refund runs, a $300 refund waits for the owner and runs after Approve, and a second refund of a payment already refunded in full is stopped.
 
 MIT · [Fizzl](https://fizzl.eu)
