@@ -152,17 +152,20 @@ export function xrplBatch(account, transactions, flags = TF_ALL_OR_NOTHING) {
 // The transactions an XRPL transaction carries out: itself, or those inside a Batch.
 export const xrplTransactions = (tx) => (tx?.TransactionType === "Batch" ? (tx.RawTransactions ?? []).map((r) => r?.RawTransaction ?? {}) : [tx ?? {}]);
 
-// Whether a text can be a transaction of the XRP Ledger, passing each of its fields once. The library takes longer the deeper
-// lists and objects lie in each other, and steeply so; a Batch, the deepest, has four: a list of transactions with lists of memos.
+// Whether a text can be a transaction of the XRP Ledger, passing each of its fields once. The library takes longer the deeper its
+// lists and objects go and the more fields it has, and steeply so; and so with something else than objects in a list, or an account
+// that isn't there. A Batch is the deepest: a list of transactions with a sponsor's signature by a list of signers.
 const { BinaryParser } = createRequire(createRequire(import.meta.url).resolve("xrpl"))("ripple-binary-codec/dist/serdes/binary-parser");
-const LONGEST_BLOB = 16_000, DEEPEST = 4;
+const LONGEST_BLOB = 16_000, DEEPEST = 5, MOST_FIELDS = 500;
 function readable(blob) {
   if (blob.length > LONGEST_BLOB) return false;
   const rest = new BinaryParser(blob), open = [];
-  while (!rest.end()) {
+  for (let fields = 1; !rest.end(); fields++) {
+    if (fields > MOST_FIELDS) return false;
     const field = rest.readField(), kind = field.type.name;
     if (field.name.endsWith("EndMarker")) { if (open.pop() !== kind) return false; }
     else if (open.at(-1) === "STArray" && kind !== "STObject") return false;
+    else if (kind === "AccountID" && rest.peek() !== 20) return false;
     else if (kind !== "STObject" && kind !== "STArray") rest.readFieldValue(field);
     else if (open.push(kind) > DEEPEST) return false;
   }

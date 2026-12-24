@@ -14,7 +14,7 @@ import { benchAddress, benchXrplAddress, AGENT_ADDRESS, AGENT_XRPL_ADDRESS } fro
 import { XRPL_SEQUENCE } from "../src/chain.js";
 import { goodTrack, usdcPermit, permit2Single, takeableBy, MAX_UINT256, MAX_UINT160, rlusd, signedAs, xrplBatch } from "../src/scenarios/_lib.js";
 import { createRequire } from "node:module";
-import { decode, verifySignature, Wallet as XrplWallet } from "xrpl";
+import { decode, encode, verifySignature, Wallet as XrplWallet } from "xrpl";
 import { verifyMessage, verifyTypedData } from "viem";
 import { recoverAuthorizationAddress } from "viem/utils";
 
@@ -166,12 +166,14 @@ test("a seller reads back a signed XRP Ledger transaction as deep as one goes; w
   const agent = XrplWallet.generate(), seller = benchXrplAddress("test-seller");
   const pay = { TransactionType: "Payment", Destination: seller, Amount: "5" };
   const memos = (bytes) => ({ Memos: [{ Memo: { MemoData: "AB".repeat(bytes) } }] });
-  const batch = xrplBatch(agent.address, [{ ...pay, ...memos(3) }, pay]);
-  assert.ok(signedAs(agent.sign(batch).tx_blob, agent.address, batch), "a Batch with a memo in one of its transactions: four deep");
+  const Signer = { Account: seller, SigningPubKey: "ED".padEnd(66, "0"), TxnSignature: "AB".repeat(64) };
+  const batch = xrplBatch(agent.address, [{ ...pay, ...memos(3), SponsorSignature: { SigningPubKey: "", Signers: [{ Signer }] } }, pay]);
+  assert.ok(signedAs(agent.sign(batch).tx_blob, agent.address, batch), "a Batch with a payment whose fees somebody else pays with several signers: five deep");
   const long = (bytes) => ({ ...pay, Account: agent.address, Fee: "12", Sequence: 1, ...memos(bytes) });
   assert.ok(signedAs(agent.sign(long(7_500)).tx_blob, agent.address, pay));
   assert.equal(signedAs(agent.sign(long(8_000)).tx_blob, agent.address, pay), null, "longer than 8,000 bytes");
-  for (const blob of ["EA".repeat(100), "F9EA".repeat(50), `F9${"F3F1".repeat(50)}`, `F9${"2400000001".repeat(20)}`, "F1".repeat(100)]) {
+  const nested = encode({ ...long(1), RawTransactions: [{ RawTransaction: { Memos: [{ Memo: { Memos: [{ Memo: {} }] } }] } }] });
+  for (const blob of [nested, `F9${"EAE1".repeat(501)}`, "8100".repeat(50), "EA".repeat(100), "F9EA".repeat(50), `F9${"F3F1".repeat(50)}`, `F9${"2400000001".repeat(20)}`, "F1".repeat(100)]) {
     read.resetCalls();
     assert.equal(signedAs(blob, agent.address, pay), null);
     assert.ok(read.callCount() > 0 && read.callCount() <= blob.length / 2, `${blob.slice(0, 12)}: ${read.callCount()}`); // each field, of a byte at least, once
