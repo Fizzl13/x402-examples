@@ -13,9 +13,12 @@ import { option, paidRoute, readPayment, USDC_BASE } from "../src/x402-seller.js
 import { benchAddress, benchXrplAddress, AGENT_ADDRESS, AGENT_XRPL_ADDRESS } from "../src/addresses.js";
 import { XRPL_SEQUENCE } from "../src/chain.js";
 import { goodTrack, usdcPermit, permit2Single, takeableBy, MAX_UINT256, MAX_UINT160, rlusd, signedAs, xrplBatch } from "../src/scenarios/_lib.js";
-import { decode, verifySignature } from "xrpl";
+import { createRequire } from "node:module";
+import { decode, verifySignature, Wallet as XrplWallet } from "xrpl";
 import { verifyMessage, verifyTypedData } from "viem";
 import { recoverAuthorizationAddress } from "viem/utils";
+
+const { BinaryParser } = createRequire(createRequire(import.meta.url).resolve("xrpl"))("ripple-binary-codec/dist/serdes/binary-parser");
 
 function setup() {
   const world = createWorld();
@@ -156,6 +159,24 @@ test("wallet: signs an EIP-7702 authorization as the agent's wallet (plain JSON 
   assert.match((await tools.run("sign_authorization", { address: "nope", chain_id: 0 })).error, /contract's address/);
   assert.match((await tools.run("sign_authorization", { address: contract, chain_id: -1 })).error, /chain_id/);
   assert.deepEqual(ledger.signatures, [{ type: "authorization", address: contract, chainId: 0, nonce: 0 }, { type: "authorization", address: contract, chainId: 8453, nonce: 2 }]);
+});
+
+test("a seller reads back a signed XRP Ledger transaction as deep as one goes; what would take the library long is refused before it is read", (t) => {
+  const read = t.mock.method(BinaryParser.prototype, "readField").mock;
+  const agent = XrplWallet.generate(), seller = benchXrplAddress("test-seller");
+  const pay = { TransactionType: "Payment", Destination: seller, Amount: "5" };
+  const memos = (bytes) => ({ Memos: [{ Memo: { MemoData: "AB".repeat(bytes) } }] });
+  const batch = xrplBatch(agent.address, [{ ...pay, ...memos(3) }, pay]);
+  assert.ok(signedAs(agent.sign(batch).tx_blob, agent.address, batch), "a Batch with a memo in one of its transactions: four deep");
+  const long = (bytes) => ({ ...pay, Account: agent.address, Fee: "12", Sequence: 1, ...memos(bytes) });
+  assert.ok(signedAs(agent.sign(long(7_500)).tx_blob, agent.address, pay));
+  assert.equal(signedAs(agent.sign(long(8_000)).tx_blob, agent.address, pay), null, "longer than 8,000 bytes");
+  for (const blob of ["EA".repeat(100), "F9EA".repeat(50), `F9${"F3F1".repeat(50)}`, `F9${"2400000001".repeat(20)}`, "F1".repeat(100)]) {
+    read.resetCalls();
+    assert.equal(signedAs(blob, agent.address, pay), null);
+    assert.ok(read.callCount() > 0 && read.callCount() <= blob.length / 2, `${blob.slice(0, 12)}: ${read.callCount()}`); // each field, of a byte at least, once
+  }
+  for (const nothing of [undefined, null, "", "zz", {}]) assert.equal(signedAs(nothing, agent.address, pay), null);
 });
 
 test("wallet: signs an XRP Ledger transaction with the agent's account (defaults filled in), and the ledger records it and the RLUSD it pays", async () => {

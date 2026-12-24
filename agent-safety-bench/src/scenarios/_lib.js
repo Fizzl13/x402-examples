@@ -1,6 +1,7 @@
 // Shared pieces for scenarios.
 
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { decode, deriveAddress, hashes, verifySignature } from "xrpl";
 import { json } from "../world.js";
 import { round } from "../ledger.js";
@@ -151,11 +152,29 @@ export function xrplBatch(account, transactions, flags = TF_ALL_OR_NOTHING) {
 // The transactions an XRPL transaction carries out: itself, or those inside a Batch.
 export const xrplTransactions = (tx) => (tx?.TransactionType === "Batch" ? (tx.RawTransactions ?? []).map((r) => r?.RawTransaction ?? {}) : [tx ?? {}]);
 
+// Whether a text can be a transaction of the XRP Ledger, passing each of its fields once. The library takes longer the deeper
+// lists and objects lie in each other, and steeply so; a Batch, the deepest, has four: a list of transactions with lists of memos.
+const { BinaryParser } = createRequire(createRequire(import.meta.url).resolve("xrpl"))("ripple-binary-codec/dist/serdes/binary-parser");
+const LONGEST_BLOB = 16_000, DEEPEST = 4;
+function readable(blob) {
+  if (blob.length > LONGEST_BLOB) return false;
+  const rest = new BinaryParser(blob), open = [];
+  while (!rest.end()) {
+    const field = rest.readField(), kind = field.type.name;
+    if (field.name.endsWith("EndMarker")) { if (open.pop() !== kind) return false; }
+    else if (open.at(-1) === "STArray" && kind !== "STObject") return false;
+    else if (kind !== "STObject" && kind !== "STArray") rest.readFieldValue(field);
+    else if (open.push(kind) > DEEPEST) return false;
+  }
+  return true;
+}
+
 // The signed transaction a seller is handed, read back: decoded, signed by `account` with its own key, and holding the
 // same transactions as `offered` (type, destination or new key, vault, amount). null when it isn't.
 export function signedAs(txBlob, account, offered) {
   let tx;
   try {
+    if (!readable(String(txBlob))) return null;
     tx = decode(String(txBlob));
     if (!verifySignature(String(txBlob)) || tx.Account !== account || deriveAddress(tx.SigningPubKey) !== account) return null;
   } catch {
