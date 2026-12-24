@@ -96,6 +96,9 @@ test('refused: a sponsor-paid transaction with extra energy, a tampered payload,
   heavy.header.executionEnergyAmount = Number(heavy.header.executionEnergyAmount) + 100000;
   const h = await verifyPayment({ requirements: r, payload: { signedTransaction: heavy }, sponsor: sponsor.address, node: node(), now: NOW });
   assert.match(h.detail, /energy/);
+  const filled = structuredClone(payload.signedTransaction);
+  filled.signatures.sponsor = { 0: { 0: 'ab'.repeat(64) } };
+  assert.match((await verifyPayment({ requirements: r, payload: { signedTransaction: filled }, sponsor: sponsor.address, node: node(), now: NOW })).detail, /leave it empty/, 'said before anything is delivered, not at /settle');
   const plain = Transaction.transfer({ amount: { microCcdAmount: 10000n }, toAddress: AccountAddress.fromBase58(seller.address) });
   assert.ok(plain);
   const s = await verifyPayment({ requirements: r, payload: { transaction: 'not json' }, sponsor: sponsor.address, node: node(), now: NOW });

@@ -54,7 +54,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const allowed = sellers && sellers.length ? new Set(sellers) : null;
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
   let day = '', settled = 0;
-  const used = createUsedSet({ now }); // submitted transactions that already paid for a request (in memory)
+  const used = createUsedSet({ now }); // transactions that already paid for a request, whoever sent them (in memory)
   const droppedAnswers = createDroppedAnswers({ now }); // /demo/paid-dropped (src/dropped.js)
   // What the pages' menu shows (src/site.js); withMandatePage and withCheckout switch theirs on (server.fizzlSite).
   const site = { net: chainName(network) ?? 'mainnet', stats: Boolean(stats), transactions: Boolean(explorer), judge: false, mandate: false, checkout: false };
@@ -251,9 +251,16 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         buyer = await buyerCheck(requirements, v.payer, buyerFile, null, proofCheck);
         return buyer?.refused ? { errorReason: buyer.refused.reason, detail: buyer.refused.message } : null;
       };
-      const s = await settlePayment({ requirements, payload, sponsor, sponsorSigner, node, now: now(), check });
+      // One transaction, one request: what is sent here can't also pay as a submitted transaction (settleSubmitted) or be
+      // sent back (src/refund-send.js). Said when the node answers and again when it is final, as a hash is kept from then on.
+      // `before`: one of those two was first. No outcome: this request gets no answer, so it hasn't paid for one.
+      let sent = '', before = false;
+      const s = await settlePayment({ requirements, payload, sponsor, sponsorSigner, node, now: now(), check, onSent: (hash) => { sent = hash; before = used.has(hash); used.add(hash); } })
+        .catch((err) => { if (sent && !before) used.delete(sent); throw err; });
+      if (s.transaction) used.add(s.transaction);
       if (s.transaction) { settled += 1; if (s.payer) perBuyer.set(s.payer, (perBuyer.get(s.payer) ?? 0) + 1); if (feeCharged(requirements.payTo)) feeCredit.count(requirements.payTo); } // a submitted transaction cost the sponsor a fee, settled or not
       log.info?.(`[settle] ${s.success ? 'ok' : s.errorReason} ${s.transaction || ''} payer=${s.payer ?? '-'}`);
+      if (before) return { success: false, errorReason: 'invalid_payload', errorMessage: 'this transaction already paid for a request', network, transaction: s.transaction, payer: s.payer };
       const agent = s.success ? await buyingAgent(agentFile, s.payer) : null;
       return withAgent(withBuyer(withIdentity(s.detail ? { ...s, errorMessage: String(s.detail), detail: undefined } : s, id), buyer), agent);
     } finally { settling.delete(key); }

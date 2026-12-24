@@ -48,7 +48,7 @@ export function refundConfig(env) {
   return { account, signer: buildBasicAccountSigner(key), secret, maxMicro: BigInt(Math.round((maxCcd > 0 ? maxCcd : 50) * 1e6)), perDay: perDay > 0 ? Math.floor(perDay) : 10 };
 }
 
-// used: the facilitator's set of submitted transactions that already paid (has/add); sponsorSigner signs the fee.
+// used: the facilitator's set of transactions that already paid for a request (has/add); sponsorSigner signs the fee.
 export function createRefunder({ config, network, sponsor, sponsorSigner, node, used, notBefore = 0, now = () => Date.now(), log = console }) {
   // payment hash -> its one refund: { answer: promise of { status, body }; tx, once it may be on chain; done, the body when
   // it is final; expires, the ms after which it can't land any more; over, when it failed for good }

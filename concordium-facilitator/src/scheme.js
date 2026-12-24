@@ -130,6 +130,7 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
   try { tx = signedTransactionOf(payload); } catch { return bad('invalid_payload', 'the transaction does not parse'); }
   if (tx.version !== 1 || !tx.header.sponsor) return bad('invalid_payload', 'not a sponsored (v1) transaction');
   if (AccountAddress.toBase58(tx.header.sponsor.account) !== sponsor || tx.header.sponsor.numSignatures !== 1n) return bad('invalid_payload', 'the sponsor is not this facilitator');
+  if (Object.keys(tx.signatures?.sponsor ?? {}).length) return bad('invalid_payload', 'the sponsor signature is already filled in: leave it empty, this facilitator adds it');
   const payer = AccountAddress.toBase58(tx.header.sender);
   const pay = transferOf(tx);
   if (!pay) return bad('invalid_payload', 'the transaction is not exactly one transfer');
@@ -175,14 +176,16 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
 // Facilitator: verify, sign as sponsor, submit, and wait for the outcome. `sponsorSigner` signs for `sponsor`;
 // `node.send(signedTx)` returns the transaction hash, `node.waitFinal(hash)` the outcome { success, reason }.
 // `check(v)` (optional) runs once the payment verifies and before anything is signed: it returns null to go ahead, or
-// { errorReason, detail, ... } to refuse (e.g. the buyer proof a seller asks for).
-export async function settlePayment({ requirements, payload, sponsor, sponsorSigner, node, now = Date.now(), check = null }) {
+// { errorReason, detail, ... } to refuse (e.g. the buyer proof a seller asks for). `onSent(hash)` (optional) hears the
+// transaction as soon as the node answers: it can be read on chain before that, and well before this knows it is final.
+export async function settlePayment({ requirements, payload, sponsor, sponsorSigner, node, now = Date.now(), check = null, onSent = null }) {
   const v = await verifyPayment({ requirements, payload, sponsor, node, now });
   if (!v.isValid) return { success: false, errorReason: v.invalidReason, ...(v.detail ? { detail: v.detail } : {}), network: requirements?.network, transaction: '' };
   const refused = check ? await check(v) : null;
   if (refused) return { success: false, ...refused, network: requirements.network, transaction: '', payer: v.payer };
   const sponsored = await Transaction.sponsor(v.tx, sponsorSigner);
   const hash = await node.send(Transaction.finalize(sponsored));
+  onSent?.(hash);
   const outcome = await node.waitFinal(hash);
   if (!outcome?.success) return { success: false, errorReason: 'transaction_failed', detail: outcome?.reason ?? null, network: requirements.network, transaction: hash, payer: v.payer };
   return { success: true, network: requirements.network, transaction: hash, payer: v.payer, ...(v.signers?.threshold >= 2 ? { coSigned: v.signers } : {}) };
