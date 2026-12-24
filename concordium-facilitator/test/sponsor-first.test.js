@@ -4,12 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { AccountAddress, CcdAmount, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
+import { AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { CborMemo, TokenAmount, TokenId, parseTokenUpdatePayload } from '@concordium/web-sdk/plt';
 import { createApp } from '../src/app.js';
 import { transferOf } from '../src/scheme.js';
 import { memoFor, memoText, preparePayment, verifySubmitted } from '../src/sponsor-first.js';
 import { outcomeOf } from '../src/node.js';
+import { cborText } from '../src/memo-line.js';
 import { receiptMemo, receiptOf, checkReceipt, canonicalReceipt, refundMemo, checkRefund } from '../src/receipt.js';
 
 const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
@@ -83,6 +84,85 @@ test('prepare, the wallet sends, the seller is paid once with the hash and the t
     assert.match(again.errorMessage, /already paid/);
     assert.equal((await s.call('/verify', x402(r, payload))).isValid, false);
   } finally { await s.close(); }
+});
+
+test('a transaction this facilitator sent itself pays for one request too: it can not come back as a submitted one, or be refunded', async () => {
+  const r = req({ asset: 'CCD', extra: { feePayer: sponsor.address } }), ticket = 'a-ticket-the-buyer-chose-itself';
+  // The buyer signs the spec's transaction, with the memo of a ticket in it.
+  const signed = async (nonce) => {
+    const tx = Transaction.transfer({ amount: CcdAmount.fromMicroCcd(50000n), toAddress: AccountAddress.fromBase58(seller.address) }, new DataBlob(cborText(memoFor(ticket))))
+      .addMetadata({ sender: AccountAddress.fromBase58(buyer.address), nonce: SequenceNumber.create(nonce), expiry: TransactionExpiry.fromEpochSeconds(BigInt(clock.t / 1000 + 100)) })
+      .addSponsor(AccountAddress.fromBase58(sponsor.address)).build();
+    return JSON.parse(JSON.stringify(Transaction.toJSON(await Transaction.sign(tx, buyer.signer)), (_, v) => (typeof v === 'bigint' ? Number(v) : v)));
+  };
+  const node = chain(), clock = { t: NOW - 600_000 };
+  let sent = null, reply, final, slow, done;
+  Object.assign(node, {
+    async send(tx) {
+      const hash = sent = randomBytes(32).toString('hex');
+      node.landed.set(hash, { finalized: true, success: true, sender: buyer.address, sponsor: sponsor.address, time: clock.t, transfers: [{ ...transferOf(tx), memo: memoText(Buffer.from(tx.payload.memo.data).toString('hex')) }] });
+      await reply;
+      return hash;
+    },
+    waitFinal: async (hash) => { await final; if (slow) node.landed.get(hash).time = clock.t += 200_000; return { success: true }; },
+  });
+  const secret = 'refund-secret-0123456789abcdef';
+  const refund = { account: seller.address, signer: seller.signer, secret, maxMicro: 10n ** 9n, perDay: 10 };
+  const s = await serve({ node, now: () => clock.t, sellers: [seller.address], refund });
+  clock.t = NOW;
+  const settle = async (nonce) => s.call('/settle', x402(r, { signedTransaction: await signed(nonce) }));
+  // Until the node has it; a /settle that ended before that says why.
+  const onChain = async (first) => { while (!sent) await Promise.race([new Promise((ok) => setTimeout(ok, 2)), first.then((a) => assert.ok(sent, JSON.stringify(a)))]); };
+  const later = () => new Promise((ok) => { done = ok; });
+  const back = async (hash) => (await fetch(`${s.base}/refund/send`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` }, body: JSON.stringify({ paymentRequirements: r, paymentPayload: { x402Version: 2, accepted: r, payload: { submittedTransaction: { hash, ticket } } } }) })).json();
+  try {
+    for (const when of ['while it is not known to be final yet', 'after it paid', 'after it took minutes to land']) {
+      sent = done = null;
+      final = when.startsWith('while') ? later() : null;
+      slow = when.endsWith('land');
+      const first = settle(4n);
+      await (done ? onChain(first) : first);
+      if (when.endsWith('land')) clock.t += 100_000; // longer ago than a hash is kept, but it landed not long ago
+      const submitted = { submittedTransaction: { hash: sent, ticket } };
+      assert.equal((await verifySubmitted({ requirements: r, payload: submitted, sponsor: sponsor.address, node, now: clock.t })).isValid, true, 'on chain it is a good one');
+      assert.match((await s.call('/verify', x402(r, submitted))).invalidMessage ?? '', /already paid/, when);
+      const again = await s.call('/settle', x402(r, submitted));
+      assert.deepEqual([again.success, /already paid/.test(again.errorMessage)], [false, true], when);
+      const sentBack = await back(sent);
+      assert.deepEqual([sentBack.refunded, /already paid/.test(sentBack.error)], [false, true], when);
+      done?.();
+      assert.deepEqual([(await first).success, (await first).transaction], [true, sent], when);
+    }
+    final = slow = null;
+    const pays = async (hash) => (await s.call('/settle', x402(r, { submittedTransaction: { hash, ticket } }))).success, refunds = async (hash) => (await back(hash)).refunded;
+    // The node's answer takes long, and the transaction is used in the meantime: that one counts, also without an outcome.
+    for (const [use, lost] of [[pays, false], [refunds, false], [pays, true]]) {
+      sent = null;
+      reply = later();
+      const first = settle(4n);
+      await onChain(first);
+      const used = use(sent);
+      await (use === pays ? used : new Promise((ok) => setTimeout(ok, 50))); // the refund goes to the same node
+      const hash = sent;
+      if (lost) { final = Promise.reject(new Error('not final yet')); final.catch(() => {}); }
+      done();
+      const said = await first;
+      assert.deepEqual([await used, said.status, said.success ?? false, /already paid/.test(said.errorMessage)], [true, lost ? 500 : 200, false, !lost]);
+      final = null;
+      if (use === pays) assert.equal(await pays(hash), false);
+    }
+    // No outcome in time: the request got no answer, so the transaction can still pay for one, or be refunded.
+    reply = null;
+    for (const use of [pays, refunds]) {
+      sent = null;
+      final = Promise.reject(new Error('not final yet'));
+      final.catch(() => {});
+      assert.equal((await settle(4n)).status, 500);
+      final = null;
+      const hash = sent;
+      assert.deepEqual([await use(hash), await pays(hash)], [true, false]);
+    }
+  } finally { done?.(); await s.close(); }
 });
 
 test('the public hash alone buys nothing: a wrong ticket, another sponsor, another amount or seller, an old one', async () => {

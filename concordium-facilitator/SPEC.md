@@ -65,6 +65,10 @@ Stricter than the spec (it allows that):
   buyer can't use up the day for everyone.
 - **One at a time**: the same transaction is never being settled twice at once; a second submission fails at the
   node anyway (its nonce is used).
+- **One request per transaction**: whoever sent it, this facilitator or the buyer's wallet, it pays for one request, and one
+  that paid for a request isn't refunded. One that was sent here but got no outcome in time (`/settle` answers an error)
+  hasn't paid: when it lands after all, and its memo is that of a ticket, it can still be used as a submitted transaction,
+  once, or be refunded.
 
 ## Who is being paid (beyond the spec)
 
@@ -305,8 +309,8 @@ signs first:
 The hash is public once the transaction is on chain; the ticket is not (only its hash is in the memo), so only whoever
 asked for the transaction can pay with it. What changes for the buyer: the money moves when the wallet sends it,
 before the seller answers, so a buyer who wants the seller checked does that before asking. Used hashes are kept in
-memory, and a transaction that landed before the facilitator (re)started is refused, so none pays twice across a
-restart; the price is that a payment caught by a restart in those seconds gets no answer (the buyer keeps its receipt).
+memory, and a transaction that landed before the facilitator (re)started is refused, as it can't know whether that one
+paid already; the price is that a payment caught by a restart in those seconds gets no answer (the buyer keeps its receipt).
 
 ## Who pays the fees (beyond the spec): fee credit
 
