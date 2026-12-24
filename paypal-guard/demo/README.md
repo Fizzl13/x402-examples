@@ -1,6 +1,6 @@
-# Fizzl Guard for PayPal: the live demo
+# Fizzl Guard for PayPal: the demo
 
-**Live:** https://fizzl-paypal-demo.onrender.com · **Video:** https://youtu.be/7dteBBAZ6gI
+**Video:** https://youtu.be/7dteBBAZ6gI · It no longer runs online (since December 2026); start it yourself as below, or put it on Render.
 
 Fizzl Home is a pretend shop. Its AI support agent answers the inbox and acts in PayPal with [PayPal's Agent Toolkit](https://github.com/paypal/agent-toolkit). Between the agent and PayPal sits [fizzl-paypal-guard](..).
 
@@ -44,7 +44,7 @@ npm start              # http://localhost:8080, PayPal simulated in memory, fool
 | `OWNER_CODE` + `WALLET_SERVER_KEY` (+ `WALLET_SERVER_URL`) | Approvals in the owner's Telegram through the Fizzl wallet, for whoever starts the run with the owner code. |
 | `FIZZL_PASS` | A higher hourly limit for Fizzl's free prompt-injection check, which reads each email once (without it: 10 emails an hour). `INJECTION_CHECK=off` turns the check off. |
 
-At most 10 Claude runs and 30 fooled runs an hour, across all visitors. While nothing is running, the page shows the last run; after a restart, a real Claude run recorded on the live demo against the sandbox (`public/recorded.json`, marked as recorded).
+At most 10 Claude runs and 30 fooled runs an hour, across all visitors. While nothing is running, the page shows the last run; after a restart, a real Claude run recorded against the sandbox (`public/recorded.json`, marked as recorded).
 
 ## On Render
 

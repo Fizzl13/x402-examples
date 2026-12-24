@@ -13,7 +13,7 @@ It has the same 47 tools as PayPal's own MCP server (`@paypal/mcp`), under the s
 
 A blocked call returns `{ "blocked": true, "reasons": […], "message": "Not done (…)" }`, and the message tells the model not to try another way. The model can't talk its way past the guard: the checks use facts from PayPal and limits from you, never what the conversation says.
 
-Live demo of the guard (a support agent in the PayPal sandbox): **https://fizzl-paypal-demo.onrender.com**
+The guard at work (a support agent in the PayPal sandbox): [a 3-minute video](https://youtu.be/7dteBBAZ6gI) and [the demo's code](https://github.com/Fizzl13/x402-examples/tree/main/paypal-guard/demo).
 
 ## Set up
 
@@ -141,6 +141,6 @@ npm test                          # the MCP server with a pretend PayPal
 PAYPAL_SANDBOX_CLIENT_ID=… PAYPAL_SANDBOX_SECRET=… node test/sandbox.mjs   # against the PayPal sandbox
 ```
 
-GitHub Actions runs the sandbox check on every change ([paypal-sandbox.yml](https://github.com/Fizzl13/x402-examples/blob/main/.github/workflows/paypal-sandbox.yml)): two customers pay by card, then over MCP a $12 refund runs, a $300 refund waits for the owner and runs after Approve, and a second refund of a payment already refunded in full is stopped.
+GitHub Actions runs the sandbox check when it is started by hand ([paypal-sandbox.yml](https://github.com/Fizzl13/x402-examples/blob/main/.github/workflows/paypal-sandbox.yml)): two customers pay by card, then over MCP a $12 refund runs, a $300 refund waits for the owner and runs after Approve, and a second refund of a payment already refunded in full is stopped.
 
 MIT · [Fizzl](https://fizzl.eu)
