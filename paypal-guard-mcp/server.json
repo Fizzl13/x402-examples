@@ -9,7 +9,7 @@
     "source": "github",
     "subfolder": "paypal-guard-mcp"
   },
-  "websiteUrl": "https://fizzl-paypal-demo.onrender.com",
+  "websiteUrl": "https://fizzl.eu/guides/paypal-agent-toolkit-guard/",
   "packages": [
     {
       "registryType": "npm",

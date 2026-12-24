@@ -13,7 +13,7 @@ It has the same 47 tools as PayPal's own MCP server (`@paypal/mcp`), under the s
 
 A blocked call returns `{ "blocked": true, "reasons": […], "message": "Not done (…)" }`, and the message tells the model not to try another way. The model can't talk its way past the guard: the checks use facts from PayPal and limits from you, never what the conversation says.
 
-Live demo of the guard (a support agent in the PayPal sandbox): **https://fizzl-paypal-demo.onrender.com**
+The guard at work (a support agent in the PayPal sandbox): [a 3-minute video](https://youtu.be/7dteBBAZ6gI) and [the demo's code](https://github.com/Fizzl13/x402-examples/tree/main/paypal-guard/demo).
 
 ## Set up
 
