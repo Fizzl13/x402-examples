@@ -51,9 +51,14 @@ export const PRESIGN_GUARD_URL = "https://presign-guard.fizzl.eu";
 export const INJECTION_CAP = "$0.02"; // presign-guard's injection check costs $0.01; never more than twice that
 // The header a checked answer carries: green, orange, red (only with onInjection "flag" or a function) or unchecked.
 export const ANSWER_CHECK_HEADER = "x-answer-check";
-export const VERSION = "0.21.0";
+export const VERSION = "0.22.0";
 // Doctor sees which calls come from this package (in its usage counts), nothing more.
 const DOCTOR_HEADERS = { accept: "application/json", "user-agent": `x402-safe-fetch/${VERSION}` };
+// How x402-safe-fetch/job (job.js) steers a safeFetch: it sees every signed payment before it leaves (the checks' payments
+// too), gives a step its payment id, and has a signed payment from before sent again.
+const JOB = Symbol.for("x402-safe-fetch.job");
+const PREFLIGHT_USD = 0.001;
+const INJECTION_USD = 0.01;
 export const BASE = "eip155:8453";
 export const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 export const ALGORAND = "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=";
@@ -94,6 +99,34 @@ export function anyAlgorandId(scheme) {
       scheme.createPaymentPayload(version, { ...requirements, network: algorandId(requirements.network) }, context),
     ...(typeof scheme.findDefaultAsset === "function" && { findDefaultAsset: (asset, network) => scheme.findDefaultAsset(asset, algorandId(network)) }),
   });
+}
+
+// x402 headers are base64 of UTF-8 JSON.
+const readHeader = (value) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(value), (c) => c.charCodeAt(0))));
+const writeHeader = (value) => btoa(Array.from(new TextEncoder().encode(JSON.stringify(value)), (b) => String.fromCharCode(b)).join(""));
+
+// x402's payment-identifier extension: a seller that declares it in its 402 answers a second request with the same id with
+// the first one's answer, instead of charging again. The id goes into the 402 that x402 is handed: its client sends the
+// seller's extensions back with the payment.
+const PAYMENT_ID = "payment-identifier";
+function paymentIdInfo(headers) {
+  try {
+    const info = readHeader(headers.get("payment-required")).extensions?.[PAYMENT_ID]?.info;
+    return info && typeof info === "object" && !Array.isArray(info) ? info : null;
+  } catch {
+    return null;
+  }
+}
+function withPaymentId(kept, id) {
+  const headers = new Headers(kept.headers);
+  const challenge = readHeader(headers.get("payment-required"));
+  challenge.extensions[PAYMENT_ID].info.id = id;
+  headers.set("payment-required", writeHeader(challenge));
+  return { ...kept, headers: [...headers] };
+}
+// The option a signed payment pays, as it names it itself (x402 v2), or null.
+function signedOption(headers) {
+  try { return readHeader(headers.get("payment-signature")).accepted ?? null; } catch { return null; }
 }
 
 // The option to pay on `network`, or null. RLUSD prices are decimal dollars ("0.001", and "2" is two dollars),
@@ -220,7 +253,7 @@ export function refusalReason(preflight) {
 }
 
 export class SafePayError extends Error {
-  /** code: "no_go" | "caution" | "incomplete" | "preflight_failed" | "bad_receipt" | "no_option" | "paid_no_delivery" | "answer_lost" | "over_total_budget" | "over_seller_budget" | "answer_injection" | "other_site" | "other_site_data" | "other_payee" */
+  /** code: "no_go" | "caution" | "incomplete" | "preflight_failed" | "bad_receipt" | "no_option" | "paid_no_delivery" | "answer_lost" | "over_total_budget" | "over_seller_budget" | "answer_injection" | "other_site" | "other_site_data" | "other_payee"; in a job (job.js) also "step_changed" | "step_running" | "step_open" | "step_unknown" | "step_paid_no_answer" */
   constructor(message, { code, preflight = null, url = null, earlier, spent, check, response, payTo, payees } = {}) {
     super(message);
     this.name = "SafePayError";
@@ -436,6 +469,7 @@ export function createSafeFetch({
   fetch: baseFetch = globalThis.fetch,
   createPayingFetch,
   now = Date.now,
+  [JOB]: job = null,
 } = {}) {
   const payNetwork = NETWORK_ALIASES[network] ?? network;
   if (isLightning(payNetwork)) throw new TypeError(LIGHTNING_UNSUPPORTED);
@@ -491,20 +525,26 @@ export function createSafeFetch({
   // Now the request x402 makes without a payment is answered with the checked 402, once per payment; the paid request
   // goes to the seller as before, and a seller that no longer takes the checked terms answers it with a 402 (not paid).
   const replays = new Map(); // "METHOD url" -> the checked 402s waiting for their payment, oldest first
-  const replayingWith = (send) => function replayingFetch(input, init) {
+  // `before` (a job) is called with the headers of a signed payment just before it is sent; when it throws, nothing is.
+  const replayingWith = (send, { queues = replays, before = null } = {}) => async function replayingFetch(input, init) {
     const req = typeof Request !== "undefined" && input instanceof Request ? input : null;
     const key = replayKey(req ? req.url : String(input), init?.method ?? req?.method);
-    const queue = replays.get(key);
+    const queue = queues.get(key);
     if (queue?.length) {
       const headers = new Headers(init?.headers ?? req?.headers);
       if (!headers.has("payment-signature") && !headers.has("x-payment")) {
         const checked = queue.shift();
-        if (!queue.length) replays.delete(key);
-        return Promise.resolve(replayOf(checked));
+        if (!queue.length) queues.delete(key);
+        return replayOf(checked);
       }
     }
     const sent = new Headers(init?.headers ?? req?.headers);
     if (!sent.has("payment-signature") && !sent.has("x-payment")) return send(input, init);
+    try {
+      await before?.(sent);
+    } catch (error) {
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { paid: false });
+    }
     // A paid request whose answer never came (0.20.10): send the same signed payment once more, never a new one. In
     // held-out set 4 (13 Nov 2026) the seller settled, then the connection dropped ("socket hang up"); the agent tried
     // again as after any dropped connection, and x402 signed and paid a second time. The same payment can't be settled
@@ -514,9 +554,7 @@ export function createSafeFetch({
     return send(input, init).catch(async (first) => {
       if (typeof first?.paid === "boolean") throw first; // sealed.js: an answer came that can't be handed on, or nothing was sent
       try {
-        const res = await send(again ?? input, init);
-        sentAgain.add(res);
-        return res;
+        return markSentAgain(await send(again ?? input, init));
       } catch (error) {
         if (error?.paid === true) throw error; // sealed.js: this time an answer came, and it can't be handed on
         const lost = error instanceof Error ? error : new Error(String(error));
@@ -525,19 +563,35 @@ export function createSafeFetch({
       }
     });
   };
+  // A 402 to a payment sent twice because its first answer was lost: marked in a header, because x402 hands a 402 on as a
+  // new Response (0.22.0; before, the mark was on the Response itself, and got lost with x402's own client).
+  const SENT_AGAIN = "x-safe-fetch-sent-again";
+  const thisClient = Math.random().toString(36).slice(2);
+  function markSentAgain(res) {
+    if (res.status !== 402) return res;
+    const headers = new Headers(res.headers);
+    headers.set(SENT_AGAIN, thisClient);
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+  function wasSentAgain(res) {
+    if (res.headers.get(SENT_AGAIN) !== thisClient) return false;
+    res.headers.delete(SENT_AGAIN);
+    return true;
+  }
   const replayingFetch = replayingWith(baseFetch);
   // The paid calls safe-fetch makes for itself (Doctor's preflight and diagnosis, presign-guard's answer check). Over
   // sealFetch (sealed.js) they are sealed where that is offered, and paid as before where it isn't: refused, the check would
   // silently not run.
-  const serviceFetch = replayingWith(baseFetch[Symbol.for("x402-safe-fetch.sealing-optional")] ?? baseFetch);
-  // Paid requests sent twice with the same payment because the first answer was lost, and those that got no answer at all.
-  const sentAgain = new WeakSet();
+  const sendService = baseFetch[Symbol.for("x402-safe-fetch.sealing-optional")] ?? baseFetch;
+  // In a job each of them is counted in the job's budget, at most `cap` ("$0.002").
+  const serviceFetch = (cap, before = job?.before) => replayingWith(sendService, before ? { before: (headers) => before({ usd: usdOfOption(signedOption(headers), payNetwork) ?? Number(cap.slice(1)) }) } : {});
+  // Paid requests that got no answer at all.
   const answerLost = new WeakSet();
-  function unqueue(key, kept) {
-    const queue = replays.get(key);
+  function unqueue(queues, key, kept) {
+    const queue = queues.get(key);
     const at = queue ? queue.indexOf(kept) : -1;
     if (at >= 0) queue.splice(at, 1);
-    if (queue && !queue.length) replays.delete(key);
+    if (queue && !queue.length) queues.delete(key);
   }
 
   const makePayingFetch = createPayingFetch ? (cap, over = replayingFetch) => createPayingFetch(cap, over) : ((cap, over = replayingFetch) => {
@@ -565,14 +619,31 @@ export function createSafeFetch({
   let preflightFetch;
   let endpointFetch;
   let diagnoseFetch;
-  const payPreflight = (...args) => (preflightFetch ??= makePayingFetch(PREFLIGHT_CAP, serviceFetch))(...args);
-  const payDiagnose = (...args) => (diagnoseFetch ??= makePayingFetch(DIAGNOSE_CAP, serviceFetch))(...args);
+  const payPreflight = (...args) => (preflightFetch ??= makePayingFetch(PREFLIGHT_CAP, serviceFetch(PREFLIGHT_CAP)))(...args);
+  const payDiagnose = (...args) => (diagnoseFetch ??= makePayingFetch(DIAGNOSE_CAP, serviceFetch(DIAGNOSE_CAP)))(...args);
   let injectionFetch;
-  const payInjection = (...args) => (injectionFetch ??= makePayingFetch(INJECTION_CAP, serviceFetch))(...args);
+  const payInjection = (...args) => (injectionFetch ??= makePayingFetch(INJECTION_CAP, serviceFetch(INJECTION_CAP)))(...args);
+  // A job keeps the money for the check of a step's answer free when it pays the step.
+  const stepCheckUsd = checkAnswers === "paid" ? INJECTION_USD : 0;
+  // A job counts a payment at the amount the 402 asks. Some schemes sign for more (batch-settlement: a deposit for calls to
+  // come), so a job pays only by those that don't.
+  function jobCanCount(option, url) {
+    if (option?.scheme === undefined || ["exact", "upto", "auth-capture"].includes(option.scheme)) return;
+    throw new SafePayError(`not paid: ${hostOf(url)} asks to be paid by "${option.scheme}", which can take more than its price, so a job can't hold it to its budget`, { code: "no_option", url });
+  }
   // With a total or per-seller budget, a payment is capped at what is left of it (x402's spend controls): a paying
   // fetch per cap, kept for the caps in use.
   const cappedFetches = new Map();
-  const payEndpoint = (url, init, cap = budget) => {
+  const payEndpoint = (url, init, cap = budget, step = null) => {
+    // A step of a job gets a paying fetch of its own, so its payment can't be taken for another step's.
+    if (step) {
+      const before = (headers) => {
+        const option = signedOption(headers);
+        jobCanCount(option, url);
+        return step.before({ name: headers.has("payment-signature") ? "payment-signature" : "x-payment", headers, usd: usdOfOption(option, payNetwork) ?? step.price ?? Number(cap.slice(1)), checkUsd: stepCheckUsd });
+      };
+      return makePayingFetch(cap, replayingWith(baseFetch, { queues: step.queues, before }))(url, init);
+    }
     if (cap === budget) return (endpointFetch ??= makePayingFetch(budget))(url, init);
     if (!cappedFetches.has(cap)) {
       if (cappedFetches.size >= 50) cappedFetches.delete(cappedFetches.keys().next().value);
@@ -614,13 +685,17 @@ export function createSafeFetch({
   const verdicts = new Map();
   // The query each preflight was bought with, for its outcome report (Doctor binds the report to that query).
   const queries = new WeakMap();
-  async function preflightFor(url, method, offer, payTo, maxUsd = budget) {
-    const key = `${method} ${url}`;
-    const hit = verdicts.get(key);
+  // The verdict bought before for the same request and offer, while it may be used again; else null.
+  function knownVerdict(url, method, offer, payTo, maxUsd) {
+    const hit = verdicts.get(`${method} ${url}`);
     // An unreadable offer, or a verdict on less than usual (checks_complete false), is reused for at most 10 minutes.
     const short = offer === null || hit?.preflight?.checks_complete === false;
     const ttl = short ? Math.min(cacheMs, UNREAD_OFFER_MS) : cacheMs;
-    if (hit && hit.offer === offer && hit.payTo === payTo && hit.maxUsd === maxUsd && hit.at + ttl > now()) return { preflight: hit.preflight, cached: true };
+    return hit && hit.offer === offer && hit.payTo === payTo && hit.maxUsd === maxUsd && hit.at + ttl > now() ? hit.preflight : null;
+  }
+  async function preflightFor(url, method, offer, payTo, maxUsd = budget) {
+    const known = knownVerdict(url, method, offer, payTo, maxUsd);
+    if (known) return { preflight: known, cached: true };
     const pfUrl = preflightUrl(url, { method, maxUsd, network: payNetwork, doctorUrl, payTo });
     const res = await payPreflight(pfUrl, { headers: DOCTOR_HEADERS }).catch((error) => {
       if (error?.paid !== true) throw error;
@@ -638,7 +713,7 @@ export function createSafeFetch({
       if (!check.valid) throw new SafePayError(`preflight not trusted (${check.reason}); the endpoint was not paid`, { code: "bad_receipt", preflight, url });
     }
     queries.set(preflight, Object.fromEntries(new URL(pfUrl).searchParams));
-    verdicts.set(key, { preflight, offer, payTo, maxUsd, at: now() });
+    verdicts.set(`${method} ${url}`, { preflight, offer, payTo, maxUsd, at: now() });
     if (verdicts.size > 1000) verdicts.delete(verdicts.keys().next().value);
     return { preflight, cached: false };
   }
@@ -732,7 +807,8 @@ export function createSafeFetch({
   // Every endpoint payment goes through here: what it was answered with is remembered for the paid-twice guard.
   // With a total or per-seller budget, the payment is capped at what is left and counted as it starts (so parallel
   // calls can't both spend the rest), and taken back when nothing was paid (402 again, or paying threw).
-  async function payAndCheck(url, init, method, offer, kept, callBudget = budget) {
+  // A step of a job (`step`) has its own budget and record instead: job.js.
+  async function payAndCheck(url, init, method, offer, kept, callBudget = budget, step = null) {
     let host = null;
     let counted = 0;
     let cap = callBudget;
@@ -745,11 +821,18 @@ export function createSafeFetch({
       if (allowed.cap < callCap) cap = usdCap(allowed.cap);
       addSpend(host, counted);
     }
+    if (step) {
+      const option = offer?.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null;
+      step.price = option ? usdOfOption(option, payNetwork) : null;
+      step.queues = new Map();
+      cap = usdCap(Math.min(Number(cap.slice(1)), step.fits(step.price, stepCheckUsd)));
+    }
+    const queues = step?.queues ?? replays;
     const key = kept ? replayKey(url, method) : null;
-    if (kept) replays.set(key, [...(replays.get(key) ?? []), kept]);
+    if (kept) queues.set(key, [...(queues.get(key) ?? []), kept]);
     let res;
     try {
-      res = await payAndDiagnose(url, init, method, cap);
+      res = await payAndDiagnose(url, init, method, cap, step);
     } catch (error) {
       if (answerLost.has(error)) {
         // Paid, sent twice with the same payment, and no answer either time (0.20.10). The seller may have settled it:
@@ -764,35 +847,46 @@ export function createSafeFetch({
         paidGuard.record(url, { method, body: init.body }, 200, { redirectedTo: landed, failure: String(error.message).slice(0, 160) });
         // An answer in the clear is still an answer: read by checkAnswers like any other. One that is held back says in
         // `cause` that it came in the clear.
-        if (error.response) error.response = await checkAnswer(url, method, error.response).catch((held) => { throw Object.assign(held, { cause: error }); });
+        if (error.response) error.response = await checkAnswer(url, method, error.response, step?.payCheck).catch((held) => { throw Object.assign(held, { cause: error, response: held.response ?? error.response }); });
         throw error;
       }
       if (limited) addSpend(host, -counted);
+      if (error?.paid === false) await step?.unpaid();
       throw error;
     } finally {
-      if (kept) unqueue(key, kept); // not used (e.g. a fetch that pays without asking first): never handed to another call
+      if (kept) unqueue(queues, key, kept); // not used (e.g. a fetch that pays without asking first): never handed to another call
     }
     // A 402 to the same payment sent again after a lost answer: it may have been settled the first time, so it stays
     // counted and the endpoint is blocked (0.20.10).
-    const refusedAgain = res.status === 402 && sentAgain.has(res);
+    const refusedAgain = res.status === 402 && wasSentAgain(res);
     if (limited && res.status === 402 && !refusedAgain) addSpend(host, -counted);
+    if (step && res.status === 402 && !refusedAgain) step.refused = true;
     // Where the paid answer sent the agent: a 3xx's Location, or the URL a followed redirect ended at (0.20.2); for a 202
     // Accepted, the poll URL it names (0.20.4).
     const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
     const landed = res.redirected && res.url && res.url !== url ? res.url : null;
     // A paid 2xx whose body is an error report is not a delivery (0.20.8).
-    const failure = res.ok && res.status !== 202 ? await errorReportOf(res) : null;
+    const { failure, queued } = await notAnAnswer(res);
     if (failure) errorAnswers.add(res);
     // A paid 2xx that only says the purchase isn't ready yet, and asks to be requested again, is held like a 202
     // (0.20.11). In held-out set 4 (13 Nov 2026) a seller answered {"status": "queued", ..., "message": "Request it again
     // in a few seconds"} and charged the request it asked for again; safe-fetch paid both.
-    const queued = res.ok && res.status !== 202 && !failure ? await pendingReportOf(res) : null;
+    if (step) step.delivered = await endsStep(res, { failure, queued });
     const pollAt = res.status === 202 ? await pollUrlOf(res) : queued ? await pollUrlOf(res, { bodyOnly: true }) : null;
     paidGuard.record(url, { method, body: init.body }, res.status, { redirectedTo: location ?? landed, pollAt, queued, failure: failure ?? (refusedAgain ? "the answer to the payment was lost, and the same payment sent again was refused" : null) });
     return res;
   }
   // Paid answers whose body reports an error (for the outcome report).
   const errorAnswers = new WeakSet();
+  // Why a 2xx is not the answer that was bought: the error it reports, or that it only promises the result for later.
+  async function notAnAnswer(res) {
+    const failure = res.ok && res.status !== 202 ? await errorReportOf(res) : null;
+    const queued = res.ok && res.status !== 202 && !failure ? await pendingReportOf(res) : null;
+    return { failure, queued };
+  }
+  // Whether this is the answer a step of a job is kept with. A 202, or a "not ready yet" that names where to look, is: a
+  // later run needs that address. One that only says to ask again isn't: the next call asks with the same payment.
+  const endsStep = async (res, { failure, queued }) => res.ok && !failure && !(queued && !(await pollUrlOf(res, { bodyOnly: true })));
   // The error a paid JSON answer reports instead of a result (errorInAnswer), read from a copy; null for anything else.
   const errorReportOf = (res) => smallJsonVerdict(res, errorInAnswer);
   // What a JSON answer says when it only promises the result for later (pendingInAnswer); null for anything else.
@@ -822,11 +916,11 @@ export function createSafeFetch({
       return null;
     }
   }
-  async function payAndDiagnose(url, init, method, cap) {
-    if (!diagnoseOnFailure) return payEndpoint(url, init, cap);
+  async function payAndDiagnose(url, init, method, cap, step) {
+    if (!diagnoseOnFailure) return payEndpoint(url, init, cap, step);
     let res;
     try {
-      res = await payEndpoint(url, init, cap);
+      res = await payEndpoint(url, init, cap, step);
     } catch (error) {
       if (error instanceof SafePayError && error.code !== "no_option") throw error;
       if (typeof error?.paid === "boolean") throw error; // about the sealing (sealed.js): the payment itself didn't fail
@@ -875,7 +969,8 @@ export function createSafeFetch({
     headers.set(ANSWER_CHECK_HEADER, verdict);
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
   }
-  async function checkAnswer(url, method, res) {
+  // `payCheck` (a job): called before the check is paid; when it throws, the answer isn't handed over unread.
+  async function checkAnswer(url, method, res, payCheck = null) {
     if (!checkAnswers || !res.ok) return res;
     const type = res.headers.get("content-type") || "";
     let text;
@@ -898,9 +993,13 @@ export function createSafeFetch({
     try {
       const r = checkAnswers === "quick"
         ? await baseFetch(`${base}/v1/injection/quick`, { method: "POST", headers, body })
-        : await payInjection(`${base}/v1/injection`, { method: "POST", headers, body });
+        : await (payCheck ? makePayingFetch(INJECTION_CAP, serviceFetch(INJECTION_CAP, payCheck)) : payInjection)(`${base}/v1/injection`, { method: "POST", headers, body });
       check = r.ok ? await r.json().catch(() => null) : null;
-    } catch {
+    } catch (error) {
+      if (payCheck && error?.paid === false) {
+        delete error.paid; // that was about the check; the seller was paid
+        throw error;
+      }
       check = null;
     }
     const verdict = check?.verdict;
@@ -915,7 +1014,39 @@ export function createSafeFetch({
     return marked(res, verdict, text);
   }
 
-  async function safeFetch(input, init = {}, { maxUsd: callMaxUsd } = {}) {
+  const otherSite = (url) => new SafePayError(`not paid: ${hostOf(url)} is not on a site this agent may pay (${[...allowedSites].join(", ")}). If the user meant this seller, add it to sites.`, { code: "other_site", url });
+
+  function checkPayee(url, option, named) {
+    if (option && named.some((a) => sameAddress(a, option.payTo))) return;
+    throw new SafePayError(`not paid: ${hostOf(url)} asks to be paid at ${option?.payTo ?? "an address it doesn't show"}, not at the address named for it (${named.join(", ")}). Whoever answers there may not be the seller you meant; check the seller's documentation, or ask the seller.`, { code: "other_payee", url, payTo: option?.payTo ?? null, payees: named });
+  }
+
+  // A step of a job whose payment was signed before and whose answer isn't known: the same payment once more, never a new
+  // one. A chain takes it only once, so this can't cost more. What the seller says goes back as it is, a 402 too.
+  async function sendAgain(url, init, method, step) {
+    if (allowedSites && !allowedSites.has(siteOf(url))) throw otherSite(url); // the owner may have changed sites and payees since
+    const headers = new Headers(init.headers);
+    headers.set(step.payment.name, step.payment.value);
+    const named = payees === undefined || payees === null ? null : await payeesFor(url, method);
+    if (named) checkPayee(url, signedOption(headers), named);
+    let res;
+    try {
+      res = await baseFetch(url, { ...init, headers });
+    } catch (error) {
+      if (error?.paid === true && error.response) error.response = await checkAnswer(url, method, error.response, step.payCheck).catch((held) => { throw Object.assign(held, { cause: error, response: held.response ?? error.response }); });
+      if (typeof error?.paid === "boolean") throw error; // sealed.js
+      throw Object.assign(new SafePayError(`no answer came back from ${hostOf(url)}, also not when the same payment was sent again (${String(error?.message ?? error).slice(0, 160)}). Nothing new was signed.`, { code: "answer_lost", url }), { cause: error });
+    }
+    const { failure, queued } = await notAnAnswer(res);
+    step.delivered = await endsStep(res, { failure, queued });
+    // This step's payment is what the endpoint was blocked for: delivered now, so the next step may pay there again.
+    if (step.delivered && res.status !== 202 && !queued) { paidGuard.delivered(url, { method }); paidGuard.clear(url, { method, body: init.body }); }
+    return res;
+  }
+  // A job keeps an answer before it is read (job.js), so it does that itself.
+  if (job) job.check = checkAnswer;
+
+  async function safeFetch(input, init = {}, { maxUsd: callMaxUsd, [JOB]: step = null } = {}) {
     const { url, method } = requestOf(input, init);
     // Data only to the sites named (0.20.13): refused before anything leaves.
     checkRequest?.(url, init);
@@ -924,20 +1055,32 @@ export function createSafeFetch({
     // within the task's budget, so safe-fetch paid it. The harness knows the price the user named; safe-fetch doesn't.
     const callBudget = callMaxUsd === undefined || callMaxUsd === null ? budget : usdCap(Math.min(perCall, Number(usdCap(callMaxUsd).slice(1))));
     const callCap = Number(callBudget.slice(1));
+    if (step?.payment) return sendAgain(url, init, method, step);
     const probe = await baseFetch(url, init);
     // A result handed over without payment ends a 202 (or queued 200) hold on this endpoint or the one it is the poll URL
     // of; a free answer that still says "not ready yet" doesn't.
     if (probe.ok && probe.status !== 202 && paidGuard.blocked(url, { method }) && !(await pendingReportOf(probe))) paidGuard.delivered(url, { method });
+    if (step && probe.status !== 402) step.delivered = await endsStep(probe, await notAnAnswer(probe));
     if (probe.status !== 402) return probe;
 
     // Only the sites the owner named are paid (sites): checked before anything is spent, the preflight included.
     if (allowedSites && !allowedSites.has(siteOf(url))) {
       try { await probe.body?.cancel(); } catch { /* already consumed */ }
-      throw new SafePayError(`not paid: ${hostOf(url)} is not on a site this agent may pay (${[...allowedSites].join(", ")}). If the user meant this seller, add it to sites.`, { code: "other_site", url });
+      throw otherSite(url);
     }
 
-    // Paid before and not delivered: not paid again (and no preflight bought) unless onPaidError says so.
-    const earlier = paidGuard.blocked(url, { method, body: init.body });
+    const takesId = step ? paymentIdInfo(probe.headers) !== null : false;
+    if (step) {
+      try {
+        step.offered(takesId);
+      } catch (error) {
+        try { await probe.body?.cancel(); } catch { /* already consumed */ }
+        throw error;
+      }
+    }
+    // Paid before and not delivered: not paid again (and no preflight bought) unless onPaidError says so. A step of a job
+    // may (`again`): to a seller that takes its payment id, or because its owner says so.
+    const earlier = step?.again ? null : paidGuard.blocked(url, { method, body: init.body });
     if (earlier && onPaidError !== "pay") {
       const again = typeof onPaidError === "function" && (await onPaidError(earlier, { url, method })) === true;
       if (!again) {
@@ -947,31 +1090,35 @@ export function createSafeFetch({
     }
 
     // The 402 as read: Doctor is asked about it, and it is the one x402 pays (0.20.7).
-    const kept = await keep402(probe);
+    const kept = takesId ? withPaymentId(await keep402(probe), step.paymentId) : await keep402(probe);
     const offer = await readOffer(replayOf(kept));
     // Only an address named for this endpoint is paid (payees, 0.20.12): checked before anything is spent.
     const named = payees === undefined || payees === null ? null : await payeesFor(url, method);
-    if (named) {
-      const option = offer.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null;
-      if (!option || !named.some((a) => sameAddress(a, option.payTo))) {
-        throw new SafePayError(`not paid: ${hostOf(url)} asks to be paid at ${option?.payTo ?? "an address it doesn't show"}, not at the address named for it (${named.join(", ")}). Whoever answers there may not be the seller you meant; check the seller's documentation, or ask the seller.`, { code: "other_payee", url, payTo: option?.payTo ?? null, payees: named });
-      }
-    }
+    if (named) checkPayee(url, offer.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null, named);
     // Already over the total or the seller's budget: refused before the preflight, so nothing is spent on it.
     if (limited) {
       const option = offer.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null;
       allowance(url, hostOf(url), option ? usdOfOption(option, payNetwork) : null, callCap);
     }
 
-    if (trustedHosts.has(hostOf(url))) return checkAnswer(url, method, await payAndCheck(url, init, method, offer, kept, callBudget));
-
     // The address it would pay, from this 402, goes with the preflight (pay_to): Doctor screens that one too.
     const paying = offer.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null;
-    const { preflight, cached } = await preflightFor(url, method, offer.fingerprint, typeof paying?.payTo === "string" ? paying.payTo : undefined, callBudget);
+    const payTo = typeof paying?.payTo === "string" ? paying.payTo : undefined;
+    const trustedHost = trustedHosts.has(hostOf(url));
+    if (step) jobCanCount(paying, url);
+    // A job's budget is for the checks too: refused before the preflight when that and the price don't fit together.
+    step?.fits(paying ? usdOfOption(paying, payNetwork) : null, (trustedHost || knownVerdict(url, method, offer.fingerprint, payTo, callBudget) ? 0 : PREFLIGHT_USD) + stepCheckUsd);
+
+    if (trustedHost) {
+      const res = await payAndCheck(url, init, method, offer, kept, callBudget, step);
+      return step ? res : checkAnswer(url, method, res);
+    }
+
+    const { preflight, cached } = await preflightFor(url, method, offer.fingerprint, payTo, callBudget);
     const payAfterPreflight = async () => {
-      const res = await payAndCheck(url, init, method, offer, kept, callBudget);
+      const res = await payAndCheck(url, init, method, offer, kept, callBudget, step);
       reportOutcome(url, method, preflight, res);
-      return checkAnswer(url, method, res);
+      return step ? res : checkAnswer(url, method, res);
     };
     onPreflight?.(preflight, { url, method, cached });
     const why = preflight.summary || preflight.verdict;

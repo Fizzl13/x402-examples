@@ -1,6 +1,6 @@
 {
   "name": "x402-safe-fetch",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "A fetch for AI agents that checks an unknown x402 endpoint ($0.001 x402 Doctor preflight) before paying it, and never pays above your budget.",
   "type": "module",
   "bin": {
@@ -22,6 +22,10 @@
     "./sealed": {
       "types": "./sealed.d.ts",
       "default": "./sealed.js"
+    },
+    "./job": {
+      "types": "./job.d.ts",
+      "default": "./job.js"
     }
   },
   "main": "./index.js",
@@ -37,6 +41,8 @@
     "wdk.d.ts",
     "sealed.js",
     "sealed.d.ts",
+    "job.js",
+    "job.d.ts",
     "index.d.ts",
     "hook.d.ts",
     "README.md",
