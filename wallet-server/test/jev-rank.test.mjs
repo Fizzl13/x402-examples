@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRanker } from "../src/jev-rank.js";
-import { createCatalog } from "../src/catalog.js";
+import { createCatalog, xIsTwitter } from "../src/catalog.js";
 
 const quiet = { warn() {} };
 const jev = (scoreOf, status = 200) => {
@@ -131,4 +131,42 @@ test("catalog.search: best-sort with words uses the ranker; cheap-sort does not"
   assert.equal(best.results[0].relevance, 1);
   const cheap = await catalog.search("token", { sort: "cheap" });
   assert.deepEqual(cheap.results.map((r) => r.host), ["a.test", "b.test"]);
+});
+
+test("catalog.search: X as the social network finds the listings that say Twitter, and is judged as such", async () => {
+  const usdc = (amount) => ({ scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount, payTo: "0x1111111111111111111111111111111111111111" });
+  const catalogItems = [
+    { resource: "https://substack.test/list", description: "Get a publication's posts, newest first, or search them by keyword", accepts: [usdc("4000")] },
+    { resource: "https://birds.test/find", description: "Find tweets on Twitter by keyword", accepts: [usdc("5000")] },
+  ];
+  const j = jev((d) => (d.includes("Twitter") ? 3 : 1));
+  const catalog = createCatalog({ url: "https://catalog.test/d", fetch: async () => Response.json({ items: catalogItems }), ranker: createRanker({ apiKey: "k", fetch: j.fetch, log: quiet }) });
+  const out = await catalog.search("latest posts on X");
+  assert.deepEqual(out.results.map((r) => r.host), ["birds.test", "substack.test"]);
+  assert.equal(out.query, "latest posts on X", "the answer names the question as it was asked");
+  assert.equal(j.calls[0].body.state.query, "latest posts on X (Twitter)");
+  // Another X finds what it found before.
+  assert.deepEqual((await catalog.search("latest posts on X Layer")).results.map((r) => r.host), ["substack.test"]);
+});
+
+test("xIsTwitter: only an X that is the social network", () => {
+  const same = (q) => assert.equal(xIsTwitter(q), q);
+  const is = (q, to) => assert.equal(xIsTwitter(q), to);
+  is("search recent posts on X", "search recent posts on X (Twitter)");
+  is("what do people say on x about bitcoin?", "what do people say on X (Twitter) about bitcoin?");
+  is("posts from X, newest first", "posts from X (Twitter), newest first");
+  is("latest news on X.", "latest news on X (Twitter).");
+  is("posts on x.com about Solana", "posts on X (Twitter) about Solana");
+  is("berichten op X over bitcoin", "berichten op X (Twitter) over bitcoin");
+  is("posts on X and Reddit", "posts on X (Twitter) and Reddit");
+  is("X profile of a user", "X (Twitter) profile of a user");
+  is("get x followers", "get X (Twitter) followers");
+  is("search X for posts about bitcoin", "search X (Twitter) for posts about bitcoin");
+  is("latest posts from x.com/elonmusk", "latest posts from X (Twitter)/elonmusk");
+  is("posts on X/Reddit about AI", "posts on X (Twitter)/Reddit about AI");
+  is("X-posts over bitcoin", "X (Twitter)-posts over bitcoin");
+  is("trending on X 24h", "trending on X (Twitter) 24h");
+  is("X sentiment for SOL", "X (Twitter) sentiment for SOL");
+  for (const q of ["search tweets on X", "posts on X (Twitter)", "USDC balance on X Layer", "distance from x to y", "derivative of f on x = 3", "tokens on x402", "is x.com up", "afstand van x naar y", "distance from x to z", "slope on x/y", "Gen X trends", "Malcolm X profile", "news on X Games", "search x.com", "labels on x-rays", "solve 2x + 3", "gene on X chromosome", "10 x 5", "SpaceX posts", "", "weather in London"]) same(q);
+  assert.equal(xIsTwitter(undefined), "");
 });
