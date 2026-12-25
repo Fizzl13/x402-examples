@@ -1,8 +1,8 @@
 // Search ranked by meaning: TypeSafe's Jev scores how well each of the best keyword matches answers what
 // the person or agent asked ("is this token safe?" puts a token checker first even when its description
 // says "honeypot", not "safe"). One request for up to 40 candidates; answers cached per query for 10 minutes.
-// Off without TYPESAFE_API_KEY. A lost connection, no answer in time, a 429 or a 5xx gets up to two more tries, all of it
-// within totalMs; then the keyword order stays, without a relevance. (On 24 Dec 2026 three of ten searches in one second
+// Off without TYPESAFE_API_KEY. A lost connection, no (readable) answer in time, a 429 or a 5xx gets up to two more tries, all
+// of it within totalMs; then the keyword order stays, without a relevance. (On 24 Dec 2026 three of ten searches in one second
 // lost their connection, and one of those three put the wrong service first.)
 const API = "https://api.typesafe.ai/v1/systemone";
 const LEVELS = [
@@ -70,7 +70,8 @@ export function createRanker({ apiKey = process.env.TYPESAFE_API_KEY, fetch: fet
       const scores = head.map((_, i) => (typeof answers[`c${i}`]?.score === "number" ? answers[`c${i}`].score : null));
       if (scores.every((s) => s === null)) return results;
       hit = { at: now(), scores };
-      cache.set(key, hit);
+      // With a score missing the next search asks again.
+      if (scores.every((s) => s !== null)) cache.set(key, hit);
       if (cache.size > 300) cache.delete(cache.keys().next().value);
     }
     const order = head.map((r, i) => ({ r, i, s: hit.scores[i] ?? -1 })).sort((a, b) => b.s - a.s || a.i - b.i);

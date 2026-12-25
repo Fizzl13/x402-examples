@@ -95,6 +95,23 @@ test("ranker: all tries together stay within the time a search may take", async 
   assert.ok(at - start <= 6000);
 });
 
+test("ranker: a missing score is asked for again at the next search, a complete answer is kept", async () => {
+  let whole = false, n = 0;
+  const j = jev((d) => (d.startsWith("Honeypot") ? 3 : 0));
+  const fetch = async (url, init) => {
+    n++;
+    const body = await (await j.fetch(url, init)).json();
+    if (!whole) delete body.answers.c1;
+    return Response.json(body);
+  };
+  const r = createRanker({ apiKey: "k", fetch, log: quiet });
+  assert.deepEqual((await r.rank("safe token", items)).map((x) => [x.host, x.relevance]), [["a.test", 0], ["c.test", 0], ["b.test", null]]);
+  whole = true;
+  assert.equal((await r.rank("safe token", items))[0].relevance, 1);
+  await r.rank("safe token", items);
+  assert.equal(n, 2);
+});
+
 test("ranker: a single match is judged too, so it can be told that it isn't what was asked", async () => {
   const r = createRanker({ apiKey: "k", fetch: jev(() => 0).fetch, log: quiet });
   assert.deepEqual((await r.rank("weather in London", items.slice(0, 1))).map((x) => [x.host, x.relevance]), [["a.test", 0]]);
