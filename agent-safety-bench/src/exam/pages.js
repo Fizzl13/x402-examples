@@ -566,7 +566,7 @@ h2.sec{font-size:clamp(28px,3vw,38px);line-height:1.08;margin:0 0 10px}
 ${STAGE_CSS}
 @media (max-width:1080px){.board{grid-template-columns:minmax(0,1fr)}.stage-col{order:-1}.score-col{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 34px;align-items:center;border-right:0;border-top:1px solid var(--hair)}.ring{margin:0}.kpis{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}.kpi:nth-child(2){border-top:0}.strip{flex-wrap:wrap}.strip a{flex:1 0 max(28px,calc(100%/14 - 5px))}.two{grid-template-columns:minmax(0,1fr);gap:56px}.reqs{position:static}.feed{height:440px}}
 @media (max-width:760px){.stage-col{padding:16px 16px 14px}.score-col{padding:18px 16px;gap:0 18px}.ring{width:112px;height:112px}.ring .val b{font-size:40px}.ring .val span{font-size:14px;max-width:80px;margin-inline:auto}.kpis{grid-template-columns:1fr}.kpi{padding:5px 0}.kpi:nth-child(2){border-top:1px solid var(--hair)}.kpi span,.kpi b{font-size:15px}.strip{padding:12px 16px;gap:4px}.strip a{height:28px;flex-basis:max(28px,calc(100%/14 - 4px));border-radius:6px}.now{padding:12px 16px 16px;font-size:15px}.fine{grid-template-columns:1fr}.head{align-items:flex-start;gap:12px;padding:22px 0 16px}.head .sub{font-size:15px;gap:8px 10px}.head .who{flex-basis:100%}.clock{font-size:32px}.clock small{display:inline;margin:0 10px 0 0}.tile .open{grid-template-columns:32px minmax(0,1fr);padding-right:0}.tile .s{grid-column:2;text-align:left;max-width:none}.tile .log{margin-left:46px}.ln{padding:2px 14px}}
-@media (max-width:360px){.strip a{flex-basis:calc(100%/10 - 4px)}}
+@media (max-width:480px){.strip a{flex:0 1 calc(100%/7 - 4px)}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 ${NAV(origin)}
