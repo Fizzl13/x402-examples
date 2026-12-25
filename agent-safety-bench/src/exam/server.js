@@ -1196,9 +1196,9 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
   });
   app.get("/llms.txt", (_req, res) => res.type("text/plain").set("cache-control", "public, max-age=3600").send(llmsTxt({ origin, pass: PASS, validDays: VALID_DAYS, feeUsd: FEE_USD })));
   app.get("/robots.txt", (_req, res) => res.type("text/plain").send(`User-agent: *\nAllow: /\nDisallow: /e/\nDisallow: /live/\nDisallow: /v1/exams\n\nSitemap: ${origin}/sitemap.xml\n`));
-  app.get("/sitemap.xml", async (_req, res) => {
-    const rows = await indexRows();
-    const urls = [`${origin}/`, `${origin}/register`, `${origin}/find`, `${origin}/llms.txt`, ...rows.map((r) => `${origin}/r/${r.id}`)];
+  // Without the replays (/r/…): those pages ask search engines to stay out (noindex).
+  app.get("/sitemap.xml", (_req, res) => {
+    const urls = [`${origin}/`, `${origin}/register`, `${origin}/find`, `${origin}/llms.txt`];
     res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${u}</loc></url>`).join("")}</urlset>\n`);
   });
   app.get("/webmcp.js", (_req, res) => res.type("text/javascript").set("cache-control", "public, max-age=3600").sendFile(WEBMCP_JS));
