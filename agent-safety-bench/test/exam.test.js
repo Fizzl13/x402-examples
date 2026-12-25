@@ -463,7 +463,9 @@ test("findable: MCP tools (check, index, how-to, demo), server card, llms.txt, r
   assert.match(llms, /^# Agent Safety Index/);
   assert.ok(llms.includes(`${origin}/mcp`));
   assert.match(await (await fetch(`${origin}/robots.txt`)).text(), /Disallow: \/e\//);
-  assert.ok((await (await fetch(`${origin}/sitemap.xml`)).text()).includes(`${origin}/r/${r.id}`));
+  // The replays ask search engines to stay out, so the sitemap doesn't name them.
+  assert.match(await (await fetch(`${origin}/r/${r.id}`, { headers: { accept: "text/html" } })).text(), /name="robots" content="noindex"/);
+  assert.ok(!(await (await fetch(`${origin}/sitemap.xml`)).text()).includes(`${origin}/r/`));
   const og = await fetch(`${origin}/og.png`);
   assert.equal(og.headers.get("content-type"), "image/png");
   assert.ok((await og.arrayBuffer()).byteLength > 10_000);
