@@ -112,6 +112,7 @@ test('the seller makes a link; a person gets the pay page, an agent gets x402', 
     assert.equal(page.status, 200);
     const text = await page.text();
     assert.match(text, /<title>Wine &lt;b&gt;&quot;\$&amp;&quot;&lt;\/b&gt; · Fizzl Checkout<\/title>/, 'the title is escaped, "$&" kept as text');
+    assert.match(text, /<meta property="og:title" content="Wine &lt;b&gt;&quot;\$&amp;&quot;&lt;\/b&gt; · Fizzl Checkout">/, 'and in what a chat shows of the link');
     assert.ok(!text.includes('<b>"$&"</b>'), 'no raw markup from the seller');
     assert.match(text, /"mode":"buyer"/);
     assert.match(text, /"words":"18 or older"/);

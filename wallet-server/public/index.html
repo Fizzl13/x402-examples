@@ -1298,7 +1298,9 @@ footer { font-size: 14px; line-height: 1.9; }
     const target = a && a.getAttribute("href").length > 1 && !a.getAttribute("href").startsWith("#/") ? document.querySelector(a.getAttribute("href")) : null;
     if (target && target.closest("#app")) { e.preventDefault(); reveal(target); setTimeout(() => scrollTo(target), 30); }
   });
-  const fromHash = () => { const h = location.hash.replace(/^#\/?/, ""); showTab(TABS.includes(h) ? h : document.getElementById(h)?.closest("section[data-tab]")?.dataset.tab ?? "overview", { push: false }); };
+  // /#how is the menu's "How it works". Signed in, that part of the page is gone: open the same words on the Agents tab.
+  function howItWorks() { const box = $("#howto"); box.open = true; reveal(box); setTimeout(() => scrollTo(box), 30); }
+  const fromHash = () => { const h = location.hash.replace(/^#\/?/, ""); if (h === "how" && !$("#app").hidden) return howItWorks(); showTab(TABS.includes(h) ? h : document.getElementById(h)?.closest("section[data-tab]")?.dataset.tab ?? "overview", { push: false }); };
   fromHash();
   window.addEventListener("hashchange", fromHash);
 
@@ -2873,7 +2875,9 @@ footer { font-size: 14px; line-height: 1.9; }
     clearInterval(devPoll);
     configAsked = null; // the ways in may have changed by the next sign-out
     linkPrompt();
+    const first = $("#app").hidden;
     $("#loginView").hidden = true; $("#app").hidden = false; $("#logout").hidden = false; $("#addAgentTop").hidden = false;
+    if (first && location.hash === "#how") setTimeout(howItWorks, 0); // from another page's menu; once the agents are drawn
     api("GET", "/api/me").then((m) => { me = m; renderAccount(); }, () => {});
     refresh(); clearInterval(timer); timer = setInterval(refresh, 4000);
     loadCats();

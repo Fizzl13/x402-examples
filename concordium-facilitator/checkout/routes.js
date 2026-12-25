@@ -58,7 +58,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
   // Replacer functions, so a "$&" in a seller's title stays text.
   const page = (mode, data) => PAGE
     .replace('__CHECKOUT__', () => JSON.stringify({ mode, net, network, walletConnect: wc, ...data }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'))
-    .replace('__TITLE__', () => esc(data.title ? `${data.title} · Fizzl Checkout` : 'Fizzl Checkout'));
+    .replaceAll('__TITLE__', () => esc(data.title ? `${data.title} · Fizzl Checkout` : 'Fizzl Checkout'));
   let paid = { at: 0, list: [] };
   // The payments each link took through this facilitator since it started (GET /checkout/status), for the till: it
   // shows "Paid" for exactly the sale on screen. In memory only; the chain (GET /checkout/payments) is the record.
