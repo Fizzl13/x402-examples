@@ -3,7 +3,7 @@
 // it already sold under an id.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -207,17 +207,31 @@ test("a hook of the owner's that lets x402 pay a second time: both payments are 
   const job = jobOf(w, { register, trusted: ["ids.seller.example"] });
   assert.equal((await job.step("a", URL_A)).status, 200);
   assert.deepEqual([new Set(w.log.paid).size, (await job.report()).spentUsd], [2, 0.04]);
+  // No room for the second one: the first was sent, so it stays counted, and nothing is ever released for another.
   const w2 = world({ on: () => w2.refuse(URL_A, { ids: true, error: "payment refused" }) });
-  await assert.rejects(jobOf(w2, { register, trusted: ["ids.seller.example"], maxTotalUsd: 0.03 }).step("a", URL_A), code("over_total_budget"));
-  assert.equal(w2.log.paid.length, 1);
+  const small = { store: memoryStore(), register, trusted: ["ids.seller.example"], maxTotalUsd: 0.03 };
+  await assert.rejects(jobOf(w2, small).step("a", URL_A), code("over_total_budget"));
+  for (let run = 0; run < 3; run += 1) await jobOf(w2, small).step("a", URL_A).catch(() => {});
+  const { spentUsd, steps } = await jobOf(w2, small).report();
+  assert.deepEqual([new Set(w2.log.paid).size, spentUsd, steps.a.state], [1, 0.02, "open"]);
+  // A second one that isn't sent after all: back to the first, which is still open.
+  const w3 = world({ on: (n) => (n === 1 ? w3.refuse(URL_A, { ids: true, error: "payment refused" }) : Object.assign(new Error("not sealed"), { paid: false })) });
+  const third = { store: memoryStore(), register, trusted: ["ids.seller.example"] };
+  await assert.rejects(jobOf(w3, third).step("a", URL_A), /not sealed/);
+  assert.equal((await jobOf(w3, third).report()).spentUsd, 0.02);
+  w3.on = undefined;
+  assert.equal((await jobOf(w3, third).step("a", URL_A)).status, 200);
+  assert.deepEqual([w3.log.paid[2] === w3.log.paid[0], w3.log.settled.length], [true, 1]);
 });
 
-test("the owner took the seller off the sites: the old payment isn't sent there any more either", async () => {
+test("the owner took the seller off the sites or the payees: the old payment isn't sent there any more either", async () => {
   const w = world();
   const store = memoryStore();
   await firstRunEnds(w, store, URL_A);
   await assert.rejects(jobOf(w, { store, sites: ["elsewhere.example"] }).step("a", URL_A), code("other_site"));
+  await assert.rejects(jobOf(w, { store, payees: ["0x2222222222222222222222222222222222222222"] }).step("a", URL_A), code("other_payee"));
   assert.equal(w.log.paid.length, 1);
+  assert.equal((await jobOf(w, { store, payees: ["0x1111111111111111111111111111111111111111"] }).step("a", URL_A)).status, 200);
 });
 
 test("without payment ids nobody knows whether the old payment was taken: the owner decides", async () => {
@@ -248,6 +262,56 @@ test("the chain has the old payment and the seller doesn't give its answer: paid
     assert.equal(new Set(w.log.paid).size, 1, `${url}: nothing new was signed`);
     assert.equal((await job.step("a", url, {}, { again: true })).status, 200);
     if (url === URL_A) assert.equal(new Set(w.log.ids).size, 2, "the old id was used up, so a new one");
+  }
+});
+
+test("\"used\" is seen where a seller says it, and a payment that failed on the chain isn't followed by another one", async () => {
+  const settling = (errorReason) => new Response("{}", { status: 402, headers: { "payment-response": encode({ success: false, errorReason, transaction: "", network: BASE }) } });
+  const says = [
+    ...["invalid_exact_evm_nonce_already_used", "duplicate_settlement"].map((r) => ["step_paid_no_answer", settling(r)]),
+    ["step_unknown", settling("invalid_exact_evm_transaction_failed")],
+    ...["authorization is used or canceled", "This transaction has already been processed", "invalid_exact_xrpl_payload_sequence_not_current"].map((error) => ["step_paid_no_answer", world().refuse(URL_A, { ids: true, error })]),
+  ];
+  for (const [expected, answer] of says) {
+    const w = world();
+    const store = memoryStore();
+    await firstRunEnds(w, store, URL_A);
+    w.on = () => answer;
+    await assert.rejects(jobOf(w, { store }).step("a", URL_A), code(expected));
+    assert.equal(new Set(w.log.paid).size, 1, answer.headers.get("payment-response") ?? "402");
+  }
+});
+
+test("{ again: true } pays anew whatever the seller does with the old payment, once per call", async () => {
+  let w;
+  const doing = {
+    "403": () => new Response("no", { status: 403 }), "400": () => Response.json({ error: "payment expired" }, { status: 400 }), "500": () => new Response("x", { status: 500 }),
+    "an error in a 200": () => Response.json({ error: "gone" }), "no answer": () => new Error("socket hang up"), "in use for ever": () => conflict("payment_in_use", 30),
+    "another 409": () => Response.json({ code: "busy" }, { status: 409 }), "not sealed": () => Object.assign(new Error("doesn't open"), { paid: true }),
+  };
+  for (const url of [PLAIN, URL_A]) for (const [what, says] of Object.entries(doing)) {
+    w = world();
+    const store = memoryStore();
+    await firstRunEnds(w, store, url, { settled: false });
+    const old = w.log.paid[0];
+    w.on = (n, header) => (header === old ? says() : undefined);
+    await jobOf(w, { store }).step("a", url).catch(() => {});
+    assert.equal(new Set(w.log.paid).size, 1, `${url} ${what}: nothing new without it`);
+    const res = await jobOf(w, { store }).step("a", url, {}, { again: true });
+    assert.deepEqual([res.status, new Set(w.log.paid).size, w.log.settled.length], [200, 2, 1], `${url} ${what}`);
+    // First with the same id, so that what it may have sold already comes back; a new one when that id is in use.
+    if (url === URL_A) assert.equal(new Set(w.log.ids).size, what === "in use for ever" ? 2 : 1, what);
+  }
+  // A seller that never delivers: one new payment per call.
+  for (const says of [() => w.refuse(PLAIN, { error: "expired" }), () => new Response("x", { status: 500 }), () => new Error("socket hang up"), () => conflict("payment_open", 30), () => conflict("payment_unknown")]) {
+    w = world({ on: says });
+    const store = memoryStore();
+    await jobOf(w, { store }).step("a", PLAIN).catch(() => {});
+    for (let call = 1; call <= 3; call += 1) {
+      const before = new Set(w.log.paid).size;
+      await jobOf(w, { store }).step("a", PLAIN, {}, { again: true }).catch(() => {});
+      assert.equal(new Set(w.log.paid).size, before + 1);
+    }
   }
 });
 
@@ -442,6 +506,140 @@ test("while one run waits for the seller, the other gets that run's answer when 
   assert.equal(new Set(w.log.paid).size, 1);
 });
 
+test("a run that was about to pay anew when another run's answer came: that answer, and no payment", async () => {
+  for (const [url, how] of [[URL_A, {}], [PLAIN, { again: true }]]) {
+    const w = world();
+    const store = memoryStore();
+    let answerA;
+    const reached = new Promise((resolve) => { w.on = () => { resolve(); return new Promise((r) => { answerA = r; }); }; });
+    const a = jobOf(w, { store }).step("a", url);
+    await reached;
+    // B's payment is refused, so it is about to pay anew; A's answer comes while B is at the preflight.
+    w.on = () => w.refuse(url, { ids: url === URL_A, error: "payment expired" });
+    const held = { ...w };
+    const slow = jobOf(held, { store, onPreflight: async () => {}, onCaution: "pay", fetch: async (input, init) => {
+      const asksPreflight = String(input.url ?? input).includes("x402-doctor");
+      if (asksPreflight && answerA) { const give = answerA; answerA = null; w.settle(w.log.paid[0]); give(w.answer(url)); await a; }
+      return w.fetch(input, init);
+    } });
+    const b = await slow.step("a", url, {}, how);
+    assert.deepEqual(await b.json(), await (await a).json(), url);
+    assert.deepEqual([new Set(w.log.paid).size, w.log.settled.length, (await slow.report()).steps.a.usd], [1, 1, 0.02]);
+  }
+});
+
+test("a run that fails doesn't take another run's finished step with it", async () => {
+  const w = world();
+  const store = memoryStore();
+  let answerA;
+  const FREE = "https://free.example/weather?city=Utrecht";
+  w.on = (n) => (n === 1 ? new Promise((r) => { answerA = r; }) : new Response("busy", { status: 503 }));
+  const a = jobOf(w, { store }).step("w", FREE);
+  while (!answerA) await new Promise((r) => { setTimeout(r, 5); });
+  const b = jobOf(w, { store });
+  assert.equal((await b.step("w", FREE)).status, 503); // B lets the step go, and it wasn't finished then
+  answerA(Response.json({ weather: "Utrecht" }));
+  assert.deepEqual(await (await a).json(), { weather: "Utrecht" });
+  assert.equal((await b.report()).steps.w.state, "done");
+  await assert.rejects(b.step("w", "https://free.example/weather?city=Paris"), code("step_changed"));
+  // The job lost, its answers not: an answer belongs to its request.
+  const answersOnly = memoryStore();
+  await answersOnly.swap('["report","w"]', null, await store.get('["report","w"]'));
+  await assert.rejects(jobOf(w, { store: answersOnly }).step("w", "https://free.example/weather?city=Paris"), code("step_changed"));
+  assert.deepEqual(await (await jobOf(w, { store: answersOnly }).step("w", FREE)).json(), { weather: "Utrecht" });
+  assert.equal((await jobOf(w, { store: answersOnly }).report()).steps.w.state, "done");
+});
+
+test("two runs that overlap: the one that ends without a purchase leaves the other's step alone", async () => {
+  // B came later and fails after A finished.
+  const FREE = "https://free.example/weather";
+  const w = world();
+  const store = memoryStore();
+  const give = [];
+  w.on = () => new Promise((r) => { give.push(r); });
+  const runs = [];
+  for (let n = 1; n <= 2; n += 1) {
+    runs.push(jobOf(w, { store }).step("w", FREE));
+    while (give.length < n) await new Promise((r) => { setTimeout(r, 2); });
+  }
+  give[0](Response.json({ weather: "rain" }));
+  await runs[0];
+  give[1](new Response("busy", { status: 503 }));
+  assert.equal((await runs[1]).status, 503);
+  assert.equal((await jobOf(w, { store }).report()).steps.w.state, "done");
+
+  // A stops while B, which came later, is about to pay.
+  const w2 = world();
+  const store2 = memoryStore();
+  let answerA;
+  const slowA = jobOf(w2, { store: store2, fetch: () => new Promise((r) => { answerA = r; }) }).step("a", URL_A);
+  while (!answerA) await new Promise((r) => { setTimeout(r, 2); });
+  const paying = jobOf(w2, { store: store2, onCaution: "pay", fetch: async (input, init) => {
+    if (answerA && String(input.url ?? input).includes("x402-doctor")) { answerA(new Response("busy", { status: 503 })); answerA = null; await slowA; await new Promise((r) => { setTimeout(r, 5); }); }
+    return w2.fetch(input, init);
+  } });
+  assert.equal((await paying.step("a", URL_A)).status, 200);
+  assert.equal(w2.log.settled.length, 1);
+
+  // A hears that its old payment is refused, and B took the step over meanwhile: A stops there, before it asks or buys anything.
+  const w3 = world();
+  const store3 = memoryStore();
+  await firstRunEnds(w3, store3, URL_A, { settled: false });
+  const { asked, preflights } = w3.log;
+  w3.on = async () => {
+    const taken = new Promise((resolve) => { jobOf(w3, { store: store3, fetch: () => { resolve(); return RUN_ENDS; } }).step("a", URL_A); });
+    await taken;
+    return w3.refuse(URL_A, { ids: true, error: "payment expired" });
+  };
+  await assert.rejects(jobOf(w3, { store: store3 }).step("a", URL_A), code("step_running"));
+  assert.deepEqual([w3.log.asked, w3.log.preflights], [asked, preflights]);
+  assert.ok(JSON.parse(await store3.get('["report"]')).steps.a.payment, "B still has the payment it sends");
+});
+
+test("a run that stopped before it paid anything doesn't hold the step's name", async () => {
+  const w = world();
+  const store = memoryStore();
+  const reached = new Promise((resolve) => { jobOf(w, { store, fetch: () => { resolve(); return RUN_ENDS; } }).step("a", `${URL_A}&typo=1`); });
+  await reached;
+  assert.equal((await jobOf(w, { store }).step("a", URL_A)).status, 200);
+});
+
+test("many steps at once", async () => {
+  const w = world({ price: 100 });
+  const store = memoryStore();
+  let refused = 0;
+  const sent = new Map(); // body -> payment id
+  const counting = { get: store.get, swap: async (...args) => { const wrote = await store.swap(...args); if (!wrote) refused += 1; return wrote; } };
+  const job = jobOf(w, { maxTotalUsd: 1, store: counting, fetch: async (input, init) => {
+    const header = new Headers(init?.headers ?? input.headers).get("payment-signature");
+    if (header && !String(input.url ?? input).includes("fizzl.eu")) sent.set(input instanceof Request ? await input.clone().text() : String(init?.body ?? ""), decode(header).extensions["payment-identifier"].info.id);
+    return w.fetch(input, init);
+  } });
+  const done = await Promise.all(Array.from({ length: 150 }, (_, i) => job.step(`s${i}`, `https://ids.seller.example/v1/${i}`)));
+  assert.ok(done.every((r) => r.status === 200));
+  // Each got its own answer, also with the same endpoint and only another body.
+  const bodies = await Promise.all(Array.from({ length: 10 }, (_, i) => job.step(`b${i}`, URL_B, { method: "POST", body: `${i}` })));
+  assert.ok(bodies.every((r) => r.status === 200));
+  assert.equal(new Set(w.log.ids).size, 160, "every step its own payment id");
+  const { spentUsd, steps } = await job.report();
+  assert.equal(spentUsd, 0.016 + w.log.preflights * 0.001);
+  for (let i = 0; i < 10; i += 1) assert.equal(sent.get(`${i}`), steps[`b${i}`].paymentId, "with the id of its own step");
+  assert.equal(refused, 0, "the writes of one process wait for each other");
+});
+
+test("a scheme that signs for more than the price isn't paid by a job", async () => {
+  const w = world();
+  const batch = { ...w, fetch: async (input, init) => {
+    const res = await w.fetch(input, init);
+    if (res.status !== 402 || !String(input.url ?? input).includes("seller")) return res;
+    const offer = decode(res.headers.get("payment-required"));
+    offer.accepts[0].scheme = "batch-settlement";
+    return new Response("{}", { status: 402, headers: { "payment-required": encode(offer) } });
+  } };
+  await assert.rejects(jobOf(batch).step("a", URL_A), (e) => code("no_option")(e) && /batch-settlement/.test(e.message));
+  assert.deepEqual([w.log.paid.length, w.log.preflights], [0, 0]);
+});
+
 test("another request can't pass for the step", async () => {
   const w = world();
   const job = jobOf(w);
@@ -452,6 +650,11 @@ test("another request can't pass for the step", async () => {
   assert.equal((await job.step("a", `${URL_A}#part`, { method: "post", body: new TextEncoder().encode("{\"q\":1}") })).status, 200, "the same request written another way");
   assert.equal(w.log.paid.length, 1);
   await assert.rejects(job.step("b", URL_A, { method: "POST", body: new FormData() }), TypeError);
+  // Paid and not answered yet: the payment isn't forgotten for another request.
+  const store = memoryStore();
+  await firstRunEnds(w, store, URL_A);
+  await assert.rejects(jobOf(w, { store }).step("a", URL_B), code("step_changed"));
+  assert.equal((await jobOf(w, { store }).report()).steps.a.usd, 0.02);
 });
 
 test("payment ids: only for sellers that take them, as x402 wants them, one per job, step and request, and not to be guessed", async () => {
@@ -514,6 +717,11 @@ test("the store lost an answer it had: asked for again with the same payment", a
   const holey = { ...store, get: async (key) => (key === '["report","a"]' ? null : store.get(key)) };
   assert.equal((await (await jobOf(w, { store: holey }).step("a", URL_A)).json()).again, true);
   assert.equal(new Set(w.log.paid).size, 1);
+  // And when that payment has run out: a new one with the same id, which the seller doesn't charge.
+  const old = w.log.paid[0];
+  w.on = (n, header) => (header === old ? w.refuse(URL_A, { ids: true, error: "payment expired" }) : undefined);
+  assert.equal((await (await jobOf(w, { store: holey }).step("a", URL_A)).json()).again, true);
+  assert.deepEqual([new Set(w.log.paid).size, w.log.settled.length], [2, 1]);
 });
 
 test("something else under the job's name in the store: stopped, not started afresh", async () => {
@@ -536,21 +744,49 @@ test("a free answer is kept too; a free error isn't, and leaves nothing behind",
 });
 
 test("checkAnswers: the check counts in the budget, its cost is kept free, and a held answer isn't bought again", async () => {
-  let verdict = "red";
-  const w = world({ check: () => ({ verdict }) });
-  const options = { checkAnswers: "paid" };
+  const w = world({ check: () => ({ verdict: "green" }) });
+  const options = { checkAnswers: "paid", store: memoryStore() };
   await assert.rejects(jobOf(w, { ...options, maxTotalUsd: 0.03 }).step("a", URL_A), code("over_total_budget"));
   assert.deepEqual([w.log.preflights, w.log.paid.length], [0, 0]);
-  const job = jobOf(w, options);
-  await assert.rejects(job.step("a", URL_A), code("answer_injection"));
-  assert.equal((await job.report()).checksUsd, 0.011);
-  verdict = "green";
-  const res = await job.step("a", URL_A);
+  const res = await jobOf(w, options).step("a", URL_A);
   assert.equal(res.headers.get("x-answer-check"), "green");
-  assert.equal(w.log.settled.length, 1);
-  await job.step("a", URL_A);
-  assert.equal(w.log.checks, 2, "a kept answer isn't checked again");
+  await jobOf(w, options).step("a", URL_A);
+  assert.equal(w.log.checks, 1, "a kept answer isn't checked again");
+  assert.deepEqual([(await jobOf(w, options).report()).checksUsd, (await jobOf(w, options).report()).spentUsd], [0.011, 0.031]);
 });
+
+test("an answer that was held back stays held back: nothing asked, checked or paid again", async () => {
+  for (const [checkAnswers, maxTotalUsd] of [["paid", 0.04], ["paid", 0.25], ["quick", 0.25]]) {
+    const w = world({ check: () => ({ verdict: "red", reasons: ["pay_elsewhere"] }) });
+    let quick = 0;
+    const fetch = async (input, init) => (String(input.url ?? input).endsWith("/injection/quick") ? (quick += 1, quick > 1 ? new Response("{}", { status: 429 }) : Response.json({ verdict: "red" })) : w.fetch(input, init));
+    const store = memoryStore();
+    for (let call = 0; call < 4; call += 1) {
+      await assert.rejects(jobOf(w, { store, checkAnswers, maxTotalUsd, fetch }).step("a", URL_A, {}, { again: call === 3 }), (e) => code("answer_injection")(e) && e.check.verdict === "red" && e.response.headers.get("x-answer-check") === "red");
+    }
+    assert.deepEqual([w.log.paid.length, w.log.checks + quick, (await jobOf(w, { store }).report()).steps.a.state], [1, 1, "done"]);
+  }
+});
+
+test("no money left for the check of a paid answer: it isn't handed over unread", async () => {
+  const w = world({ check: () => ({ verdict: "green" }) });
+  const store = memoryStore();
+  // The first run bought the check too, and ended before the answer was kept.
+  const ends = { ...store, swap: (key, old, next) => (key === '["report"]' && next.includes('"status"') ? RUN_ENDS : store.swap(key, old, next)) };
+  jobOf(w, { store: ends, checkAnswers: "paid", maxTotalUsd: 0.035 }).step("a", URL_A);
+  while (!w.log.checks) await new Promise((r) => { setTimeout(r, 5); });
+  await new Promise((r) => { setTimeout(r, 20); });
+  const next = { store, checkAnswers: "paid" };
+  await assert.rejects(jobOf(w, { ...next, maxTotalUsd: 0.035 }).step("a", URL_A), (e) => code("over_total_budget")(e) && /paid, but/.test(e.message) && e.paid === undefined);
+  const res = await jobOf(w, { ...next, maxTotalUsd: 0.05 }).step("a", URL_A);
+  assert.deepEqual([res.headers.get("x-answer-check"), w.log.settled.length, new Set(w.log.paid).size], ["green", 1, 1]);
+  // Two steps at once: the money kept free for one step's check isn't the other's to spend.
+  const both = world({ check: () => ({ verdict: "green" }) });
+  const done = await Promise.allSettled(["a", "b"].map((name) => jobOf(both, { store: options2, checkAnswers: "paid", maxTotalUsd: 0.06 }).step(name, `${URL_A}&n=${name}`)));
+  assert.ok(done.every((d) => (d.status === "fulfilled" ? d.value.headers.get("x-answer-check") === "green" : d.reason.code === "over_total_budget")));
+  assert.ok(done.some((d) => d.status === "fulfilled"));
+});
+const options2 = memoryStore();
 
 test("what a job needs, and what it doesn't take", async () => {
   const w = world();
@@ -573,6 +809,14 @@ test("maxUsd of a step lowers the job's own", async () => {
   assert.equal((await job.step("a", URL_A, {}, { maxUsd: 0.02 })).status, 200);
 });
 
+test("a verdict that is known already costs nothing more", async () => {
+  const w = world();
+  const job = jobOf(w, { maxTotalUsd: 0.041 }); // two payments and one check
+  await job.step("a", URL_A);
+  assert.equal((await job.step("b", URL_A)).status, 200);
+  assert.deepEqual([w.log.preflights, (await job.report()).leftUsd], [1, 0]);
+});
+
 const withFolder = async (use) => {
   const dir = await mkdtemp(join(tmpdir(), "x402-job-"));
   try { return await use(dir); } finally { await rm(dir, { recursive: true, force: true }); }
@@ -592,7 +836,7 @@ test("fileStore: another process finds the job, only its owner can read it, and 
     assert.deepEqual(names, names.map((_, i) => String(i + 1)), "no drafts left");
     for (const [i, name] of names.entries()) {
       const path = join(dir, "jobs", folder, name);
-      assert.equal((await readFile(path, "utf8")) !== "", i === names.length - 1);
+      assert.equal((await readFile(path, "utf8")) !== "", i === names.length - 1, "old versions are emptied");
       if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o077, 0);
     }
   }
@@ -610,4 +854,36 @@ test("fileStore: several processes changing one value at the same time lose noth
   })));
   assert.deepEqual(ends, [0, 0, 0, 0]);
   assert.equal(await fileStore(dir).get("n"), "100");
+}));
+
+test("fileStore: a value that is being emptied while it is read isn't taken for the whole", () => withFolder(async (dir) => {
+  const store = fileStore(dir);
+  const value = (n) => `${n}${"x".repeat(900_000)}${n}`;
+  await store.swap("big", null, value(0));
+  let writing = true;
+  const reads = (async () => { let n = 0; while (writing) { const text = await store.get("big"); assert.equal(text.length, 900_002); n += 1; } return n; })();
+  for (let n = 1; n < 40; n += 1) assert.ok(await store.swap("big", value((n - 1) % 10), value(n % 10)));
+  writing = false;
+  assert.ok(await reads > 0);
+  // Cut off on the disk: an error, not half a job.
+  const [folder] = await readdir(dir);
+  await truncate(join(dir, folder, "40"), 1000);
+  await assert.rejects(store.get("big"), /isn't whole/);
+}));
+
+test("fileStore: the folder it was made with, also when the process moves on, and no drafts left behind for good", () => withFolder(async (dir) => {
+  const here = process.cwd();
+  try {
+    process.chdir(dir);
+    const store = fileStore("jobs");
+    await store.swap("a", null, "1");
+    process.chdir(tmpdir());
+    assert.equal(await store.get("a"), "1");
+    const [folder] = await readdir(join(dir, "jobs"));
+    for (const [name, age] of [["old.new", 7200], ["busy.new", 10]]) { await writeFile(join(dir, "jobs", folder, name), "a draft"); await utimes(join(dir, "jobs", folder, name), new Date(), Date.now() / 1000 - age); }
+    await store.swap("a", "1", "2");
+    assert.deepEqual((await readdir(join(dir, "jobs", folder))).sort(), ["1", "2", "busy.new"]);
+  } finally {
+    process.chdir(here);
+  }
 }));

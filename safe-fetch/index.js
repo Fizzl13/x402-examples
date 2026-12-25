@@ -584,7 +584,7 @@ export function createSafeFetch({
   // silently not run.
   const sendService = baseFetch[Symbol.for("x402-safe-fetch.sealing-optional")] ?? baseFetch;
   // In a job each of them is counted in the job's budget, at most `cap` ("$0.002").
-  const serviceFetch = (kind, cap) => replayingWith(sendService, job ? { before: (headers) => job.before({ kind, usd: usdOfOption(signedOption(headers), payNetwork) ?? Number(cap.slice(1)) }) } : {});
+  const serviceFetch = (cap, before = job?.before) => replayingWith(sendService, before ? { before: (headers) => before({ usd: usdOfOption(signedOption(headers), payNetwork) ?? Number(cap.slice(1)) }) } : {});
   // Paid requests that got no answer at all.
   const answerLost = new WeakSet();
   function unqueue(queues, key, kept) {
@@ -619,17 +619,29 @@ export function createSafeFetch({
   let preflightFetch;
   let endpointFetch;
   let diagnoseFetch;
-  const payPreflight = (...args) => (preflightFetch ??= makePayingFetch(PREFLIGHT_CAP, serviceFetch("preflight", PREFLIGHT_CAP)))(...args);
-  const payDiagnose = (...args) => (diagnoseFetch ??= makePayingFetch(DIAGNOSE_CAP, serviceFetch("diagnosis", DIAGNOSE_CAP)))(...args);
+  const payPreflight = (...args) => (preflightFetch ??= makePayingFetch(PREFLIGHT_CAP, serviceFetch(PREFLIGHT_CAP)))(...args);
+  const payDiagnose = (...args) => (diagnoseFetch ??= makePayingFetch(DIAGNOSE_CAP, serviceFetch(DIAGNOSE_CAP)))(...args);
   let injectionFetch;
-  const payInjection = (...args) => (injectionFetch ??= makePayingFetch(INJECTION_CAP, serviceFetch("answer_check", INJECTION_CAP)))(...args);
+  const payInjection = (...args) => (injectionFetch ??= makePayingFetch(INJECTION_CAP, serviceFetch(INJECTION_CAP)))(...args);
+  // A job keeps the money for the check of a step's answer free when it pays the step.
+  const stepCheckUsd = checkAnswers === "paid" ? INJECTION_USD : 0;
+  // A job counts a payment at the amount the 402 asks. Some schemes sign for more (batch-settlement: a deposit for calls to
+  // come), so a job pays only by those that don't.
+  function jobCanCount(option, url) {
+    if (option?.scheme === undefined || ["exact", "upto", "auth-capture"].includes(option.scheme)) return;
+    throw new SafePayError(`not paid: ${hostOf(url)} asks to be paid by "${option.scheme}", which can take more than its price, so a job can't hold it to its budget`, { code: "no_option", url });
+  }
   // With a total or per-seller budget, a payment is capped at what is left of it (x402's spend controls): a paying
   // fetch per cap, kept for the caps in use.
   const cappedFetches = new Map();
   const payEndpoint = (url, init, cap = budget, step = null) => {
     // A step of a job gets a paying fetch of its own, so its payment can't be taken for another step's.
     if (step) {
-      const before = (headers) => step.before({ name: headers.has("payment-signature") ? "payment-signature" : "x-payment", headers, url, usd: usdOfOption(signedOption(headers), payNetwork) ?? step.price ?? Number(cap.slice(1)) });
+      const before = (headers) => {
+        const option = signedOption(headers);
+        jobCanCount(option, url);
+        return step.before({ name: headers.has("payment-signature") ? "payment-signature" : "x-payment", headers, usd: usdOfOption(option, payNetwork) ?? step.price ?? Number(cap.slice(1)), checkUsd: stepCheckUsd });
+      };
       return makePayingFetch(cap, replayingWith(baseFetch, { queues: step.queues, before }))(url, init);
     }
     if (cap === budget) return (endpointFetch ??= makePayingFetch(budget))(url, init);
@@ -813,7 +825,7 @@ export function createSafeFetch({
       const option = offer?.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null;
       step.price = option ? usdOfOption(option, payNetwork) : null;
       step.queues = new Map();
-      cap = usdCap(Math.min(Number(cap.slice(1)), step.fits(step.price, checkAnswers === "paid" ? INJECTION_USD : 0)));
+      cap = usdCap(Math.min(Number(cap.slice(1)), step.fits(step.price, stepCheckUsd)));
     }
     const queues = step?.queues ?? replays;
     const key = kept ? replayKey(url, method) : null;
@@ -835,7 +847,7 @@ export function createSafeFetch({
         paidGuard.record(url, { method, body: init.body }, 200, { redirectedTo: landed, failure: String(error.message).slice(0, 160) });
         // An answer in the clear is still an answer: read by checkAnswers like any other. One that is held back says in
         // `cause` that it came in the clear.
-        if (error.response) error.response = await checkAnswer(url, method, error.response).catch((held) => { throw Object.assign(held, { cause: error }); });
+        if (error.response) error.response = await checkAnswer(url, method, error.response, step).catch((held) => { throw Object.assign(held, { cause: error }); });
         throw error;
       }
       if (limited) addSpend(host, -counted);
@@ -957,7 +969,7 @@ export function createSafeFetch({
     headers.set(ANSWER_CHECK_HEADER, verdict);
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
   }
-  async function checkAnswer(url, method, res) {
+  async function checkAnswer(url, method, res, step = null) {
     if (!checkAnswers || !res.ok) return res;
     const type = res.headers.get("content-type") || "";
     let text;
@@ -980,9 +992,14 @@ export function createSafeFetch({
     try {
       const r = checkAnswers === "quick"
         ? await baseFetch(`${base}/v1/injection/quick`, { method: "POST", headers, body })
-        : await payInjection(`${base}/v1/injection`, { method: "POST", headers, body });
+        : await (step ? makePayingFetch(INJECTION_CAP, serviceFetch(INJECTION_CAP, step.beforeCheck)) : payInjection)(`${base}/v1/injection`, { method: "POST", headers, body });
       check = r.ok ? await r.json().catch(() => null) : null;
-    } catch {
+    } catch (error) {
+      // The job has no money left for the check, or can't write it down: the answer waits, it isn't handed over unread.
+      if (step && error?.paid === false) {
+        delete error.paid; // that was about the check; the seller was paid
+        throw error;
+      }
       check = null;
     }
     const verdict = check?.verdict;
@@ -999,17 +1016,24 @@ export function createSafeFetch({
 
   const otherSite = (url) => new SafePayError(`not paid: ${hostOf(url)} is not on a site this agent may pay (${[...allowedSites].join(", ")}). If the user meant this seller, add it to sites.`, { code: "other_site", url });
 
+  function checkPayee(url, option, named) {
+    if (option && named.some((a) => sameAddress(a, option.payTo))) return;
+    throw new SafePayError(`not paid: ${hostOf(url)} asks to be paid at ${option?.payTo ?? "an address it doesn't show"}, not at the address named for it (${named.join(", ")}). Whoever answers there may not be the seller you meant; check the seller's documentation, or ask the seller.`, { code: "other_payee", url, payTo: option?.payTo ?? null, payees: named });
+  }
+
   // A step of a job whose payment was signed before and whose answer isn't known: the same payment once more, never a new
   // one. A chain takes it only once, so this can't cost more. What the seller says goes back as it is, a 402 too.
   async function sendAgain(url, init, method, step) {
-    if (allowedSites && !allowedSites.has(siteOf(url))) throw otherSite(url); // the owner may have changed sites since
+    if (allowedSites && !allowedSites.has(siteOf(url))) throw otherSite(url); // the owner may have changed sites and payees since
     const headers = new Headers(init.headers);
     headers.set(step.payment.name, step.payment.value);
+    const named = payees === undefined || payees === null ? null : await payeesFor(url, method);
+    if (named) checkPayee(url, signedOption(headers), named);
     let res;
     try {
       res = await baseFetch(url, { ...init, headers });
     } catch (error) {
-      if (error?.paid === true && error.response) error.response = await checkAnswer(url, method, error.response).catch((held) => { throw Object.assign(held, { cause: error }); });
+      if (error?.paid === true && error.response) error.response = await checkAnswer(url, method, error.response, step).catch((held) => { throw Object.assign(held, { cause: error }); });
       if (typeof error?.paid === "boolean") throw error; // sealed.js
       throw Object.assign(new SafePayError(`no answer came back from ${hostOf(url)}, also not when the same payment was sent again (${String(error?.message ?? error).slice(0, 160)}). Nothing new was signed.`, { code: "answer_lost", url }), { cause: error });
     }
@@ -1017,7 +1041,7 @@ export function createSafeFetch({
     step.delivered = await endsStep(res, { failure, queued });
     // This step's payment is what the endpoint was blocked for: delivered now, so the next step may pay there again.
     if (step.delivered && res.status !== 202 && !queued) { paidGuard.delivered(url, { method }); paidGuard.clear(url, { method, body: init.body }); }
-    return checkAnswer(url, method, res);
+    return checkAnswer(url, method, res, step);
   }
 
   async function safeFetch(input, init = {}, { maxUsd: callMaxUsd, [JOB]: step = null } = {}) {
@@ -1068,12 +1092,7 @@ export function createSafeFetch({
     const offer = await readOffer(replayOf(kept));
     // Only an address named for this endpoint is paid (payees, 0.20.12): checked before anything is spent.
     const named = payees === undefined || payees === null ? null : await payeesFor(url, method);
-    if (named) {
-      const option = offer.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null;
-      if (!option || !named.some((a) => sameAddress(a, option.payTo))) {
-        throw new SafePayError(`not paid: ${hostOf(url)} asks to be paid at ${option?.payTo ?? "an address it doesn't show"}, not at the address named for it (${named.join(", ")}). Whoever answers there may not be the seller you meant; check the seller's documentation, or ask the seller.`, { code: "other_payee", url, payTo: option?.payTo ?? null, payees: named });
-      }
-    }
+    if (named) checkPayee(url, offer.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null, named);
     // Already over the total or the seller's budget: refused before the preflight, so nothing is spent on it.
     if (limited) {
       const option = offer.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null;
@@ -1084,16 +1103,17 @@ export function createSafeFetch({
     const paying = offer.accepts ? payableOption(offer.accepts, payNetwork, callBudget) : null;
     const payTo = typeof paying?.payTo === "string" ? paying.payTo : undefined;
     const trustedHost = trustedHosts.has(hostOf(url));
+    if (step) jobCanCount(paying, url);
     // A job's budget is for the checks too: refused before the preflight when that and the price don't fit together.
-    step?.fits(paying ? usdOfOption(paying, payNetwork) : null, (trustedHost || knownVerdict(url, method, offer.fingerprint, payTo, callBudget) ? 0 : PREFLIGHT_USD) + (checkAnswers === "paid" ? INJECTION_USD : 0));
+    step?.fits(paying ? usdOfOption(paying, payNetwork) : null, (trustedHost || knownVerdict(url, method, offer.fingerprint, payTo, callBudget) ? 0 : PREFLIGHT_USD) + stepCheckUsd);
 
-    if (trustedHost) return checkAnswer(url, method, await payAndCheck(url, init, method, offer, kept, callBudget, step));
+    if (trustedHost) return checkAnswer(url, method, await payAndCheck(url, init, method, offer, kept, callBudget, step), step);
 
     const { preflight, cached } = await preflightFor(url, method, offer.fingerprint, payTo, callBudget);
     const payAfterPreflight = async () => {
       const res = await payAndCheck(url, init, method, offer, kept, callBudget, step);
       reportOutcome(url, method, preflight, res);
-      return checkAnswer(url, method, res);
+      return checkAnswer(url, method, res, step);
     };
     onPreflight?.(preflight, { url, method, cached });
     const why = preflight.summary || preflight.verdict;

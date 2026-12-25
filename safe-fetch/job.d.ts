@@ -7,7 +7,7 @@ export interface JobStore {
 }
 /** In memory: for one process, and gone with it. */
 export function memoryStore(): JobStore;
-/** In a folder on this computer, readable by its owner only. Several processes may share it. */
+/** In a folder on this computer, readable by its owner only (not on Windows). Several processes may share it. The disk must know hard links. */
 export function fileStore(dir: string): JobStore;
 
 /** maxTotalUsd is the job's own; a job has no maxPerSellerUsd. */
@@ -29,13 +29,13 @@ export interface JobOptions extends Omit<SafeFetchOptions, "maxTotalUsd" | "maxP
 export interface JobReport {
   id: string;
   maxTotalUsd: number;
-  /** What the job cost at most so far: a payment whose end isn't known is counted. */
+  /** What the job cost at most so far: a payment whose end isn't known is counted, and what is kept free to check its answer. */
   spentUsd: number;
   leftUsd: number;
   /** The part of spentUsd that went to the checks. */
   checksUsd: number;
   steps: Record<string, {
-    /** done: its answer is kept. open: a payment was made and there is no answer yet. started: nothing was paid yet. */
+    /** done: bought, or free. open: a payment was made and there is no answer yet. started: nothing was paid yet. */
     state: "done" | "open" | "started";
     usd: number;
     /** The id the seller knows the purchase by, when it takes payment ids. */
@@ -47,7 +47,8 @@ export interface Job {
   id: string;
   /**
    * Buys this step, or gives the answer it brought before. The request (method, URL and body) belongs to the step's name.
-   * maxUsd: the most this step may cost. again: when an earlier payment may have been taken and brings no answer, pay anew.
+   * maxUsd: the most one payment for this step may be. again: when an earlier payment still brings no answer, pay anew, at
+   * most once per call. A step that is done is never bought again.
    */
   step(
     name: string,

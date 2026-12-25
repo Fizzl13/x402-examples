@@ -22,17 +22,18 @@
 // The store holds the answers and the signed payments: keep it as private as the answers.
 
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { dirname, resolve } from "node:path";
 import { createSafeFetch, SafePayError, usdCap } from "./index.js";
 
 const JOB = Symbol.for("x402-safe-fetch.job");
 const WAIT_MS = 60_000;
 // The refusals (409) of a seller that knows a payment or its id, as x402 Doctor, Fizzl Buy, Presign Guard and Ichimoku
-// Signal send them. With a Retry-After the first ones may still turn into the answer.
-const NOT_YET = new Set(["payment_in_use", "payment_id_in_use", "payment_open", "payment_unknown"]);
+// Signal send them. With a Retry-After they may still turn into the answer.
 const PAID_WITHOUT_ANSWER = new Set(["payment_already_used", "already_paid", "payment_landed"]);
-const REFUSALS = new Set([...NOT_YET, ...PAID_WITHOUT_ANSWER, "request_mismatch"]);
-// What an ordinary 402 says when the chain already has this payment: it was paid, and the seller doesn't go by the id.
-const USED = /nonce_(already_)?used|already[ _]used|invalid_nonce|nonce_already/i;
+const REFUSALS = new Set(["payment_in_use", "payment_id_in_use", "payment_open", "payment_unknown", "request_mismatch", ...PAID_WITHOUT_ANSWER]);
+// What an ordinary 402 says when the chain already has this payment: it was paid, and the seller doesn't go by the id. Wide
+// on purpose: taken for used when it wasn't, the step only stops, and its owner decides.
+const USED = /(?<![a-z])used|already|duplicate|replay|invalid_nonce|cancell?ed|landed|sequence/i;
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
@@ -52,22 +53,37 @@ export function memoryStore() {
 }
 
 /**
- * Keeps jobs in a folder on this computer, readable by its owner only. Several processes may share it.
+ * Keeps jobs in a folder on this computer, readable by its owner only (where the system keeps to file modes; Windows
+ * doesn't). Several processes may share it. The disk must know hard links.
  * A value is a folder of numbered versions. A new version is made complete under another name and then linked to the next
- * number, which only one process can take; a number is never used twice (an old version is emptied, not removed).
+ * number, which only one process can take; a number is never used twice (an old version is emptied, not removed). A version
+ * starts with its length, so one that is being emptied while it is read isn't taken for the whole.
  */
 export function fileStore(dir) {
   if (typeof dir !== "string" || !dir) throw new TypeError("fileStore needs a folder, e.g. fileStore(\"./jobs\")");
-  const folderOf = (key) => `${dir}/job-${key.replace(/[^a-zA-Z0-9-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60)}-${sha256(key).slice(0, 24)}`;
+  const root = resolve(dir); // once: the process may change its folder later
+  const folderOf = (key) => `${root}/job-${key.replace(/[^a-zA-Z0-9-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60)}-${sha256(key).slice(0, 24)}`;
   async function newest(fs, folder) {
     for (let i = 0; i < 100; i += 1) {
       const names = await fs.readdir(folder).catch((error) => { if (error.code === "ENOENT") return []; throw error; });
       const n = Math.max(0, ...names.filter((name) => /^\d+$/.test(name)).map(Number));
-      if (!n) return { n, text: null };
-      const text = await fs.readFile(`${folder}/${n}`, "utf8");
-      if (text) return { n, text }; // emptied: a newer one came in between
+      if (!n) return { n, names, text: null };
+      const bytes = await fs.readFile(`${folder}/${n}`);
+      const start = bytes.indexOf(10) + 1;
+      if (start && Number(bytes.toString("utf8", 0, start)) === bytes.length - start) return { n, names, text: bytes.toString("utf8", start) };
+      // emptied: a newer one came in between
     }
-    throw new Error(`${folder} can't be read: its newest version is empty`);
+    throw new Error(`${folder} can't be read: its newest version isn't whole`);
+  }
+  // A new name in a folder is on the disk only when the folder is. Windows and some disks have no way to ask for that, and
+  // a folder further up may not be ours to open.
+  async function syncFolder(fs, folder) {
+    try {
+      const at = await fs.open(folder, "r");
+      try { await at.sync(); } finally { await at.close(); }
+    } catch (error) {
+      if (!["EACCES", "EPERM", "EISDIR", "EINVAL", "EBADF", "ENOTSUP"].includes(error.code)) throw error;
+    }
   }
   return {
     async get(key) {
@@ -76,15 +92,15 @@ export function fileStore(dir) {
     async swap(key, old, next) {
       const fs = await import("node:fs/promises");
       const folder = folderOf(key);
-      const { n, text } = await newest(fs, folder);
+      const { n, names, text } = await newest(fs, folder);
       if (text !== old) return false;
-      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+      const made = await fs.mkdir(folder, { recursive: true, mode: 0o700 }); // the first folder it had to make
       const draft = `${folder}/${randomUUID()}.new`;
       try {
         const file = await fs.open(draft, "wx", 0o600);
         try {
-          await file.writeFile(next);
-          await file.sync(); // on the disk before the payment it records is sent
+          await file.writeFile(`${Buffer.byteLength(next)}\n${next}`);
+          await file.sync();
         } finally {
           await file.close();
         }
@@ -93,9 +109,17 @@ export function fileStore(dir) {
         if (error.code === "EEXIST") return false; // another process was quicker
         throw error;
       } finally {
-        await fs.rm(draft, { force: true });
+        await fs.rm(draft, { force: true }).catch(() => {});
       }
-      if (n) await fs.truncate(`${folder}/${n}`).catch(() => {}); // nobody needs it any more
+      // On the disk, name and all, before the payment it records is sent.
+      await syncFolder(fs, folder);
+      if (!n) for (let at = folder; at !== dirname(at) && at !== dirname(made ?? folder); at = dirname(at)) await syncFolder(fs, dirname(at));
+      // What nobody needs any more: the version before, and the drafts of processes that stopped halfway.
+      if (n) await fs.truncate(`${folder}/${n}`).catch(() => {});
+      for (const name of names.filter((other) => other.endsWith(".new"))) {
+        const { mtimeMs } = await fs.stat(`${folder}/${name}`).catch(() => ({ mtimeMs: Infinity }));
+        if (Date.now() - mtimeMs > 3_600_000) await fs.rm(`${folder}/${name}`, { force: true }).catch(() => {});
+      }
       return true;
     },
   };
@@ -132,12 +156,20 @@ async function refusalOf(res) {
   const body = await res.clone().json().catch(() => null);
   return REFUSALS.has(body?.code) ? { code: body.code, says: String(body.error ?? "").slice(0, 300) } : null;
 }
-// Why a 402 refused the payment that came with it, in its own words.
+// How long the answer asks to wait: Retry-After in seconds or as a date; null when it doesn't say.
+function retryAfterMs(res) {
+  const said = (res.headers.get("retry-after") ?? "").trim();
+  const ms = /^\d+$/.test(said) ? Number(said) * 1000 : Date.parse(said) - Date.now();
+  return Number.isNaN(ms) ? null : Math.max(1000, ms);
+}
+// Why a 402 refused the payment that came with it, in its own words, and whether it was refused while settling it: then
+// x402 puts the reason in PAYMENT-RESPONSE, and the payment may have reached the chain.
 async function reasonOf(res) {
-  const said = [];
-  try { said.push(JSON.parse(Buffer.from(res.headers.get("payment-required") ?? "", "base64").toString("utf8")).error); } catch { /* none */ }
+  const header = (name) => { try { return JSON.parse(Buffer.from(res.headers.get(name) ?? "", "base64").toString("utf8")) ?? {}; } catch { return {}; } };
+  const settled = [header("payment-response"), header("x-payment-response")];
+  const said = [header("payment-required").error, ...settled.flatMap((r) => [r.errorReason, r.errorMessage])];
   try { said.push((await res.clone().json()).error); } catch { /* none */ }
-  return said.filter((s) => typeof s === "string").join(" ").slice(0, 300);
+  return { why: said.filter((s) => typeof s === "string" && s).join(" ").slice(0, 300), settling: res.headers.has("payment-response") || res.headers.has("x-payment-response") };
 }
 const drop = async (res) => { try { await res.body?.cancel(); } catch { /* already read */ } };
 
@@ -163,9 +195,10 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
   const key = JSON.stringify([id]);
   const answerKey = (name) => JSON.stringify([id, name]);
 
-  // The job as written down: { v, secret, checksUsd, steps: name -> step }. A step: { request, n, by, usd, lostUsd,
+  // The job as written down: { v, secret, checksUsd, steps: name -> step }. A step: { request, n, by, usd, lostUsd, checkUsd,
   // paymentId, takesId, payment, status }. `payment`: signed, and maybe sent; `usd` is what it costs. `lostUsd`: earlier
-  // payments of this step whose end isn't known. `by`: the run that may pay it now.
+  // payments of this step whose end isn't known. `checkUsd`: kept free for the check of its answer. `by`: the run that may
+  // pay it now. `status`: the step is done.
   let seen = null;
   async function read() {
     const text = (await store.get(key)) ?? null;
@@ -175,8 +208,16 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
     return { text, job: { ...job, steps: new Map(Object.entries(job.steps)) } };
   }
   // Changes the newest version of the job, over again when another run was quicker. When `change` throws, nothing is written.
-  async function update(change) {
+  // The writes of this process wait for each other.
+  let writing = Promise.resolve();
+  function update(change) {
+    const turn = writing.then(() => write(change));
+    writing = turn.then(() => {}, () => {});
+    return turn;
+  }
+  async function write(change) {
     for (let i = 0; i < 200; i += 1) {
+      if (i > 5) await sleep(Math.random() * 20);
       const { text, job } = await read();
       const out = change(job);
       const next = JSON.stringify({ ...job, steps: Object.fromEntries(job.steps) });
@@ -188,10 +229,10 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
     throw new Error(`job "${id}" could not be written: other runs keep changing it`);
   }
 
-  const spentOf = (job) => round6([...job.steps.values()].reduce((sum, s) => sum + s.usd + s.lostUsd, job.checksUsd));
-  const overBudget = (job, usd, url) => {
+  const spentOf = (job) => round6([...job.steps.values()].reduce((sum, s) => sum + s.usd + s.lostUsd + s.checkUsd, job.checksUsd));
+  const overBudget = (job, usd, url, what = "not paid") => {
     const spent = spentOf(job);
-    return new SafePayError(`not paid: job "${id}" has $${Math.max(0, round6(budget - spent))} of its $${budget} left${usd === null ? "" : ` and this needs $${round6(usd)}`} (already spent $${spent}, checks included)`, { code: "over_total_budget", url, spent: { totalUsd: spent, checksUsd: job.checksUsd } });
+    return new SafePayError(`${what}: job "${id}" has $${Math.max(0, round6(budget - spent))} of its $${budget} left${usd === null ? "" : ` and this needs $${round6(usd)}`} (already spent $${spent}, checks included)`, { code: "over_total_budget", url, spent: { totalUsd: spent, checksUsd: job.checksUsd } });
   };
   const paymentIdOf = (job, name, request, n) => `job_${createHmac("sha256", secret ?? (job.secret ??= randomBytes(32).toString("hex"))).update(JSON.stringify([id, name, request, n])).digest("hex")}`;
 
@@ -212,27 +253,57 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
     const me = randomUUID();
     const href = String(url);
     const stop = (code, message, more = {}) => Object.assign(new SafePayError(`${message} (job "${id}", step "${name}")`, { code, url: href, response: more.response }), { step: name, ...more });
+    const otherRequest = () => stop("step_changed", "this step was already started for another request. Give another request a step name of its own");
+    const otherRun = () => stop("step_running", "not paid: another run of this job is buying this step now");
+    const fresh = (job) => ({ request, n: 0, by: me, usd: 0, lostUsd: 0, checkUsd: 0, paymentId: paymentIdOf(job, name, request, 0), takesId: false, payment: null });
 
     let s = await update((job) => {
-      const known = job.steps.get(name);
-      if (known && known.request !== request) throw stop("step_changed", "this step was already started for another request. Give another request a step name of its own");
-      const step = known ?? { request, n: 0, usd: 0, lostUsd: 0, paymentId: paymentIdOf(job, name, request, 0), takesId: false, payment: null };
+      let step = job.steps.get(name) ?? fresh(job);
+      if (step.request !== request) {
+        if (step.payment || step.lostUsd || step.status !== undefined) throw otherRequest();
+        step = fresh(job); // a run that stopped before it paid anything
+      }
       // The newest run may pay; one that was about to finds out when it writes its payment down, before sending it.
       if (step.status === undefined) step.by = me;
       job.steps.set(name, step);
       return step;
     });
+    // The answer this step ended with, or null. One that checkAnswers held back stays held back.
     const kept = async () => {
       const text = await store.get(answerKey(name));
-      return text ? unpack(JSON.parse(text)) : null;
+      if (!text) return null;
+      const answer = JSON.parse(text);
+      if (answer.request !== request) throw otherRequest();
+      if (answer.held) throw stop("answer_injection", answer.held.message, { check: answer.held.check, response: unpack(answer) });
+      return unpack(answer);
     };
-    const had = await kept();
-    if (had) return had;
-    if (s.status !== undefined) { // done, but the store lost the answer
+    // The step is done: nothing is paid for it any more. Written down before the answer is, so that a run that is about to
+    // pay this step finds it done. A store that fails now doesn't cost the caller the answer: a later run asks for it again.
+    const finish = async (answer, held = null) => {
+      try {
+        await update((job) => {
+          const step = job.steps.get(name) ?? fresh(job);
+          Object.assign(step, { status: answer.status, checkUsd: 0 });
+          job.steps.set(name, step);
+        });
+        await store.swap(answerKey(name), null, JSON.stringify({ ...answer, request, held }));
+      } catch { /* not kept */ }
+    };
+    let had = await kept();
+    if (!had && s.status !== undefined) { // done, and its answer is being written, or the store lost it
+      await sleep(100);
+      had = await kept();
+    }
+    if (had) {
+      if (s.status === undefined) await update((job) => { const step = job.steps.get(name); if (step) step.status = had.status; }).catch(() => {});
+      return had;
+    }
+    if (s.status !== undefined) {
       s = await update((job) => {
-        const step = job.steps.get(name);
+        const step = job.steps.get(name) ?? fresh(job);
         step.by = me;
         delete step.status;
+        job.steps.set(name, step);
         return step;
       });
     }
@@ -240,24 +311,32 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
     // Nothing was bought and nothing is open: the step is as before.
     const letGo = () => update((job) => {
       const step = job.steps.get(name);
-      if (step?.by !== me || step.payment) return;
+      if (step?.by !== me || step.payment || step.status !== undefined) return;
       if (step.n || step.lostUsd) step.by = null;
       else job.steps.delete(name);
     }).catch(() => {});
     // The payment made earlier isn't sent any more, and may have been taken: it stays counted.
     const payAnew = (newId) => update((job) => {
       const step = job.steps.get(name);
-      if (step?.by !== me) throw stop("step_running", "another run of this job is buying this step now");
+      if (step?.by !== me || step.status !== undefined) throw otherRun();
       step.lostUsd = round6(step.lostUsd + step.usd);
-      Object.assign(step, { usd: 0, payment: null });
+      Object.assign(step, { usd: 0, checkUsd: 0, payment: null });
       if (newId) Object.assign(step, { n: step.n + 1, paymentId: paymentIdOf(job, name, request, step.n + 1) });
       return step;
     });
+    // Another run was quicker: its answer, when it is there.
+    const orTheirs = async (error) => {
+      const theirs = error?.code === "step_running" ? await kept() : null;
+      if (theirs) return theirs;
+      throw error;
+    };
 
     let waited = 0;
-    let anew = false; // and with { again: true } once per call
+    let anew = false; // with { again: true } at most one new payment per call
     for (;;) {
+      const resent = Boolean(s.payment);
       let open = s.payment; // the payment whose end isn't known
+      let last = null; // the one written down last, and what was open before it
       const steer = {
         payment: s.payment,
         paymentId: s.paymentId,
@@ -274,39 +353,67 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
           if (left <= 0 || (price !== null && price > left + 1e-9)) throw overBudget(seen, price === null ? null : price + extra, href);
           return left;
         },
-        async before({ name: header, headers, usd }) {
+        async before({ name: header, headers, usd, checkUsd }) {
+          last = null;
           const payment = { name: header, value: headers.get(header) };
-          await update((job) => {
+          const was = await update((job) => {
             const step = job.steps.get(name);
-            if (step?.by !== me) throw stop("step_running", "not paid: another run of this job is buying this step now");
-            if (spentOf(job) + usd > budget + 1e-9) throw overBudget(job, usd, href);
+            if (step?.by !== me || step.status !== undefined) throw otherRun();
+            const more = usd + checkUsd - step.checkUsd;
+            if (spentOf(job) + more > budget + 1e-9) throw overBudget(job, more, href);
+            const before = { payment: step.payment, usd: step.usd };
             // The register function can add a hook that lets x402 pay a second time after a 402: both are counted.
-            if (step.payment) step.lostUsd = round6(step.lostUsd + step.usd);
-            Object.assign(step, { payment, usd, takesId: Boolean(this.takesId) });
+            step.lostUsd = round6(step.lostUsd + step.usd);
+            Object.assign(step, { payment, usd, checkUsd, takesId: Boolean(this.takesId) });
+            return before;
           });
+          last = { payment, was };
           open = payment;
           s = { ...s, payment, takesId: Boolean(this.takesId) };
         },
         // The payment just written down was not sent after all.
         async unpaid() {
-          const payment = open;
-          if (!payment) return;
-          open = null;
+          if (!last) return;
+          const { payment, was } = last;
+          last = null;
+          open = was.payment;
           await update((job) => {
             const step = job.steps.get(name);
-            if (step?.payment?.value === payment.value) Object.assign(step, { payment: null, usd: 0 });
+            if (step?.payment?.value === payment.value) Object.assign(step, was, { lostUsd: round6(step.lostUsd - was.usd) }, !was.payment && { checkUsd: 0 });
           }).catch(() => {}); // not written: it stays counted
+        },
+        // The check of this step's answer: from what was kept free for it, or else from what is left.
+        async beforeCheck({ usd }) {
+          await update((job) => {
+            const step = job.steps.get(name);
+            const more = usd - (step?.checkUsd ?? 0);
+            if (spentOf(job) + more > budget + 1e-9) throw overBudget(job, more, href, "the answer is paid, but there is no money left to check it. Raise maxTotalUsd and call this step again");
+            if (step) step.checkUsd = 0;
+            job.checksUsd = round6(job.checksUsd + usd);
+          });
         },
       };
 
-      let res;
+      let res = null;
+      let failed = null;
       try {
         res = await safeFetch(url, init, { maxUsd, [JOB]: steer });
       } catch (error) {
-        if (!open) await letGo();
-        throw error;
+        if (error?.code === "answer_injection" && error.response) { // bought, checked, and not for the agent's eyes
+          const answer = await pack(error.response);
+          error.response = unpack(answer);
+          await finish(answer, { message: error.message, check: error.check ?? null });
+          throw error;
+        }
+        if (!open) {
+          await letGo();
+          return orTheirs(error);
+        }
+        // No answer to the earlier payment, or one that doesn't open (sealed.js).
+        if (!(resent && again && !anew && (error?.code === "answer_lost" || error?.paid === true))) throw error;
+        failed = error;
       }
-      if (steer.delivered) {
+      if (steer.delivered && res) {
         let answer;
         try {
           answer = await pack(res);
@@ -314,11 +421,7 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
           if (!open) await letGo();
           throw Object.assign(stop("answer_lost", `the answer broke off halfway (${String(error?.message ?? error).slice(0, 160)})${open ? "; the next call asks for it again with the same payment" : ""}`), { cause: error });
         }
-        // A store that fails now doesn't cost the caller the answer: a later run asks the seller for it again.
-        try {
-          await store.swap(answerKey(name), null, JSON.stringify(answer));
-          await update((job) => { const step = job.steps.get(name); if (step) step.status = answer.status; });
-        } catch { /* not kept */ }
+        await finish(answer);
         return unpack(answer);
       }
       if (!open) {
@@ -329,33 +432,38 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
       // A payment is open and there is no answer yet. What the seller says decides. A 402 to a payment just made goes to the
       // caller: the seller says it didn't take it, but it has it, so it stays counted, and the next call sends it again first.
       if (steer.refused) return res;
-      const refusal = await refusalOf(res);
-      const after = Number(res.headers.get("retry-after") ?? NaN);
-      if (refusal && NOT_YET.has(refusal.code) && after >= 0) {
-        const ms = Math.max(1, after) * 1000;
-        if (waited + ms > waitMs) throw stop("step_open", `the seller has no answer yet: ${refusal.says} Call this step again after ${Math.max(1, after)} seconds; it asks for the answer with the same payment`, { response: res, retryAfterMs: ms });
+      const mayAgain = again && !anew;
+      const refusal = res && await refusalOf(res);
+      const ms = refusal && refusal.code !== "request_mismatch" ? retryAfterMs(res) : null;
+      if (ms !== null && waited + ms <= waitMs) {
         await drop(res);
         await wait(ms);
         waited += ms;
         continue;
       }
-      if (!refusal && res.status !== 402) return res; // its own error; the next call asks again with the same payment
+      if (ms !== null && !mayAgain) throw stop("step_open", `the seller has no answer yet: ${refusal.says} Call this step again after ${Math.ceil(ms / 1000)} seconds; it asks for the answer with the same payment`, { response: res, retryAfterMs: ms });
+      if (res && !refusal && res.status !== 402 && !mayAgain) return res; // its own error; the next call asks again with the same payment
       const meanwhile = await kept(); // another run was paying this step, and has its answer now
       if (meanwhile) {
-        await drop(res);
+        if (res) await drop(res);
         return meanwhile;
       }
-      const why = refusal ? refusal.says : await reasonOf(res);
-      const taken = refusal ? PAID_WITHOUT_ANSWER.has(refusal.code) : USED.test(why);
-      // On its own at most once per step: a seller that keeps taking payments without an answer gets no third one.
+      const { why, settling } = refusal ? { why: refusal.says } : res?.status === 402 ? await reasonOf(res) : { why: String(failed?.message ?? `HTTP ${res?.status}`) };
+      const taken = refusal ? PAID_WITHOUT_ANSWER.has(refusal.code) : res?.status === 402 && USED.test(why);
+      // With the same id at most once per step: a seller that keeps taking payments without an answer gets no third one.
       const byId = !refusal && !taken && s.takesId && s.lostUsd === 0;
-      if (anew || !(byId || again)) {
+      // On its own only when the seller didn't take the payment to the chain: one that failed there may still have landed.
+      if (!mayAgain && !(byId && !settling)) {
         throw taken
           ? stop("step_paid_no_answer", `this step was paid, and the seller doesn't give its answer: ${why} { again: true } pays anew`, { response: res })
-          : stop("step_unknown", `not paid again: the seller doesn't take the earlier payment for this step any more${why ? ` (${why})` : ""}, and it may have been taken before. Look it up in your wallet; { again: true } pays anew`, { response: res });
+          : stop("step_unknown", `not paid again: the seller doesn't take the earlier payment for this step${why ? ` (${why})` : ""}, and it may have been taken before. Look it up in your wallet. The next call sends that payment once more; { again: true } pays anew`, { response: res });
       }
-      await drop(res);
-      s = await payAnew(!byId);
+      if (res) await drop(res);
+      try {
+        s = await payAnew(!byId);
+      } catch (error) {
+        return orTheirs(error);
+      }
       anew = true;
     }
   }

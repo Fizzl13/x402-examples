@@ -352,25 +352,28 @@ A step is a name and one request (method, URL and body). `job.step(name, url, in
 What happens when a run stops between paying and the answer:
 
 - The signed payment is written down before it is sent. The next run sends that same payment again, never a new one. A chain takes it once, so asking again can't cost more.
-- A seller that takes payment ids (x402's `payment-identifier` extension) gets one per step. If it no longer takes the old payment, for instance because that ran out unused, it is paid anew with the same id, once per step, and by that extension it gives back what it already sold under the id instead of charging. That is the seller's promise: safe-fetch can't check it on chain. When the seller's 402 says that the old payment was used, nothing new is paid. If the second payment brings no answer either, the step stops as below.
+- A seller that takes payment ids (x402's `payment-identifier` extension) gets one per step. If it no longer takes the old payment, for instance because that ran out unused, it is paid anew with the same id, once per step, and by that extension it gives back what it already sold under the id instead of charging. That is the seller's promise: safe-fetch can't check it on chain. When the seller's 402 says that the old payment was used, or that it failed while settling, nothing new is paid. If the second payment brings no answer either, the step stops as below.
 - A seller without payment ids that doesn't take the old payment either: nobody here knows whether it was paid. The step stops with `step_unknown`. Look the payment up in your wallet; `job.step(name, url, init, { again: true })` pays anew.
+
+`{ again: true }` first sends the old payment once more, then pays anew when that brings no answer, whatever the seller did with it: at most one new payment per call, within the budget. A step that is done is never bought again.
 
 | `SafePayError` code | |
 |---|---|
 | `step_open` | The seller has no answer yet, and said when to ask again (`error.retryAfterMs`). A step waits for that by itself, 60 seconds in all (`waitMs`) |
+| `answer_injection` | With `checkAnswers`: the answer was held back. It stays held back, also in later runs, without another check (the answer is in `error.response`) |
 | `step_unknown` | An earlier payment may have been taken and brings no answer; not paid again without `again: true` |
 | `step_paid_no_answer` | The same, but the seller says that the payment was used |
 | `step_running` | Another run of this job is buying this step now |
 | `step_changed` | This step was started for another request; give that one a step name of its own |
-| `over_total_budget` | The seller and the checks together don't fit in what is left (`error.spent`). Refused before anything is bought |
+| `over_total_budget` | The seller and the checks together don't fit in what is left (`error.spent`). Refused before the preflight; when steps run at the same time, one may have bought its preflight already |
 
-**What counts.** The sellers' payments and the checks (Doctor's preflight, a diagnosis, the paid answer check), each counted before it is sent. A payment whose end isn't known stays counted, also when the seller answers it with a 402, so `spentUsd` is the most the job can have cost. Runs at the same time share the budget and can't both spend the rest.
+**What counts.** The sellers' payments and the checks (Doctor's preflight, a diagnosis, the paid answer check), each counted before it is sent. The money for the check of an answer is kept free when the step is paid; when there is none left for it, the answer waits instead of being handed over unread. `{ maxUsd }` caps each payment for a step. A payment whose end isn't known stays counted, also when the seller answers it with a 402, so `spentUsd` is the most the job can have cost. Runs at the same time share the budget and can't both spend the rest.
 
-**The store** holds the answers and the signed payments: keep it as private as the answers. `fileStore(folder)` makes it readable by its owner only; delete the folder when you no longer need the job. Or bring your own: `get(key)`, and `swap(key, old, next)`, which writes `next` only when the value still is `old` (`null`: nothing there), in one go, and says whether it did.
+**The store** holds the answers and the signed payments: keep it as private as the answers. `fileStore(folder)` makes it readable by its owner only, except on Windows, where the folder's own rights hold; it needs a disk with hard links. It holds every job you keep there: give a job a folder of its own if you want to delete it when the job is over. Or bring your own: `get(key)`, and `swap(key, old, next)`, which writes `next` only when the value still is `old` (`null`: nothing there), in one go, and says whether it did.
 
 **Without a store that lasts**, for example in a fresh container per run: give the job a `secret` of your own (16 characters or more). The payment ids then stay the same, and a seller that takes them gives back what it already sold. How long depends on the seller; [x402 Doctor](https://x402-doctor.fizzl.eu), Fizzl Buy, Presign Guard and Ichimoku Signal keep an answer for a day. The budget starts again at zero then: what was spent is in the store. The secret is there because whoever knows a payment id can ask for its answer.
 
-**Limits.** An answer is read whole before you get it, so no streams. A failed step (a 500, an error in the answer) is returned as it is, and the next call asks again with the same payment. A 202 is kept as the answer: poll the address it names yourself. Answers opened by `sealFetch` are kept like others, but a run that stopped before opening one took the key with it.
+**Limits.** A job pays by x402's `exact`, `upto` and `auth-capture` schemes, not by `batch-settlement`, which signs for more than the price. An answer is read whole before you get it, so no streams. A failed step (a 500, an error in the answer) is returned as it is, and the next call asks again with the same payment. A 202 is kept as the answer: poll the address it names yourself. Answers opened by `sealFetch` are kept like others, but a run that stopped before opening one took the key with it.
 
 ## When a payment still fails
 
