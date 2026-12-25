@@ -161,6 +161,12 @@ test("xIsTwitter: only an X that is the social network", () => {
   is("posts on X and Reddit", "posts on X (Twitter) and Reddit");
   is("X profile of a user", "X (Twitter) profile of a user");
   is("get x followers", "get X (Twitter) followers");
-  for (const q of ["search tweets on X", "posts on X (Twitter)", "USDC balance on X Layer", "distance from x to y", "derivative of f on x = 3", "tokens on x402", "is x.com up", "posts from x.com/solana", "labels on x-rays", "solve 2x + 3", "gene on X chromosome", "10 x 5", "SpaceX posts", "", "weather in London"]) same(q);
+  is("search X for posts about bitcoin", "search X (Twitter) for posts about bitcoin");
+  is("latest posts from x.com/elonmusk", "latest posts from X (Twitter)/elonmusk");
+  is("posts on X/Reddit about AI", "posts on X (Twitter)/Reddit about AI");
+  is("X-posts over bitcoin", "X (Twitter)-posts over bitcoin");
+  is("trending on X 24h", "trending on X (Twitter) 24h");
+  is("X sentiment for SOL", "X (Twitter) sentiment for SOL");
+  for (const q of ["search tweets on X", "posts on X (Twitter)", "USDC balance on X Layer", "distance from x to y", "derivative of f on x = 3", "tokens on x402", "is x.com up", "afstand van x naar y", "distance from x to z", "slope on x/y", "Gen X trends", "Malcolm X profile", "news on X Games", "search x.com", "labels on x-rays", "solve 2x + 3", "gene on X chromosome", "10 x 5", "SpaceX posts", "", "weather in London"]) same(q);
   assert.equal(xIsTwitter(undefined), "");
 });

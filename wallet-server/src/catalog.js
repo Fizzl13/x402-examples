@@ -83,8 +83,9 @@ export function stem(w) {
 // on X" found no search of X at all, and Fizzl Buy picked Substack posts (Agent Exchange, 25 Dec 2026). So a question
 // about X is searched, and ranked by meaning, as "X (Twitter)". Not every X is the network: "balance on X Layer" and
 // "distance from x to y" stay as they are.
-const ON_X = /(?<![\p{L}\p{N}_])((?:on|from|via|op|van)\s+)(?:(?:https?:\/\/)?(?:www\.)?x\.com(?![\p{L}\p{N}_/-]|\.\p{L})|x(?![\p{L}\p{N}_&'’/-]|\.[\p{L}\p{N}]|\s*[=+*^<>\d]|\s+(?:layer|chain|ax[ei]s|chromosome|(?:to|and|or|tot|en|of)\s+y)(?![\p{L}\p{N}_])))/iu;
-const X_THING = /(?<![\p{L}\p{N}_.])x(?=\s+(?:posts?|accounts?|profiles?|users?|usernames?|timelines?|threads?|followers?|trends?|handles?|hashtags?|berichten|volgers)(?![\p{L}\p{N}_]))/iu;
+const NOT_IN_WORD = "(?![\\p{L}\\p{N}_])";
+const ON_X = new RegExp(`(?<![\\p{L}\\p{N}_])((?:on|from|via|op|van)\\s+)(?:(?:https?://)?(?:www\\.)?x\\.com(?![\\p{L}\\p{N}_-]|\\.\\p{L})|x(?![\\p{L}\\p{N}_&'’-]|/(?!\\p{L}{3})|\\.[\\p{L}\\p{N}]|\\s*[=+*^<>]|\\s+(?:layer|chain|games|ax[ei]s|chromosome|(?:to|and|or|tot|naar|en|of)\\s+\\p{L})${NOT_IN_WORD}))`, "iu");
+const X_THING = new RegExp(`(?<![\\p{L}\\p{N}_.]|\\b(?:gen|generation|malcolm)\\s)x(?=[\\s-]+(?:posts?|accounts?|profiles?|profiel(?:en)?|users?|usernames?|timelines?|threads?|followers?|mentions?|sentiment|trends?|trending|handles?|hashtags?|berichten|volgers)${NOT_IN_WORD})|(?<=\\bsearch\\s)x(?=\\s+for\\s)`, "iu");
 export function xIsTwitter(question) {
   const q = String(question ?? "");
   if (/twitter|tweet/i.test(q)) return q;
