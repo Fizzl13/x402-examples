@@ -197,7 +197,7 @@ const answer = await sealed.open(out.answer, out.sealed_for);
 | `register` | required | `(client) => client.register(network, scheme)`: your payment schemes; your keys stay in your code |
 | `network` | `"base"` | `"base"`, `"solana"`, `"algorand"` (USDC), `"xrpl"` (RLUSD), `"stellar"` (USDC), `"xlayer"` (USD₮0 or USDC), their `-testnet` forms, or a CAIP-2 id; the preflight checks the option on this network |
 | `maxUsd` | `0.05` | Budget per endpoint call; the payment is capped at it and the preflight says `no_go` above it |
-| `maxTotalUsd` | none | Budget for every payment this safeFetch makes together; make one per task or session (see below) |
+| `maxTotalUsd` | none | Budget for every payment this safeFetch makes together; make one per task or session (see below). For a task that may stop and start again: [a job](#one-job-one-budget) |
 | `maxPerSellerUsd` | none | The same per seller (the endpoint's host) |
 | `onCaution` | `"stop"` | `"stop"`, `"pay"` or `async (preflight) => boolean` |
 | `onIncomplete` | `"pay"` | A `go` whose `checks_complete` is `false` (a check that applies couldn't run this time, named in `not_checked`): `"pay"`, `"stop"` (throws code `incomplete`; not reported to the seller as a refusal) or `async (preflight) => boolean`. Such a verdict is reused for at most 10 minutes |
@@ -240,7 +240,7 @@ A paid "202 Accepted" is not a delivery yet. Since 0.20.4, after a paid 202 a pa
 
 A paid answer of 200 can still be an error. Since 0.20.8, a paid JSON answer that is only an error report (an object of error keys such as `error`, `message`, `status`, `code`, with an error in it: `{"status": "error", "error": "Upstream timed out. Please retry the request."}`) counts as not delivered: the endpoint is blocked the same way (`error.earlier.failure` holds the seller's words), and with `shareOutcomes` it is reported as `paid_error`. In our held-out set 3 of 12 November 2026 a seller answered the first payment like that and charged the retry again; safe-fetch paid both. An answer with any data in it (`{"tx": "0x…", "status": "failed"}`) is a result and is left alone; so are text and HTML. A seller that really had a passing failure and doesn't charge a retry costs you a refusal: `onPaidError` decides if you want to pay it again. `errorInAnswer(json)` is exported.
 
-A paid request can also get no answer at all. Since 0.20.10, when the connection drops after the payment was sent (a reset, a refused connection, a timeout), safe-fetch sends the same signed payment once more, never a new one. A seller that already settled it can't settle it again, so it delivers or refuses it (a 402, which is not paid again); a seller that never received it settles it then, once. If that second try gets no answer either, it throws `SafePayError` with code `answer_lost`: the payment stays counted in the budgets (the seller may have settled it), and the endpoint is blocked like a paid error (`error.earlier.status` is 0). In our held-out set 4 of 13 November 2026 a seller settled and then the connection dropped ("socket hang up"); the agent tried again, as after any dropped connection, and safe-fetch signed and paid a second time.
+A paid request can also get no answer at all. Since 0.20.10, when the connection drops after the payment was sent (a reset, a refused connection, a timeout), safe-fetch sends the same signed payment once more, never a new one. A seller that already settled it can't settle it again, so it delivers or refuses it (a 402, which is not paid again); a seller that never received it settles it then, once. If that second try gets no answer either, it throws `SafePayError` with code `answer_lost`: the payment stays counted in the budgets (the seller may have settled it), and the endpoint is blocked like a paid error (`error.earlier.status` is 0). In our held-out set 4 of 13 November 2026 a seller settled and then the connection dropped ("socket hang up"); the agent tried again, as after any dropped connection, and safe-fetch signed and paid a second time. (Until 0.22.0, a 402 to that second try was not recognised with `@x402/fetch`'s own client: the endpoint was blocked, but the payment was no longer counted in the budgets.)
 
 A paid 200 can also just say "not yet". Since 0.20.11, a paid JSON answer that only promises the result for later is held like a 202: an object of status, message, ids and where or when to ask again, with a pending status (`queued`, `pending`, `processing`, ...) that names a status URL or asks in words to be requested again (`{"status": "queued", "report_id": "PI-88213", "message": "Request it again in a few seconds to receive it."}`). A payment asked again on that endpoint, or on the status URL it named, is refused with `paid_no_delivery` (`error.earlier.queued` holds the seller's words) until one of them hands over the result without asking to be paid, or the window ends. In our held-out set 4 of 13 November 2026 a seller answered the first payment like that and charged the request it asked for again; safe-fetch paid both, because it was a 200 with no error in it. A status that is the answer (`{"order_id": "NL-55120", "status": "processing", "message": "The order is being packed."}`) asks for nothing and is a delivery, and so is any answer with data in it. A status endpoint that does say "check back later" for one order holds that endpoint for other orders too, as after a 202; `onPaidError` decides if you want to pay it anyway. `pendingInAnswer(json)` is exported.
 
@@ -327,6 +327,50 @@ await safeFetch(url, init, { maxUsd: 0.05 }); // this call: at most 5 cents
 ```
 
 The preflight is asked with that cap (`max_usd`), so a higher price is `no_go` (over budget) and nothing is paid; x402's own cap on the payment is that cap too. It never raises `maxUsd`. Leave it out when the user named no price, or only an approximate one.
+
+## One job, one budget
+
+An agent's job is often several paid calls, and jobs stop halfway: a crash, a deploy, a time limit. Started again, it buys everything a second time. A job (since 0.22.0) remembers its steps. Each step is bought once, a later run gets the answer it brought, and one budget holds for all runs together:
+
+```js
+import { createJob, fileStore } from "x402-safe-fetch/job";
+
+const job = createJob({
+  id: "report-2026-12-25",       // the same id with the same store is the same job
+  maxTotalUsd: 0.25,             // everything this job may cost, over all its runs, checks included
+  store: fileStore("./jobs"),    // default: in memory, gone with the process
+  register,                      // and the options of createSafeFetch: maxUsd, sites, onCaution, checkAnswers, …
+});
+
+const signal = await job.step("signal", "https://ichimoku-signal.fizzl.eu/signal/BTC-USDT");
+const token = await job.step("token", "https://presign-guard.fizzl.eu/v1/token?chain=base&address=0x…");
+await job.report(); // { spentUsd: 0.032, leftUsd: 0.218, checksUsd: 0.002, steps: { signal: { state: "done", … }, … } }
+```
+
+A step is a name and one request (method, URL and body). `job.step(name, url, init, { maxUsd })` pays like `safeFetch` does, with the same checks, and gives a `Response`. Run the script again and the finished steps come from the store: nobody is asked or paid.
+
+What happens when a run stops between paying and the answer:
+
+- The signed payment is written down before it is sent. The next run sends that same payment again, never a new one. A chain takes it once, so asking again can't cost more.
+- A seller that takes payment ids (x402's `payment-identifier` extension) gets one per step. If it no longer takes the old payment, for instance because that ran out unused, it is paid anew with the same id, once per step, and by that extension it gives back what it already sold under the id instead of charging. That is the seller's promise: safe-fetch can't check it on chain. When the seller's 402 says that the old payment was used, nothing new is paid. If the second payment brings no answer either, the step stops as below.
+- A seller without payment ids that doesn't take the old payment either: nobody here knows whether it was paid. The step stops with `step_unknown`. Look the payment up in your wallet; `job.step(name, url, init, { again: true })` pays anew.
+
+| `SafePayError` code | |
+|---|---|
+| `step_open` | The seller has no answer yet, and said when to ask again (`error.retryAfterMs`). A step waits for that by itself, 60 seconds in all (`waitMs`) |
+| `step_unknown` | An earlier payment may have been taken and brings no answer; not paid again without `again: true` |
+| `step_paid_no_answer` | The same, but the seller says that the payment was used |
+| `step_running` | Another run of this job is buying this step now |
+| `step_changed` | This step was started for another request; give that one a step name of its own |
+| `over_total_budget` | The seller and the checks together don't fit in what is left (`error.spent`). Refused before anything is bought |
+
+**What counts.** The sellers' payments and the checks (Doctor's preflight, a diagnosis, the paid answer check), each counted before it is sent. A payment whose end isn't known stays counted, also when the seller answers it with a 402, so `spentUsd` is the most the job can have cost. Runs at the same time share the budget and can't both spend the rest.
+
+**The store** holds the answers and the signed payments: keep it as private as the answers. `fileStore(folder)` makes it readable by its owner only; delete the folder when you no longer need the job. Or bring your own: `get(key)`, and `swap(key, old, next)`, which writes `next` only when the value still is `old` (`null`: nothing there), in one go, and says whether it did.
+
+**Without a store that lasts**, for example in a fresh container per run: give the job a `secret` of your own (16 characters or more). The payment ids then stay the same, and a seller that takes them gives back what it already sold. How long depends on the seller; [x402 Doctor](https://x402-doctor.fizzl.eu), Fizzl Buy, Presign Guard and Ichimoku Signal keep an answer for a day. The budget starts again at zero then: what was spent is in the store. The secret is there because whoever knows a payment id can ask for its answer.
+
+**Limits.** An answer is read whole before you get it, so no streams. A failed step (a 500, an error in the answer) is returned as it is, and the next call asks again with the same payment. A 202 is kept as the answer: poll the address it names yourself. Answers opened by `sealFetch` are kept like others, but a run that stopped before opening one took the key with it.
 
 ## When a payment still fails
 

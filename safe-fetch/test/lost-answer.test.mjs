@@ -116,3 +116,26 @@ test("an answer that comes back the first time is not sent again", async () => {
   await make(w)(URL_);
   assert.equal(w.log.paidRequests, 1);
 });
+
+test("the same with x402's own client, which hands a 402 on as a new Response (0.22.0)", async () => {
+  const { ExactEvmScheme } = await import("@x402/evm/exact/client");
+  const buyer = privateKeyToAccount(generatePrivateKey());
+  const signed = new Set();
+  let sent = 0;
+  const challenge = () => new Response("{}", { status: 402, headers: { "payment-required": Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: URL_ }, accepts: [{ scheme: "exact", network: "eip155:8453", amount: "30000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: "0x1111111111111111111111111111111111111111", maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } }] })).toString("base64") } });
+  const fetch = async (input, init) => {
+    const payment = new Headers(init?.headers ?? input.headers).get("payment-signature");
+    if (!payment) return challenge();
+    signed.add(payment);
+    sent += 1;
+    if (sent === 1) throw dropped("ECONNRESET", "socket hang up");
+    return challenge();
+  };
+  const sf = createSafeFetch({ fetch, register: (client) => client.register("eip155:8453", new ExactEvmScheme(buyer)), trusted: [new URL(URL_).host], maxUsd: 0.15, maxTotalUsd: 0.15 });
+  const res = await sf(URL_);
+  assert.equal(res.status, 402);
+  assert.equal(res.headers.get("x-safe-fetch-sent-again"), null, "our own mark stays inside");
+  assert.equal(sf.spent().totalUsd, 0.03, "the seller may have settled it the first time");
+  await assert.rejects(sf(URL_), (err) => err.code === "paid_no_delivery" && /same payment sent again was refused/.test(err.message));
+  assert.deepEqual([sent, signed.size], [2, 1]);
+});
