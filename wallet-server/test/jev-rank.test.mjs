@@ -35,7 +35,70 @@ test("ranker: Jev's scores reorder the matches, with a relevance; cached per que
   await r.rank("is this token safe to buy", items);
   assert.equal(j.calls.length, 1); // cached
   assert.deepEqual((await createRanker({ apiKey: "", fetch: j.fetch }).rank("q", items)).map((x) => x.host), ["a.test", "b.test", "c.test"]);
-  assert.deepEqual((await createRanker({ apiKey: "k", fetch: jev(() => 0, 529).fetch, log: quiet }).rank("q", items)).map((x) => x.host), ["a.test", "b.test", "c.test"]);
+  assert.deepEqual((await createRanker({ apiKey: "k", fetch: jev(() => 0, 529).fetch, sleep: async () => {}, log: quiet }).rank("q", items)).map((x) => x.host), ["a.test", "b.test", "c.test"]);
+});
+
+// TypeSafe that fails in the given ways first ("lost": the connection, "late": no answer in time, a number: that status),
+// and then answers.
+const shaky = (ways, headers = {}) => {
+  const j = jev((d) => (d.startsWith("Honeypot") ? 3 : 0));
+  let n = 0;
+  const waits = [], lines = [];
+  const fetch = async (url, init) => {
+    const way = ways[n++];
+    if (way === "lost") throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+    if (way === "late") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    if (way) return new Response("{}", { status: way, headers });
+    return j.fetch(url, init);
+  };
+  const r = createRanker({ apiKey: "k", fetch, sleep: async (ms) => { waits.push(ms); }, log: { warn: (line) => lines.push(line) } });
+  return { rank: () => r.rank("is this token safe", items), waits, lines, asked: () => n };
+};
+const KEYWORDS = ["a.test", "b.test", "c.test"];
+
+test("ranker: a lost connection, no answer in time, a 429 or a 5xx gets another try, and then it is ranked by meaning", async () => {
+  for (const ways of [["lost"], ["late"], [429], [500], [529], ["lost", 503]]) {
+    const s = shaky(ways), out = await s.rank();
+    assert.deepEqual([out[0].host, out[0].relevance, s.asked()], ["b.test", 1, ways.length + 1], String(ways));
+    assert.deepEqual(s.lines, []);
+    assert.ok(s.waits.every((ms, i) => ms >= 250 * 2 ** i && ms < 500 * 2 ** i), `${s.waits}`);
+  }
+});
+
+test("ranker: after three tries the keyword order stays, without a relevance, and the log says why; the next search asks again", async () => {
+  const s = shaky(["lost", "lost", "lost"]), out = await s.rank();
+  assert.deepEqual(out.map((x) => x.host), KEYWORDS);
+  assert.ok(out.every((x) => x.relevance === undefined));
+  assert.equal(s.asked(), 3);
+  assert.deepEqual(s.lines, ["[jev] search TypeError: fetch failed (ECONNRESET)"]);
+  assert.equal((await s.rank())[0].host, "b.test");
+});
+
+test("ranker: a request that is refused is not sent again, and a wait that doesn't fit is not waited", async () => {
+  for (const [ways, headers, line] of [[[400], {}, "HTTP 400"], [[402], {}, "HTTP 402"], [[429], { "retry-after": "30" }, "HTTP 429"]]) {
+    const s = shaky(ways, headers);
+    assert.deepEqual((await s.rank()).map((x) => x.host), KEYWORDS);
+    assert.deepEqual([s.asked(), s.waits, s.lines], [1, [], [`[jev] search ${line}`]]);
+  }
+  const s = shaky([429], { "retry-after": "2" });
+  assert.equal((await s.rank())[0].host, "b.test");
+  assert.deepEqual(s.waits, [2000]);
+});
+
+test("ranker: all tries together stay within the time a search may take", async () => {
+  let at = 1_800_000_000_000, n = 0;
+  const start = at;
+  const fetch = async () => { n++; at += 2500; throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
+  const r = createRanker({ apiKey: "k", fetch, now: () => at, sleep: async (ms) => { at += ms; }, log: quiet });
+  assert.deepEqual((await r.rank("q", items)).map((x) => x.host), KEYWORDS);
+  assert.equal(n, 2);
+  assert.ok(at - start <= 6000);
+});
+
+test("ranker: a single match is judged too, so it can be told that it isn't what was asked", async () => {
+  const r = createRanker({ apiKey: "k", fetch: jev(() => 0).fetch, log: quiet });
+  assert.deepEqual((await r.rank("weather in London", items.slice(0, 1))).map((x) => [x.host, x.relevance]), [["a.test", 0]]);
+  assert.deepEqual(await r.rank("weather in London", []), []);
 });
 
 test("catalog.search: best-sort with words uses the ranker; cheap-sort does not", async () => {
