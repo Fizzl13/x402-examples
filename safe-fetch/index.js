@@ -847,7 +847,7 @@ export function createSafeFetch({
         paidGuard.record(url, { method, body: init.body }, 200, { redirectedTo: landed, failure: String(error.message).slice(0, 160) });
         // An answer in the clear is still an answer: read by checkAnswers like any other. One that is held back says in
         // `cause` that it came in the clear.
-        if (error.response) error.response = await checkAnswer(url, method, error.response, step).catch((held) => { throw Object.assign(held, { cause: error }); });
+        if (error.response) error.response = await checkAnswer(url, method, error.response, step?.payCheck).catch((held) => { throw Object.assign(held, { cause: error }); });
         throw error;
       }
       if (limited) addSpend(host, -counted);
@@ -969,7 +969,8 @@ export function createSafeFetch({
     headers.set(ANSWER_CHECK_HEADER, verdict);
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
   }
-  async function checkAnswer(url, method, res, step = null) {
+  // `payCheck` (a job): called before the check is paid; when it throws, the answer isn't handed over unread.
+  async function checkAnswer(url, method, res, payCheck = null) {
     if (!checkAnswers || !res.ok) return res;
     const type = res.headers.get("content-type") || "";
     let text;
@@ -992,11 +993,10 @@ export function createSafeFetch({
     try {
       const r = checkAnswers === "quick"
         ? await baseFetch(`${base}/v1/injection/quick`, { method: "POST", headers, body })
-        : await (step ? makePayingFetch(INJECTION_CAP, serviceFetch(INJECTION_CAP, step.beforeCheck)) : payInjection)(`${base}/v1/injection`, { method: "POST", headers, body });
+        : await (payCheck ? makePayingFetch(INJECTION_CAP, serviceFetch(INJECTION_CAP, payCheck)) : payInjection)(`${base}/v1/injection`, { method: "POST", headers, body });
       check = r.ok ? await r.json().catch(() => null) : null;
     } catch (error) {
-      // The job has no money left for the check, or can't write it down: the answer waits, it isn't handed over unread.
-      if (step && error?.paid === false) {
+      if (payCheck && error?.paid === false) {
         delete error.paid; // that was about the check; the seller was paid
         throw error;
       }
@@ -1033,7 +1033,7 @@ export function createSafeFetch({
     try {
       res = await baseFetch(url, { ...init, headers });
     } catch (error) {
-      if (error?.paid === true && error.response) error.response = await checkAnswer(url, method, error.response, step).catch((held) => { throw Object.assign(held, { cause: error }); });
+      if (error?.paid === true && error.response) error.response = await checkAnswer(url, method, error.response, step.payCheck).catch((held) => { throw Object.assign(held, { cause: error }); });
       if (typeof error?.paid === "boolean") throw error; // sealed.js
       throw Object.assign(new SafePayError(`no answer came back from ${hostOf(url)}, also not when the same payment was sent again (${String(error?.message ?? error).slice(0, 160)}). Nothing new was signed.`, { code: "answer_lost", url }), { cause: error });
     }
@@ -1041,8 +1041,10 @@ export function createSafeFetch({
     step.delivered = await endsStep(res, { failure, queued });
     // This step's payment is what the endpoint was blocked for: delivered now, so the next step may pay there again.
     if (step.delivered && res.status !== 202 && !queued) { paidGuard.delivered(url, { method }); paidGuard.clear(url, { method, body: init.body }); }
-    return checkAnswer(url, method, res, step);
+    return res;
   }
+  // A job keeps an answer before it is read (job.js), so it does that itself.
+  if (job) job.check = checkAnswer;
 
   async function safeFetch(input, init = {}, { maxUsd: callMaxUsd, [JOB]: step = null } = {}) {
     const { url, method } = requestOf(input, init);
@@ -1107,13 +1109,16 @@ export function createSafeFetch({
     // A job's budget is for the checks too: refused before the preflight when that and the price don't fit together.
     step?.fits(paying ? usdOfOption(paying, payNetwork) : null, (trustedHost || knownVerdict(url, method, offer.fingerprint, payTo, callBudget) ? 0 : PREFLIGHT_USD) + stepCheckUsd);
 
-    if (trustedHost) return checkAnswer(url, method, await payAndCheck(url, init, method, offer, kept, callBudget, step), step);
+    if (trustedHost) {
+      const res = await payAndCheck(url, init, method, offer, kept, callBudget, step);
+      return step ? res : checkAnswer(url, method, res);
+    }
 
     const { preflight, cached } = await preflightFor(url, method, offer.fingerprint, payTo, callBudget);
     const payAfterPreflight = async () => {
       const res = await payAndCheck(url, init, method, offer, kept, callBudget, step);
       reportOutcome(url, method, preflight, res);
-      return checkAnswer(url, method, res, step);
+      return step ? res : checkAnswer(url, method, res);
     };
     onPreflight?.(preflight, { url, method, cached });
     const why = preflight.summary || preflight.verdict;

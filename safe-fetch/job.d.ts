@@ -65,6 +65,11 @@ export interface JobError extends SafePayError {
   step: string;
   /** With code "step_open": when to call the step again. */
   retryAfterMs?: number;
+  /**
+   * What the seller sent, when there is something. With "answer_injection" it is the answer that was held back. When the
+   * check of a paid answer couldn't be paid ("over_total_budget") it is that answer, not checked yet: call the step again.
+   */
+  response?: Response;
 }
 
 export function createJob(options: JobOptions): Job;
