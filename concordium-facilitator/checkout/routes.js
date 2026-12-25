@@ -55,10 +55,12 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
   const prices = rate ?? createRate({ proxy, fetchImpl, now });
   const base = (req) => (publicUrl ? publicUrl.replace(/\/+$/, '') : `${req.headers['x-forwarded-proto'] === 'http' ? 'http' : 'https'}://${String(req.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, '')}`);
   const wc = /^[0-9a-f]{32}$/.test(String(walletConnect)) ? walletConnect : '';
-  // Replacer functions, so a "$&" in a seller's title stays text.
-  const page = (mode, data) => PAGE
-    .replace('__CHECKOUT__', () => JSON.stringify({ mode, net, network, walletConnect: wc, ...data }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'))
-    .replaceAll('__TITLE__', () => esc(data.title ? `${data.title} · Fizzl Checkout` : 'Fizzl Checkout'));
+  // In one pass, with a replacer function: a "$&" or a "__TITLE__" in a seller's title stays text.
+  const page = (mode, data) => {
+    const json = JSON.stringify({ mode, net, network, walletConnect: wc, ...data }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    const title = esc(data.title ? `${data.title} · Fizzl Checkout` : 'Fizzl Checkout');
+    return PAGE.replace(/__CHECKOUT__|__TITLE__/g, (m) => (m === '__TITLE__' ? title : json));
+  };
   let paid = { at: 0, list: [] };
   // The payments each link took through this facilitator since it started (GET /checkout/status), for the till: it
   // shows "Paid" for exactly the sale on screen. In memory only; the chain (GET /checkout/payments) is the record.

@@ -2638,6 +2638,7 @@ footer { font-size: 14px; line-height: 1.9; }
     q.delete("pair");
     history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
     showTab("agents");
+    howtoSet = true; // the first drawing of the agents leaves the box with the code open
     $("#pairCode").value = code;
     scrollTo($("#pairCard"), "center");
     pairLookup(code);
@@ -2875,11 +2876,12 @@ footer { font-size: 14px; line-height: 1.9; }
     clearInterval(devPoll);
     configAsked = null; // the ways in may have changed by the next sign-out
     linkPrompt();
-    const first = $("#app").hidden;
+    const direct = $("#app").hidden && $("#loginView").hidden; // opened while signed in, not just through the sign-in card
     $("#loginView").hidden = true; $("#app").hidden = false; $("#logout").hidden = false; $("#addAgentTop").hidden = false;
-    if (first && location.hash === "#how") setTimeout(howItWorks, 0); // from another page's menu; once the agents are drawn
     api("GET", "/api/me").then((m) => { me = m; renderAccount(); }, () => {});
-    refresh(); clearInterval(timer); timer = setInterval(refresh, 4000);
+    // From another page's menu (/#how): once the agents are drawn, since that moves the text.
+    refresh().then(() => { if (direct && location.hash === "#how") howItWorks(); });
+    clearInterval(timer); timer = setInterval(refresh, 4000);
     loadCats();
     pairFromLink();
     fundFromLink();

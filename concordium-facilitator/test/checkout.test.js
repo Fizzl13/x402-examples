@@ -114,6 +114,9 @@ test('the seller makes a link; a person gets the pay page, an agent gets x402', 
     assert.match(text, /<title>Wine &lt;b&gt;&quot;\$&amp;&quot;&lt;\/b&gt; · Fizzl Checkout<\/title>/, 'the title is escaped, "$&" kept as text');
     assert.match(text, /<meta property="og:title" content="Wine &lt;b&gt;&quot;\$&amp;&quot;&lt;\/b&gt; · Fizzl Checkout">/, 'and in what a chat shows of the link');
     assert.ok(!text.includes('<b>"$&"</b>'), 'no raw markup from the seller');
+    const odd = await (await s.post('/checkout/new', { title: '__TITLE__ \\x', payTo: SELLER, price: '5' })).json();
+    const oddText = await (await fetch(`${s.base}${new URL(odd.url).pathname}`, { headers: { accept: 'text/html' } })).text();
+    assert.ok(oddText.includes('"title":"__TITLE__ \\\\x"'), 'a title that looks like a placeholder stays text in the script too');
     assert.match(text, /"mode":"buyer"/);
     assert.match(text, /"words":"18 or older"/);
 
