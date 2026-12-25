@@ -79,6 +79,17 @@ export function stem(w) {
   if (w.endsWith("s")) return w.slice(0, -1);
   return w;
 }
+// "X" as the social network. One letter is no search word, and listings say "Twitter" or "tweets": "search recent posts
+// on X" found no search of X at all, and Fizzl Buy picked Substack posts (Agent Exchange, 25 Dec 2026). So a question
+// about X is searched, and ranked by meaning, as "X (Twitter)". Not every X is the network: "balance on X Layer" and
+// "distance from x to y" stay as they are.
+const ON_X = /(?<![\p{L}\p{N}_])((?:on|from|via|op|van)\s+)(?:(?:https?:\/\/)?(?:www\.)?x\.com(?![\p{L}\p{N}_/-]|\.\p{L})|x(?![\p{L}\p{N}_&'’/-]|\.[\p{L}\p{N}]|\s*[=+*^<>\d]|\s+(?:layer|chain|ax[ei]s|chromosome|(?:to|and|or|tot|en|of)\s+y)(?![\p{L}\p{N}_])))/iu;
+const X_THING = /(?<![\p{L}\p{N}_.])x(?=\s+(?:posts?|accounts?|profiles?|users?|usernames?|timelines?|threads?|followers?|trends?|handles?|hashtags?|berichten|volgers)(?![\p{L}\p{N}_]))/iu;
+export function xIsTwitter(question) {
+  const q = String(question ?? "");
+  if (/twitter|tweet/i.test(q)) return q;
+  return ON_X.test(q) ? q.replace(ON_X, "$1X (Twitter)") : q.replace(X_THING, "X (Twitter)");
+}
 export const words = (t) => String(t ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).map((w) => NL[w] ?? w).filter((w) => w.length >= 3 && !STOP.has(w)).map(stem);
 // ---------- skill.md: does a seller publish instructions agents can follow? ----------
 // Checked for the sellers in search results only, from the server, so carefully: https on the
@@ -434,7 +445,8 @@ export function createCatalog({ url = DISCOVERY_URL, fetch: fetchImpl = globalTh
     // `fresh` (new providers only), `skill` (only sellers with a skill.md), `reliable` (only sellers x402 Doctor
     // has seen paying out on 90%+ of checks over 5+ days). `sort`: "best" (default), "cheap" or "record".
     async search(query, { maxUsd = Infinity, limit = 20, category = null, page = 1, networks = null, fresh = false, skill = false, reliable = false, sort = "best" } = {}) {
-      const terms = words(query);
+      const asked = xIsTwitter(query);
+      const terms = words(asked);
       const nets = networks?.length ? new Set(networks) : null;
       if (!terms.length && !category && !fresh && !skill && !reliable) return { query: String(query ?? ""), results: [], total: 0, page: 1, pages: 0 };
       const found = new Map(); // one result per URL
@@ -494,7 +506,7 @@ export function createCatalog({ url = DISCOVERY_URL, fetch: fetchImpl = globalTh
       else if (sort === "record") { await trust?.ready(); all.sort((a, b) => tier(b) - tier(a) || record(b) - record(a) || (b.score ?? 0) - (a.score ?? 0) || a.cheapest - b.cheapest); }
       else if (browse) all.sort((a, b) => has(b) - has(a) || tier(b) - tier(a) || record(b) - record(a) || Number(b.isNew) - Number(a.isNew) || a.cheapest - b.cheapest);
       // "best" with words: the best keyword matches ranked by meaning (src/jev-rank.js); keyword order if off or failing.
-      else if (ranker?.enabled) all = await ranker.rank(String(query), all);
+      else if (ranker?.enabled) all = await ranker.rank(asked, all);
       const per = Math.min(50, Math.max(1, Math.floor(limit) || 20)), pages = Math.ceil(all.length / per);
       const at = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, pages));
       // coverage (with words): the share of the question's words the listing has, rare words weighing more (0 to 1).
