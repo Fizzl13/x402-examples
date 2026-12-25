@@ -57,7 +57,17 @@ const menu = (site) => [
 export const head = ({ title, description = '', noindex = false }) => `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${noindex ? '<meta name="robots" content="noindex">\n' : ''}<title>${esc(title)}</title>
-${description ? `<meta name="description" content="${esc(description)}">\n` : ''}${links()}`;
+${description ? `<meta name="description" content="${esc(description)}">\n` : ''}${noindex ? '' : share({ title, description })}${links()}`;
+// What a chat or X shows when somebody shares the page; the pictures are fizzl.eu's.
+const share = ({ title, description }) => `<meta property="og:type" content="website">
+<meta property="og:site_name" content="fizzl">
+<meta property="og:title" content="${esc(title)}">
+${description ? `<meta property="og:description" content="${esc(description)}">\n` : ''}<meta property="og:image" content="https://fizzl.eu/media/og-concordium.jpg?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Trusted payments for AI agents on Concordium: check the seller, pay without CCD for the fee, prove it on chain.">
+<meta name="twitter:card" content="summary_large_image">
+`;
 const links = () => `<meta name="theme-color" content="#020708">
 <link rel="icon" href="${asset('icon.png')}" type="image/png">
 <link rel="stylesheet" href="${asset('fonts.css')}">
