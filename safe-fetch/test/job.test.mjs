@@ -11,6 +11,7 @@ import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { canonicalJson, inputHash, SafePayError, BASE } from "../index.js";
 import { createJob, fileStore, memoryStore } from "../job.js";
+import { HEADER, sealFetch } from "../sealed.js";
 
 const doctorKey = privateKeyToAccount(generatePrivateKey());
 const buyer = privateKeyToAccount(generatePrivateKey());
@@ -959,6 +960,27 @@ test("a note instead of the answer is checked from what is left, not from what i
   await assert.rejects(jobOf(cut, { store: kept, checkAnswers: "paid" }).step("a", PLAIN), code("answer_lost"));
   assert.equal((await jobOf(cut, { store: kept, checkAnswers: "paid" }).step("a", PLAIN)).status, 200);
   assert.equal(new Set(cut.log.paid).size, 1);
+});
+
+test("an answer in the clear that should have been sealed: its check comes from the money kept free, and it isn't lost", async () => {
+  const offer = { "sealed-delivery": { info: { version: 1, kem: "X-Wing", aead: "AES-256-GCM", kdf: "HKDF-SHA256", header: HEADER } } };
+  const run = (w, store, maxTotalUsd = 0.031) => jobOf(w, { store, checkAnswers: "paid", maxTotalUsd, fetch: sealFetch(async (input, init) => {
+    const res = await w.fetch(input, init);
+    if (res.status !== 402 || !String(input.url ?? input).startsWith(new URL(PLAIN).origin)) return res;
+    const said = decode(res.headers.get("payment-required"));
+    return new Response("{}", { status: 402, headers: { "payment-required": Buffer.from(JSON.stringify({ ...said, extensions: { ...said.extensions, ...offer } })).toString("base64") } });
+  }) });
+  for (const verdict of ["green", "red"]) {
+    const w = world({ check: () => ({ verdict }) });
+    const store = memoryStore();
+    await assert.rejects(run(w, store).step("a", PLAIN), (e) => (verdict === "red" ? code("answer_injection")(e) && e.cause.code === "not_sealed" : e.code === "not_sealed") && e.response.headers.get("x-answer-check") === verdict);
+    assert.deepEqual([w.log.settled.length, w.log.checks, (await run(w, store).report()).spentUsd], [1, 1, 0.031]);
+    if (verdict === "red") await assert.rejects(run(w, store).step("a", PLAIN), code("answer_injection"));
+  }
+  // The check costs more than was kept free: the answer goes along with the error.
+  const dear = world({ check: () => ({ verdict: "green" }), checkPrice: 15000 });
+  const stopped = await run(dear, memoryStore()).step("a", PLAIN).then(() => null, (e) => e);
+  assert.deepEqual([stopped.code, (await stopped.response.json()).bought], ["over_total_budget", "/v1/c"]);
 });
 
 test("two runs read one answer: held back outweighs a check that failed", async () => {

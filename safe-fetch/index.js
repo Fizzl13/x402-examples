@@ -847,7 +847,7 @@ export function createSafeFetch({
         paidGuard.record(url, { method, body: init.body }, 200, { redirectedTo: landed, failure: String(error.message).slice(0, 160) });
         // An answer in the clear is still an answer: read by checkAnswers like any other. One that is held back says in
         // `cause` that it came in the clear.
-        if (error.response) error.response = await checkAnswer(url, method, error.response, step?.payCheck).catch((held) => { throw Object.assign(held, { cause: error }); });
+        if (error.response) error.response = await checkAnswer(url, method, error.response, step?.payCheck).catch((held) => { throw Object.assign(held, { cause: error, response: held.response ?? error.response }); });
         throw error;
       }
       if (limited) addSpend(host, -counted);
@@ -1033,7 +1033,7 @@ export function createSafeFetch({
     try {
       res = await baseFetch(url, { ...init, headers });
     } catch (error) {
-      if (error?.paid === true && error.response) error.response = await checkAnswer(url, method, error.response, step.payCheck).catch((held) => { throw Object.assign(held, { cause: error }); });
+      if (error?.paid === true && error.response) error.response = await checkAnswer(url, method, error.response, step.payCheck).catch((held) => { throw Object.assign(held, { cause: error, response: held.response ?? error.response }); });
       if (typeof error?.paid === "boolean") throw error; // sealed.js
       throw Object.assign(new SafePayError(`no answer came back from ${hostOf(url)}, also not when the same payment was sent again (${String(error?.message ?? error).slice(0, 160)}). Nothing new was signed.`, { code: "answer_lost", url }), { cause: error });
     }

@@ -419,7 +419,7 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
             if (step?.payment?.value === payment.value) Object.assign(step, was);
           }).catch(() => {}); // not written: it stays counted
         },
-        payCheck: payCheck(false),
+        payCheck: payCheck(true), // for an answer in the clear that should have been sealed
       };
 
       let res = null;
@@ -428,7 +428,7 @@ export function createJob({ id, maxTotalUsd, store = memoryStore(), secret, wait
         res = await safeFetch(url, init, { maxUsd, [JOB]: steer });
       } catch (error) {
         if (error?.code === "answer_injection" && error.response) { // an answer in the clear that should have been sealed
-          return give(await finish({ ...(await pack(error.response)), request, held: { message: error.message, check: error.check ?? null } }));
+          return give(await finish({ ...(await pack(error.response)), request, held: { message: error.message, check: error.check ?? null } })).catch((held) => { throw Object.assign(held, { cause: error.cause }); });
         }
         if (!open) {
           await letGo();
