@@ -433,3 +433,14 @@ test('/prepare refuses a payTo that is no account on this chain and counts nothi
     assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address })).status, 200, 'the one payment of the day is still there');
   } finally { await s.close(); }
 });
+
+test('/prepare refuses an account that needs more than five signatures', async () => {
+  const many = { ...buyer.info, accountCredentials: { 0: { value: { contents: { credentialPublicKeys: { threshold: 6, keys: {} } } } } } };
+  const s = await serve({ node: { ...chain(), accountInfo: async () => many } });
+  try {
+    const no = await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address });
+    assert.deepEqual([no.status, no.error, no.transaction], [400, 'invalid_payload', undefined]);
+    assert.match(no.message, /6 signatures/);
+    assert.equal((await s.call('/health')).settled_today, 0);
+  } finally { await s.close(); }
+});

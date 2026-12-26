@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { AccountAddress, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
-import { buildPayment, verifyPayment, settlePayment, transferOf } from '../src/scheme.js';
+import { AccountAddress, Transaction, buildAccountSigner, buildBasicAccountSigner } from '@concordium/web-sdk';
+import { buildPayment, verifyPayment, settlePayment, signaturesNeeded, transferOf } from '../src/scheme.js';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const NOW = Date.UTC(2026, 10, 6, 12, 0, 0);
@@ -147,4 +147,29 @@ test('a payTo that is no account on this chain: nothing is signed or sent', asyn
     const there = { ...node(), accountExists: async () => true };
     assert.equal((await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: there, now: NOW })).success, true);
   }
+});
+
+test('the sponsor pays for at most five signatures', async () => {
+  const keys = Array.from({ length: 6 }, () => { const { privateKey, publicKey } = generateKeyPairSync('ed25519'); return { priv: privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32).toString('hex'), pub: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex') }; });
+  const settle = async (n) => {
+    const mine = keys.slice(0, n);
+    const info = { ...buyer.info, accountCredentials: { 0: { value: { contents: { credentialPublicKeys: { threshold: n, keys: Object.fromEntries(mine.map((k, i) => [i, { schemeId: 'Ed25519', verifyKey: k.pub }])) } } } } } };
+    const signer = buildAccountSigner({ 0: Object.fromEntries(mine.map((k, i) => [i, k.priv])) });
+    assert.equal(signaturesNeeded(info), n);
+    const st = { ...node(), accountInfo: async () => info };
+    const s = await settlePayment({ requirements: req(), payload: await pay(req(), { signer, signatures: n }), sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: st, now: NOW });
+    return { ...s, sent: st.sent.length };
+  };
+  const five = await settle(5);
+  assert.deepEqual([five.success, five.sent], [true, 1], five.detail);
+  const six = await settle(6);
+  assert.deepEqual([six.success, six.errorReason, six.sent], [false, 'invalid_payload', 0]);
+  assert.match(six.detail, /6 signatures.*at most 5/);
+  // A header that says one while more are attached counts what is attached.
+  const lying = await pay(req());
+  const c0 = lying.signedTransaction.signatures.sender[0];
+  for (let i = 1; i < 6; i++) c0[i] = c0[0];
+  const v = await verifyPayment({ requirements: req(), payload: lying, sponsor: sponsor.address, node: node(), now: NOW });
+  assert.deepEqual([v.isValid, v.invalidReason], [false, 'invalid_payload']);
+  assert.match(v.detail, /at most 5/);
 });

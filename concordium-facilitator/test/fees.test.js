@@ -118,8 +118,24 @@ test('the balance must cover the fee as it is now, not a fixed 6 CCD', async () 
   assert.deepEqual([short.needed_ccd, short.ok], ['10.271537', false]);
   assert.equal((await at('10271537', '10271537')).ok, true);
   assert.equal((await at('6000000', '3000000')).needed_ccd, '6', 'never less than 6');
-  // Old high fees are forgotten after 20 payments, and a sponsored transaction that is no payment doesn't count.
+});
+
+test('a few expensive payments to another seller do not raise what this one needs', async () => {
   const days = (n, fee) => Array.from({ length: n }, (_, i) => pay(`2026-11-2${1 + Math.floor(i / 10)}T0${i % 10}:00:00Z`, fee, BUYER));
-  const old = await credit([pay('2026-11-20T08:00:00Z', '30000000', BUYER), ...days(20, '8000000'), { blockTime: sec('2026-11-23T08:00:00Z'), sponsor: { sponsor: SPONSOR, cost: '15444016' }, details: { type: 'update', outcome: 'success', events: [] } }]).standing(SELLER);
-  assert.equal(old.needed_ccd, '8');
+  const s = await credit([deposit('2026-11-20T07:00:00Z', '20000000'), ...days(12, '8000000'), ...days(8, '270000000')], { freePerDay: 0 }).standing(SELLER);
+  assert.deepEqual([s.needed_ccd, s.ok], ['8', true]);
+  // Only the last 20 count, and a sponsored transaction that is no payment doesn't.
+  const update = { blockTime: sec('2026-11-23T08:00:00Z'), sponsor: { sponsor: SPONSOR, cost: '15444016' }, details: { type: 'update', outcome: 'success', events: [] } };
+  assert.equal((await credit([...days(30, '30000000'), ...days(11, '8000000'), ...Array(20).fill(update)]).standing(SELLER)).needed_ccd, '8');
+});
+
+test('an empty answer after a good one is an error, not an empty history', async () => {
+  let list = numbered([deposit('2026-11-22T07:00:00Z', '20000000')]);
+  let t = T0;
+  const c = createFeeCredit({ network: MAINNET, sponsor: SPONSOR, fetch: (u) => paged(list)(u), now: () => t });
+  assert.equal((await c.standing(SELLER)).balance_ccd, '20');
+  const good = list; list = []; t += 61_000;
+  await assert.rejects(c.standing(SELLER), /no history/);
+  list = good;
+  assert.equal((await c.standing(SELLER)).balance_ccd, '20');
 });

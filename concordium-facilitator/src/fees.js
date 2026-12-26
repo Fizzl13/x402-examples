@@ -9,7 +9,7 @@
 //
 // standing(payTo) -> { payTo, free_per_day, free_left_today, deposited_ccd, charged_ccd, balance_ccd, needed_ccd, ok }
 // ok: a payment to this seller may be sponsored now (a free one left today, or the balance covers one more fee:
-// needed_ccd, the highest of the last 20).
+// needed_ccd, the middle fee of the last 20 payments).
 import { WALLET_PROXY } from './history.js';
 
 const MICRO = 1_000_000n;
@@ -44,7 +44,7 @@ function tokenTo(d) {
   return null;
 }
 
-export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, freePerDay = 3, reserveMicro = 6n * MICRO, ttlMs = 60_000, now = () => Date.now(), limit = 1000, maxPages = 50 } = {}) {
+export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, freePerDay = 3, reserveMicro = 6n * MICRO, ttlMs = 60_000, now = () => Date.now(), limit = 1000, maxPages = 200 } = {}) {
   let cached = null, at = 0, pending = null;
   let newest = null; // the history id of the newest transaction in `cached`: a later read asks only for what came after it
   const local = new Map(); // `${day}|${payTo}` -> payments sponsored by this process today and not yet seen on chain
@@ -59,7 +59,7 @@ export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network],
       if (!res.ok) throw new Error(`wallet proxy ${res.status}`);
       const body = await res.json();
       const list = body.transactions;
-      if (!Array.isArray(list)) throw new Error('the wallet proxy sent no history');
+      if (!Array.isArray(list) || (!list.length && !page && newest !== null)) throw new Error('the wallet proxy sent no history');
       const known = newest === null ? -1 : list.findIndex((t) => t.id <= newest);
       const end = known >= 0 || list.length < Math.min(limit, Number(body.limit) || limit); // body.limit: the page size it used
       // The newest transaction read before is not in the history any more (it was numbered anew): read it all again.
@@ -74,12 +74,13 @@ export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network],
     if (Number.isSafeInteger(fresh[0]?.id)) newest = fresh[0].id;
     return [...before, ...fresh.map((t) => feeEvent(t, sponsor)).filter(Boolean).reverse()]; // oldest first
   }
-  // What one more payment may cost: the network's fee is set in euro, so in CCD it moves with the price. The highest
-  // fee of the last 20 payments, and never less than reserveMicro.
+  // What one more payment costs: the network's fee is set in euro, so in CCD it moves with the price. The middle fee of
+  // the last 20 payments, and never less than reserveMicro. The middle one, not the highest: these are payments to every
+  // seller, and one expensive payment to somebody else must not make this seller's deposit too small.
   function reserveOf(evs) {
-    let max = reserveMicro, seen = 0;
-    for (let i = evs.length - 1; i >= 0 && seen < 20; i--) if (evs[i].kind === 'payment' && evs[i].to) { seen += 1; if (evs[i].fee > max) max = evs[i].fee; }
-    return max;
+    const fees = evs.filter((e) => e.kind === 'payment' && e.to).slice(-20).map((e) => e.fee).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const middle = fees[fees.length >> 1] ?? 0n;
+    return middle > reserveMicro ? middle : reserveMicro;
   }
   async function events() {
     if (cached && now() - at < ttlMs) return cached;

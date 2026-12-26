@@ -5,7 +5,7 @@ import { createJudge, judgePage } from './judge.js';
 import { BADGE_CARD_PATH } from './badge-cards.js';
 import fs from 'node:fs';
 import http from 'node:http';
-import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing } from './scheme.js';
+import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing, tooManySignatures } from './scheme.js';
 import { page } from './page.js';
 import { siteFile } from './site.js';
 import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
@@ -214,7 +214,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // The limit refusals say in words what the reason code says ("daily limit", "cap", "prepay"), so a wallet that reads
   // the message rather than our codes knows a sponsorship cap was hit, not a broken payment (Agent OS v2.4.0's
   // evaluateFacilitatorCapFallback looks for those words; 8 Dec 2026).
-  const FEE_CREDIT_HELP = () => `free daily sponsorship cap reached for this seller: ${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller prepays the fees: send CCD from the payTo account to the sponsor ${sponsor} as a deposit, and each fee is taken from it. GET /fees?payTo= shows the balance.`;
+  const FEE_CREDIT_HELP = () => `free daily sponsorship cap reached for this seller: ${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller prepays the fees: send CCD from the payTo account to the sponsor ${sponsor} as a deposit, and each fee is taken from it. GET /fees?payTo= shows the balance and what it must be for the next payment (needed_ccd).`;
   const DAILY_LIMIT_HELP = () => `this facilitator's daily limit of ${dailyLimit} sponsored payments (its sponsorship cap) is reached; it resets at 00:00 UTC`;
   const BUYER_LIMIT_HELP = () => `daily limit per buyer reached: this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day (its sponsorship cap); it resets at 00:00 UTC`;
   const feeCharged = (payTo) => feeCredit && !(allowed && allowed.has(payTo));
@@ -296,6 +296,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (refused) return no(400, refused, refusalMessage(refused) ?? undefined);
     const info = await node.accountInfo(sender);
     if (!info) return no(400, 'invalid_sender', 'the sender account does not exist');
+    const signed = tooManySignatures(signaturesNeeded(info));
+    if (signed) return no(400, 'invalid_payload', signed);
     const missing = await payToMissing(requirements, node);
     if (missing) return no(400, 'invalid_payment_requirements', missing);
     const coSign = coSignRule(requirements, requirements.amount, info);

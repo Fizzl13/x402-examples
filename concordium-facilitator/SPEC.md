@@ -56,7 +56,9 @@ Everything the spec's verification rules require, which this facilitator checks 
 
 Stricter than the spec (it allows that):
 
-- **Energy**: the transaction's energy is no more than a transfer needs, so the sponsor never pays for more.
+- **Energy**: the transaction's energy is no more than a transfer needs, and it carries at most five sender signatures
+  (each adds to the fee, and an account can ask for up to 255), so the sponsor never pays for more. `/prepare` refuses an
+  account that needs more than five.
 - **The seller's account exists**: a `payTo` that is no account on this chain (a mainnet account in a testnet 402) is
   refused `invalid_payment_requirements` on `/verify`, `/settle` and `/prepare`, before anything is signed: the transfer
   would be rejected on chain and the sponsor would still pay its fee.
@@ -324,8 +326,8 @@ free, and after that the seller pays its fees in advance: it sends CCD from its 
 each sponsored payment beyond the free ones is taken from that deposit. Both are read from the chain (the sponsor's
 history on Concordium's wallet proxy), so the balance needs no database and anyone can check it:
 `GET /fees?payTo=<account>` gives `free_left_today`, `deposited_ccd`, `charged_ccd`, `balance_ccd`, `needed_ccd` (what
-the balance must cover: the highest fee of the last 20 payments, at least 6 CCD) and `ok`. The whole history is read, so
-a deposit counts until it is used up. A seller without a free payment left and without enough balance is refused
+the balance must cover: the middle fee of the last 20 payments, at least 6 CCD) and `ok`. The whole history is read (up to
+200,000 transactions), so a deposit counts until it is used up. A seller without a free payment left and without enough balance is refused
 `seller_fee_credit_needed`, with the how-to in `invalidMessage` / `errorMessage`.
 
 ## Co-signed payments (beyond the spec): `extra.coSignAbove`
