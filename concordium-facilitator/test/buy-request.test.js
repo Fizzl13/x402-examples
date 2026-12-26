@@ -172,22 +172,30 @@ test('route prepare: anything but the payment asked is not signed', async () => 
 test('route prepare: a resource no receipt can name is refused before the money moves', async () => {
   const w = prepareWorld();
   await assert.rejects(payPrepared(offer(), { resource: '/enter', payer: BUYER, send: w.send, fetchImpl: w.fetchImpl }), /resource is not a URL \(nothing was signed\)/);
+  for (const resource of ['', `https://game.example/${'x'.repeat(2048)}`]) await assert.rejects(payPrepared(offer(), { resource, payer: BUYER, send: w.send, fetchImpl: w.fetchImpl }), /no resource a receipt can hold/);
+  await assert.rejects(purchase(ENTRY.url, { ...ENTRY, id: 'pay_1' }, { ...shop().deps, prepaid: true }), /not on route prepare/);
   assert.equal(w.sent.length, 0);
 });
 
 test('money already moved: a lost answer, a 5xx or a 402 is asked for again with the same payment; a refusal and the sign route are not', async () => {
   const good = () => Response.json({ seat: 3 }, { headers: { 'payment-response': b64({ success: true, transaction: TX }) } });
+  const notes = [];
   const buy = async (answers, prepaid) => {
-    const s = shop({ answer: (n) => { const a = answers[Math.min(n - 2, answers.length - 1)]; if (a === 'lost') throw new TypeError('fetch failed'); return a === 200 ? good() : Response.json({ error: 'no' }, { status: a }); } });
-    const sale = await purchase(ENTRY.url, { init: ENTRY.init, maxAmount: ENTRY.maxAmount }, { ...s.deps, prepaid }).catch((e) => e);
+    notes.length = 0;
+    const s = shop({ answer: (n) => { const a = answers[Math.min(n - 2, answers.length - 1)]; if (a === 'lost') throw new TypeError('fetch failed'); return a === 200 ? good() : a === 'cut' ? new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"se')); c.error(new TypeError('terminated')); } })) : Response.json({ error: 'no' }, { status: a }); } });
+    const sale = await purchase(ENTRY.url, { init: ENTRY.init, maxAmount: ENTRY.maxAmount }, { ...s.deps, prepaid, note: (n) => notes.push(n) }).catch((e) => e);
     assert.equal(s.signed.length, 1);
     assert.equal(new Set(s.calls.slice(1).map((c) => c.headers['payment-signature'])).size, 1);
     return [sale.status ?? sale.message, s.calls.length - 1];
   };
   assert.deepEqual(await buy([402, 'lost', 502, 200], true), [200, 4]);
+  assert.deepEqual(notes, ['attempt 1: 402 "no"', 'attempt 2: no answer (fetch failed)', 'attempt 3: 502 "no"']);
+  assert.deepEqual(await buy(['cut', 200], true), [200, 2]);
+  assert.deepEqual(await buy([500, 402, 'lost'], true), [402, 8], 'the last answer that came counts, not "never answered"');
+  assert.equal(notes[0], 'attempt 1: 500 "no"');
   assert.deepEqual(await buy([409], true), [409, 1]);
   assert.deepEqual(await buy([402], true), [402, 8]);
-  assert.deepEqual(await buy(['lost'], true), ['the payment was sent, but the seller gave no answer to it (fetch failed)', 8]);
+  assert.deepEqual(await buy(['lost'], true), ['the payment was sent, but the seller never answered it', 8]);
   assert.deepEqual(await buy([402, 200], false), [402, 1]);
   assert.deepEqual(await buy(['lost'], false), ['fetch failed', 1]);
 });

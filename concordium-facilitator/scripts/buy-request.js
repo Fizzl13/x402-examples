@@ -63,6 +63,7 @@ export async function payPrepared(req, { resource, payer, send, fetchImpl = fetc
   const p = await r.json().catch(() => ({}));
   if (r.status !== 200) throw new Error(`/prepare answered ${r.status}: ${shown(p, 300)} (nothing was signed)`);
   const receipt = receiptOf({ ...req, resource, ticket: p.ticket });
+  if (receipt.resource !== resource) throw new Error('the 402 names no resource a receipt can hold (nothing was signed)');
   const wrong = preparedProblem(p.transaction, req, { payer }) ?? receiptProblem(receipt) ?? lateExpiry(p.transaction) ?? (memoOf(p.transaction) === receiptMemo(receipt) ? null : 'its memo is not the receipt of this purchase');
   if (wrong) throw new Error(`the prepared transaction is not the payment asked: ${wrong} (nothing was signed)`);
   const hash = await send(p.transaction);
@@ -72,8 +73,10 @@ export async function payPrepared(req, { resource, payer, send, fetchImpl = fetc
 // The 402 of an endpoint, then a payment for it, with the buyer proof when given. `sign` makes the signed transfer for
 // the option and the resource bought (only called once the amount is allowed), `nextNonce` reads the buyer's next nonce, `network` is the only
 // one it pays on. `prepaid`: `sign` already moved the money (route prepare), so an answer that is lost, a 5xx or a 402 (the
-// seller's side may not see the transfer yet) is asked for again with the very same payment, a few times.
-export async function purchase(url, { proof = null, id = null, repeat = false, init = {}, maxAmount = MAX_AMOUNT } = {}, { network, sign, nextNonce, fetchImpl = fetch, waitMs = 3000, prepaid = false }) {
+// seller's side may not see the transfer yet) is asked for again with the very same payment, a few times; `note` is told
+// of each such attempt.
+export async function purchase(url, { proof = null, id = null, repeat = false, init = {}, maxAmount = MAX_AMOUNT } = {}, { network, sign, nextNonce, fetchImpl = fetch, waitMs = 3000, prepaid = false, note = () => {} }) {
+  if (prepaid && id) throw new Error('the lost-answer demo signs twice: not on route prepare');
   const first = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(150_000) });
   if (first.status !== 402) throw new Error(`${url}: expected 402, got ${first.status}`);
   let required = null;
@@ -91,13 +94,19 @@ export async function purchase(url, { proof = null, id = null, repeat = false, i
   // more, must bring it.
   const lost = id ? await send().then((r) => (r.status === 502 ? 'a 502 from the host' : `an answer (${r.status})`), (e) => `no answer (${e.cause?.code ?? e.message})`) : null;
   if (id) await new Promise((r) => setTimeout(r, waitMs));
-  let paid = null, lastError = null;
-  for (let left = prepaid ? 8 : 1; left > 0; left--) {
-    try { paid = await send(); lastError = null; } catch (err) { if (!prepaid) throw err; lastError = err; }
-    if (left === 1 || (!lastError && paid.status !== 402 && paid.status < 500)) break;
-    await new Promise((r) => setTimeout(r, waitMs));
+  // Prepaid: read to the end, so an answer cut off halfway counts as lost too.
+  const whole = async () => { const r = await send(); const text = await r.text(); return new Response(text || null, { status: r.status, headers: r.headers }); };
+  let paid = null;
+  if (!prepaid) paid = await send();
+  else for (let n = 1, done = false; !done && n <= 8; n++) {
+    if (n > 1) await new Promise((r) => setTimeout(r, waitMs));
+    try {
+      paid = await whole();
+      done = paid.status !== 402 && paid.status < 500;
+      if (!done) note(`attempt ${n}: ${paid.status} ${shown((await paid.clone().json().catch(() => null))?.error ?? 'without an error text', 300)}`);
+    } catch (err) { note(`attempt ${n}: no answer (${err.cause?.code ?? err.message})`); }
   }
-  if (lastError) throw new Error(`the payment was sent, but the seller gave no answer to it (${lastError.cause?.code ?? lastError.message})`);
+  if (!paid) throw new Error('the payment was sent, but the seller never answered it');
   // Another payment, signed anew, with the same id: refused, and nothing more leaves the buyer's account (its next nonce
   // is still the same a few seconds later).
   let resigned = null;
