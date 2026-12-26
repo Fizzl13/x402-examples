@@ -37,6 +37,12 @@ on:
       url:
         description: "buy mode: the x402 seller to buy from once (empty = our demo seller)"
         default: ""
+      body:
+        description: "buy mode: a JSON body, sent with POST (empty = GET)"
+        default: ""
+      max_amount:
+        description: "buy mode: the most it may pay, in the asset's smallest unit (1000000 = 1 CCD); above that nothing is signed"
+        default: "1000000"
       pay_to:
         description: "pay mode: the account to pay (empty = our own receiving account)"
         default: ""
@@ -77,6 +83,8 @@ jobs:
           BUYER_ADDRESS: ${{ secrets.CCD_TESTNET_BUYER_ADDRESS }}
           BUYER_KEY: ${{ secrets.CCD_TESTNET_BUYER_KEY }}
           DEMO_URL: ${{ inputs.url }}
+          BUY_BODY: ${{ inputs.body }}
+          MAX_AMOUNT: ${{ inputs.max_amount }}
         run: node scripts/testnet.js buy
       - name: Buy with x402's own client (@x402/concordium, interop)
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'official'

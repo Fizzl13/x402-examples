@@ -8,6 +8,8 @@
 //                                  0.001 CCD) of ASSET (default CCD) to PAY_TO, COUNT times, sponsored by SPONSOR_ADDRESS
 //                                  (SPONSOR_KEY in process, or the deployed facilitator at FACILITATOR_URL).
 //                                  Testnet only; keys come from repository secrets, never from the code or the log.
+//   node scripts/testnet.js buy    an x402 buyer against one seller (DEMO_URL, default the demo seller): GET, or POST
+//                                  with the JSON in BUY_BODY. Signs nothing above MAX_AMOUNT (default 1 CCD).
 //   node scripts/testnet.js attacks   the attacks a facilitator must refuse, against the deployed one (FACILITATOR_URL,
 //                                  default ccd-facilitator.fizzl.eu): a payment signed with another key, the transfer
 //                                  sent to another account than payTo, less than asked, another asset, an expired one,
@@ -20,6 +22,7 @@ import { createNode } from '../src/node.js';
 import { buildPayment, settlePayment, verifyPayment } from '../src/scheme.js';
 import { createIdentity } from '../src/identity.js';
 import { BUYER_PROOF_EXTENSION, createBuyerProofCheck, createProofCheck } from '../src/proof.js';
+import { MAX_AMOUNT, buyRequest, shown, whyNotPay } from './buy-request.js';
 import { existsSync, readFileSync } from 'node:fs';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -106,18 +109,20 @@ async function pay() {
 // the 402, sign the payment it asks for, send it in PAYMENT-SIGNATURE, and print the answer, the transaction and what
 // Concordium said about the seller. Needs only BUYER_ADDRESS and BUYER_KEY.
 // The 402 of a demo endpoint, then (unless probe) a payment for it, with the buyer proof when given.
-async function purchase(url, { proof = null, probe = false, id = null } = {}) {
-  const first = await fetch(url, { signal: AbortSignal.timeout(150_000) });
+async function purchase(url, { proof = null, probe = false, id = null, repeat = false, init = {}, maxAmount = MAX_AMOUNT } = {}) {
+  const first = await fetch(url, { ...init, signal: AbortSignal.timeout(150_000) });
   if (first.status !== 402) throw new Error(`${url}: expected 402, got ${first.status}`);
   const required = JSON.parse(Buffer.from(first.headers.get('payment-required') || '', 'base64').toString('utf8'));
   const req = required.accepts?.find((a) => a.network === TESTNET && a.scheme === 'exact');
   if (!req) throw new Error('no Concordium testnet option in the 402');
+  const no = whyNotPay(req, maxAmount);
+  if (no) throw new Error(no);
   const buyer = process.env.BUYER_ADDRESS.trim();
   const token = req.asset === 'CCD' ? null : await node.token(req.asset);
   const sign = async () => buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
   const headerOf = (payload) => Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
   const header = headerOf(await sign());
-  const send = (h = header) => fetch(url, { headers: { 'payment-signature': h }, signal: AbortSignal.timeout(150_000) });
+  const send = (h = header) => fetch(url, { ...init, headers: { ...init.headers, 'payment-signature': h }, signal: AbortSignal.timeout(150_000) });
   // With an id (/demo/paid-dropped): the first answer is lost on purpose; the same request again, two seconds later or
   // more, must bring it.
   const lost = id ? await send().then((r) => (r.status === 502 ? 'a 502 from the host' : `an answer (${r.status})`), (e) => `no answer (${e.cause?.code ?? e.message})`) : null;
@@ -132,17 +137,28 @@ async function purchase(url, { proof = null, probe = false, id = null } = {}) {
     await new Promise((resolve) => setTimeout(resolve, 3000));
     resigned = { ...r, settled: (await node.nextNonce(buyer)) !== before };
   }
-  return { req, lost, resigned, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: paid.headers.get('payment-response') !== null, body: await paid.json().catch(() => ({})) };
+  const receipt = paid.headers.get('payment-response');
+  const body = await paid.json().catch(() => ({}));
+  let transaction = null;
+  try { transaction = JSON.parse(Buffer.from(receipt || '', 'base64').toString('utf8')).transaction ?? null; } catch { /* no receipt, or not x402's */ }
+  // The same signed payment once more: its nonce is used, so it can't move money twice; it shows what the seller does with it.
+  const again = repeat && paid.status === 200 ? await send().then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }), (e) => ({ status: 0, body: { error: e.cause?.code ?? e.message } })) : null;
+  return { req, lost, resigned, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: receipt !== null, transaction, again, body };
 }
 
 async function buy() {
   const missing = ['BUYER_ADDRESS', 'BUYER_KEY'].filter((k) => !process.env[k]?.trim());
   if (missing.length) return fail(`set ${missing.join(', ')} (repository secrets)`);
-  const url = process.env.DEMO_URL?.trim() || 'https://ccd-facilitator.fizzl.eu/demo/paid';
-  const { req, status, body } = await purchase(url);
+  const { url, init, maxAmount } = buyRequest(process.env);
+  const { req, status, settled, transaction, body, again } = await purchase(url, { init, maxAmount, repeat: Boolean(init.body) });
   ok(`402: ${req.amount} ${req.asset} to ${req.payTo.slice(0, 8)}…, fee payer ${req.extra?.feePayer?.slice(0, 8)}…`);
+  // With a body it is somebody else's seller: its whole answer (shortened) tells more than our demo's fields.
+  if (init.body) console.log(`     answer ${status}, payment-response ${settled ? 'present' : 'missing'}: ${shown(body)}`);
   if (status !== 200) return fail(`paid request: ${status} ${body.error ?? ''}`);
-  ok(`paid: ${body.transaction} (https://ccdexplorer.io/testnet/transaction/${body.transaction})`);
+  const tx = transaction ?? body.transaction;
+  ok(`paid: ${tx} (https://ccdexplorer.io/testnet/transaction/${tx})`);
+  if (again) console.log(`     the same request with the same payment again: ${again.status} ${shown(again.body, 600)}`);
+  if (init.body) return;
   const id = body.identity;
   ok(`seller: ${id?.outcome ?? 'not reported'}${id?.agent ? ` (agent ${id.agent.tokenId ?? id.agent.tokenAddress}: ${id.agent.outcome}${id.agent.reason ? `, ${id.agent.reason}` : ''})` : ''}`);
   // The demo seller serves its owner's zero-knowledge proof; a seller without one just has none to report.
