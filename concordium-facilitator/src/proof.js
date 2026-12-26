@@ -35,11 +35,45 @@ const shiftDays = (yyyymmdd, days) => ymd(new Date(Date.UTC(+yyyymmdd.slice(0, 4
 // YYYY0229 in a year without 29 February; bounds compare as YYYYMMDD strings, so that is fine. (Subtracting the years
 // first with Date rolls 29 February over to 1 March and admits someone a day early.)
 export const adultBound = (day) => { const next = shiftDays(day, 1); return `${String(+next.slice(0, 4) - 18).padStart(4, '0')}${next.slice(4)}`; };
+const COUNTRIES = new Set((
+  'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY '
+  + 'BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK '
+  + 'FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR '
+  + 'IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK '
+  + 'ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM '
+  + 'PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF '
+  + 'TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
+).split(' '));
+// A seller's own list of countries the buyer must live in, extra.buyerProof: ["adult", { residenceIn: ["AT", "CZ"] }].
+// Inside this facilitator, and in its answers, it is one fact in one spelling: "residence-in:AT,CZ" (sorted, no doubles).
+const RESIDENCE_IN = 'residence-in:';
+const MAX_COUNTRIES = 100;
+const residenceFact = (list) => {
+  if (!Array.isArray(list) || !list.length || list.length > MAX_COUNTRIES || !list.every((c) => typeof c === 'string')) return null;
+  const codes = [...new Set(list.map((c) => c.toUpperCase()))].sort();
+  return codes.every((c) => COUNTRIES.has(c)) ? `${RESIDENCE_IN}${codes.join(',')}` : null;
+};
+const isResidence = (f) => String(f).startsWith(RESIDENCE_IN);
+const residenceSet = (f) => (isResidence(f) ? f.slice(RESIDENCE_IN.length).split(',') : f === 'eu-residence' ? [...EU] : null);
+// The asked facts that proven facts don't show. Living in one of a list is also shown by a proof for a shorter list
+// (every country on it is on the asked one), such as the EU for a list with all of the EU on it.
+export function notShown(facts, required) {
+  return required.filter((f) => {
+    if ((facts || []).includes(f)) return false;
+    if (!isResidence(f)) return true;
+    const allowed = new Set(residenceSet(f));
+    return !(facts || []).some((g) => residenceSet(g)?.every((c) => allowed.has(c)));
+  });
+}
+// The facts to tell the seller: a proven list of countries only as the list this seller asked for. A shorter one (made
+// for another seller, or remembered) would say more about where the buyer lives than was asked.
+export const factsToTell = (facts, required) => [...new Set([...(facts || []).filter((f) => !isResidence(f)), ...required.filter((f) => isResidence(f) && !notShown(facts, [f]).length)])].sort();
 const sameSet = (set, want) => Array.isArray(set) && set.length === want.length && want.every((c) => set.map((x) => String(x).toUpperCase()).includes(c));
 // The facts a set of verified account-credential statements establishes, as of `now` (its UTC day D).
 // strict (buyer proofs, x402#4767 concordium-buyer-proof "Facts"): the parameters are fixed so a statement reveals
 // nothing beyond its fact: dob in [18000101, U) with A(D - 31 days) <= U <= A(D); idDocExpiresAt in [L, 99991231) with
 // D <= L <= D + 31 days; the residence/nationality set exactly the 27 EU member states; the embargo sets exactly CU, IR, KP.
+// Any other set of residence countries is the fact "residence-in:<that set>", for a seller with a list of its own.
 // Not strict (a seller's own proof, served for its badge for as long as it holds): any older dob bound, any subset of
 // the EU, any set that covers the embargo list.
 export function factsOf(statements, now = Date.now(), { strict = false } = {}) {
@@ -56,7 +90,7 @@ export function factsOf(statements, now = Date.now(), { strict = false } = {}) {
       && (strict ? sameSet(s.set, [...EU]) : s.set.every((c) => EU.has(String(c).toUpperCase())))) {
       if (s.attributeTag === 'countryOfResidence') facts.add('eu-residence');
       if (s.attributeTag === 'nationality') facts.add('eu-nationality');
-    }
+    } else if (strict && s?.type === 'AttributeInSet' && s.attributeTag === 'countryOfResidence' && residenceFact(s.set)) facts.add(residenceFact(s.set));
     // The document was valid on the day the proof was made (its lower bound); still valid today if that is today or later.
     if (s?.type === 'AttributeInRange' && s.attributeTag === 'idDocExpiresAt' && isDate(s.lower) && String(s.lower) >= day
       && (!strict || (String(s.upper) === '99991231' && String(s.lower) <= maxLower))) facts.add('id-document-valid');
@@ -180,13 +214,33 @@ export const VERIFIER_RETRY_AFTER_SECONDS = 30;
 export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid', 'outside-embargo'];
 export const buyerChallengeFor = (network, account) => crypto.createHash('sha256').update(`concordium-x402-buyer-proof:v1|${network}|${account}`).digest('hex');
 
-// The facts a seller's requirements ask the buyer to prove: [] when none, null when extra.buyerProof is malformed.
+// Where a buyer makes its proof, with the seller's list of countries filled in.
+export const makeProofAt = (required = [], base = 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer') => {
+  const f = required.find(isResidence);
+  return f ? `${base}&residence=${residenceSet(f).join(',')}` : base;
+};
+export const FACTS_HELP = `${FACTS.join(', ')}, or { "residenceIn": ["AT", "CZ"] } with 1 to ${MAX_COUNTRIES} two-letter country codes (ISO 3166-1: GB, not UK), once, and not next to eu-residence or outside-embargo (a wallet proves one thing about the country of residence)`;
+// A list of asked facts in this facilitator's own spelling (sorted, no doubles), or null when one of them is unknown or
+// they can't be proven together.
+export function askedFacts(list) {
+  if (!Array.isArray(list)) return null;
+  const facts = list.map((f) => {
+    if (typeof f === 'string') return FACTS.includes(f) ? f : isResidence(f) ? residenceFact(residenceSet(f)) : null;
+    return f && typeof f === 'object' && !Array.isArray(f) && Object.keys(f).join() === 'residenceIn' ? residenceFact(f.residenceIn) : null;
+  });
+  if (facts.includes(null)) return null;
+  const asked = [...new Set(facts)].sort();
+  const lists = asked.filter(isResidence).length;
+  return lists > 1 || (lists && (asked.includes('eu-residence') || asked.includes('outside-embargo'))) ? null : asked;
+}
+
+// The facts a seller's requirements ask the buyer to prove: [] when none, null when extra.buyerProof is malformed. An
+// object with anything next to facts is malformed too: a requirement that would be skipped is refused instead.
 export function requiredBuyerFacts(requirements) {
   const want = requirements?.extra?.buyerProof;
   if (want === undefined || want === null) return [];
-  const list = Array.isArray(want) ? want : Array.isArray(want?.facts) ? want.facts : null;
-  if (!list || !list.length || !list.every((f) => FACTS.includes(f))) return null;
-  return [...new Set(list)].sort();
+  const list = Array.isArray(want) ? want : typeof want === 'object' && Object.keys(want).join() === 'facts' ? want.facts : null;
+  return list?.length ? askedFacts(list) : null;
 }
 
 // A buyer's proof, remembered for the paying account when the buyer asks (file.remember === true), so the next
@@ -242,6 +296,8 @@ export function createProofMemory({ path = null, days = 30, max = 5000, now = ()
   };
 }
 
+const notShownReason = (absent, told, make) => `the proof does not show ${absent.join(', ')} (it shows ${told.join(', ') || 'nothing asked'})${absent.some(isResidence) ? `; make one for this list at ${make}` : ''}`;
+
 // buyerProofOf(file, payer, required) -> { status: 'verified', account, facts, issuer, credential, created } or
 // { status: 'missing' | 'invalid' | 'unavailable', reason }, with `required`. Verified answers are kept for ttlMs (the same file from the
 // same account is checked against the chain once, not on every payment). memory (createProofMemory): with no file, the
@@ -251,11 +307,11 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
   const cache = new Map(); // payer|sha256(presentation) -> { at, result }
   return async function buyerProofOf(given, payer, required = []) {
     const out = (r) => ({ ...r, required });
-    const missing = () => out({ status: 'missing', reason: `send a buyer proof (paymentPayload.extensions["${BUYER_PROOF_EXTENSION}"]) made at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer` });
+    const missing = () => out({ status: 'missing', reason: `send a buyer proof (paymentPayload.extensions["${BUYER_PROOF_EXTENSION}"]) made at ${makeProofAt(required)}` });
     const kept = !given && memory ? memory.get(payer) : null;
     const file = given ?? kept?.file ?? null;
     if (!file) return missing();
-    if (kept && !required.every((f) => (kept.file.proves || []).includes(f))) return missing(); // asks more than it proved
+    if (kept && notShown(Array.isArray(kept.file.proves) ? kept.file.proves.map(String) : [], required).length) return missing(); // asks more than it proved
     if (typeof file !== 'object' || file.type !== 'concordium-x402-buyer-proof' || file.version !== 1) return out({ status: 'invalid', reason: 'not a concordium-x402-buyer-proof v1 file' });
     if (file.network !== networkName) return out({ status: 'invalid', reason: `the proof is for ${file.network}, not ${networkName}` });
     if (file.account !== payer) return out({ status: 'invalid', reason: 'the proof is for another account than the one paying' });
@@ -274,15 +330,16 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
       if (kept) { memory.forget(payer); return missing(); } // no longer holds (credential expired or revoked): ask anew
       return out(r);
     }
-    const absent = required.filter((f) => !r.facts.includes(f));
-    if (absent.length) return out({ status: 'invalid', reason: `the proof does not show ${absent.join(', ')} (it shows ${r.facts.join(', ') || 'nothing asked'})`, facts: r.facts });
+    const absent = notShown(r.facts, required);
+    const told = factsToTell(r.facts, required);
+    if (absent.length) return out({ status: 'invalid', reason: notShownReason(absent, told, makeProofAt(required)), facts: told });
     if (memory && given) {
       if (given.remember === true) memory.set(payer, given);
       else if (given.remember === false) memory.forget(payer);
     }
     const remembered = memory && payer ? memory.get(payer) : null;
     return out({
-      status: 'verified', account: payer, facts: r.facts, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null,
+      status: 'verified', account: payer, facts: told, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null,
       ...(kept ? { via: 'remembered' } : {}),
       ...(remembered && (kept || given?.remember === true) ? { remembered_until: new Date(remembered.until).toISOString() } : {}),
     });
@@ -413,7 +470,7 @@ export function createCrossNetworkBuyerCheck({ network, origin, node, verify = (
   return async function crossBuyerProofOf(file, payer, required = [], { needBinding = null } = {}) {
     const out = (r) => ({ ...r, required, ...(needBinding ? { needBinding } : {}) });
     if (!payer || !CAIP2.test(String(payer.network)) || !payer.address) return out({ status: 'invalid', reason: 'give the payer: { network (CAIP-2), address }' });
-    if (!file) return out({ status: 'missing', reason: `send a buyer proof (v2, for ${site} and the address you pay from) made at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer&pay=other` });
+    if (!file) return out({ status: 'missing', reason: `send a buyer proof (v2, for ${site} and the address you pay from) made at ${makeProofAt(required, 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer&pay=other')}` });
     if (typeof file !== 'object' || file.type !== 'concordium-x402-buyer-proof' || file.version !== 2) return out({ status: 'invalid', reason: 'not a concordium-x402-buyer-proof v2 file' });
     if (file.network !== networkName) return out({ status: 'invalid', reason: `the proof is for ${file.network}, not ${networkName}` });
     if (normalOrigin(file.origin) !== site) return out({ status: 'invalid', reason: `the proof is for another seller (${normalOrigin(file.origin) ?? 'none'}), not ${site}` });
@@ -430,11 +487,12 @@ export function createCrossNetworkBuyerCheck({ network, origin, node, verify = (
       }
     }
     if (r.status !== 'verified') return out(r);
-    const missing = required.filter((f) => !r.facts.includes(f));
-    if (missing.length) return out({ status: 'invalid', reason: `the proof does not show ${missing.join(', ')} (it shows ${r.facts.join(', ') || 'nothing asked'})`, facts: r.facts });
+    const absent = notShown(r.facts, required);
+    const told = factsToTell(r.facts, required);
+    if (absent.length) return out({ status: 'invalid', reason: notShownReason(absent, told, makeProofAt(required, 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer&pay=other')), facts: told });
     const b = await bindingOf(file, payer, address, r.credential);
-    if (needBinding === 'payer-key' && b.binding !== 'payer-key') return out({ status: 'invalid', reason: `this seller asks a proof bound to the paying address's key (CIS-8): ${b.key?.reason ?? 'the proof names no key: add payer.key, a key bound to your Concordium account in the CIS-8 registry'}`, facts: r.facts, ...b });
-    return out({ status: 'verified', payer: { network: payer.network, address }, facts: r.facts, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null, ...b });
+    if (needBinding === 'payer-key' && b.binding !== 'payer-key') return out({ status: 'invalid', reason: `this seller asks a proof bound to the paying address's key (CIS-8): ${b.key?.reason ?? 'the proof names no key: add payer.key, a key bound to your Concordium account in the CIS-8 registry'}`, facts: told, ...b });
+    return out({ status: 'verified', payer: { network: payer.network, address }, facts: told, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null, ...b });
   };
 }
 
