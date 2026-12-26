@@ -58,12 +58,15 @@ export function signaturesNeeded(info) {
   const n = creds.reduce((sum, [, c]) => sum + Number(c?.value?.contents?.credentialPublicKeys?.threshold ?? 1), 0);
   return Math.max(1, n);
 }
-// Every signature adds 100 energy to the fee, and an account can ask for up to 255. The sponsor pays for at most five
+// Every signature adds 100 energy to the fee, and an account can ask for hundreds. The sponsor pays for at most five
 // (an agent and its owner with two keys each still fit).
 export const MAX_SENDER_SIGNATURES = 5;
 export function tooManySignatures(n) {
   return n > MAX_SENDER_SIGNATURES ? `a transaction from this account carries ${n} signatures, and this facilitator sponsors at most ${MAX_SENDER_SIGNATURES}: pay from an account that needs fewer` : null;
 }
+// Every byte of the transaction adds to the fee too. The most a plain transfer needs is 1,581 energy: a token transfer
+// with a 128-character token id, the longest memo the chain takes (256 bytes) and five signatures.
+export const MAX_ENERGY = 1600n;
 const signaturesIn = (tx) => Math.max(Number(tx.header.numSignatures ?? 1), Object.values(tx.signatures?.sender ?? {}).reduce((n, c) => n + Object.keys(c ?? {}).length, 0));
 // What a verified payment's signing says: how many credentials had to sign, of how many the account has.
 export const signersOf = (info) => ({ threshold: Number(info?.accountThreshold ?? 1), credentials: Object.keys(info?.accountCredentials ?? {}).length });
@@ -163,6 +166,7 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
   const base = (tx.payload.type === AccountTransactionType.TokenUpdate ? Transaction.tokenUpdate(tx.payload) : Transaction.transfer(tx.payload)).header.executionEnergyAmount;
   if (tx.header.executionEnergyAmount?.value !== base.value) return bad('invalid_payload', 'the energy is not what this transfer needs');
   const cost = Transaction.getEnergyCost(tx);
+  if (cost.value > MAX_ENERGY) return bad('invalid_payload', `the transaction needs ${cost.value} energy, and a transfer needs at most ${MAX_ENERGY}: leave out what isn't the transfer or a memo of at most 256 bytes`);
   // On chain: the signature, the nonce, the balance, and for a PLT that it may move.
   const info = await node.accountInfo(payer);
   if (!info) return bad('invalid_payload', 'the sender account does not exist');

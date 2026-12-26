@@ -47,7 +47,7 @@ function tokenTo(d) {
 export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, freePerDay = 3, reserveMicro = 6n * MICRO, ttlMs = 60_000, now = () => Date.now(), limit = 1000, maxPages = 200 } = {}) {
   let cached = null, at = 0, pending = null;
   let newest = null; // the history id of the newest transaction in `cached`: a later read asks only for what came after it
-  const local = new Map(); // `${day}|${payTo}` -> payments sponsored by this process today and not yet seen on chain
+  const local = new Map(); // payTo -> [{ at }], the payments this process sponsored and may not have seen on chain yet
   // The sponsor's whole history, page by page: a deposit counts however many payments ago it was made (one page alone
   // forgets it after `limit` transactions). A history that can't be read to its end is an error, never a short answer.
   async function load() {
@@ -84,39 +84,63 @@ export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network],
   }
   async function events() {
     if (cached && now() - at < ttlMs) return cached;
-    pending ??= load().then((e) => { cached = e; at = now(); local.clear(); return e; }).finally(() => { pending = null; });
+    pending ??= load().then((e) => { cached = e; at = now(); return e; }).finally(() => { pending = null; });
     return pending;
+  }
+  // The payments to payTo this process sponsored that the chain doesn't show yet. A transaction /prepare signed can land
+  // until it expires (at most five minutes), so it counts that long; after that it can't cost anything any more. Each
+  // payment on chain answers for one of them. An entry is kept twice as long, so that the payment on chain that belongs
+  // to an old one doesn't answer for a newer one.
+  const HOLD_MS = 6 * 60_000;
+  function pendingOf(payTo, evs) {
+    const t = now();
+    const mine = (local.get(payTo) ?? []).filter((e) => e.at > t - 2 * HOLD_MS);
+    if (mine.length) local.set(payTo, mine); else local.delete(payTo);
+    if (!mine.length) return 0;
+    const landed = evs.filter((e) => e.kind === 'payment' && e.to === payTo).map((e) => e.time * 1000);
+    let i = 0, n = 0;
+    for (const e of mine) {
+      while (i < landed.length && landed[i] < e.at - 30_000) i++; // 30 s: the chain's clock and this one
+      if (i < landed.length) i++;
+      else if (e.at > t - HOLD_MS) n += 1;
+    }
+    return n;
+  }
+  function tally(payTo, evs) {
+    const today = new Date(now()).toISOString().slice(0, 10);
+    const reserve = reserveOf(evs);
+    let deposited = 0n, charged = 0n;
+    const perDay = new Map();
+    for (const e of evs) {
+      if (e.kind === 'deposit' && e.from === payTo) deposited += e.amount;
+      if (e.kind === 'payment' && e.to === payTo) {
+        const n = (perDay.get(e.day) ?? 0) + 1;
+        perDay.set(e.day, n);
+        if (n > freePerDay) charged += e.fee; // the free ones of each day cost the seller nothing
+      }
+    }
+    const todayCount = (perDay.get(today) ?? 0) + pendingOf(payTo, evs);
+    const extraToday = Math.max(0, todayCount - Math.max(freePerDay, perDay.get(today) ?? 0));
+    const balance = deposited - charged - BigInt(extraToday) * reserve; // not yet on chain: count the reserve
+    const freeLeft = Math.max(0, freePerDay - todayCount);
+    return {
+      payTo, free_per_day: freePerDay, free_left_today: freeLeft,
+      deposited_ccd: ccd(deposited), charged_ccd: ccd(charged), balance_ccd: ccd(balance), needed_ccd: ccd(reserve),
+      ok: freeLeft > 0 || balance >= reserve,
+    };
   }
   return {
     freePerDay,
-    async standing(payTo) {
-      const today = new Date(now()).toISOString().slice(0, 10);
+    async standing(payTo) { return tally(payTo, await events()); },
+    // Take one payment from this seller's credit: { ok: false } when it has none, else { ok: true, release }. Checking and
+    // counting happen in one go, so of two payments at the same moment only one gets the last one. `release()` gives it
+    // back when nothing was sent after all.
+    async take(payTo) {
       const evs = await events();
-      const reserve = reserveOf(evs);
-      let deposited = 0n, charged = 0n;
-      const perDay = new Map();
-      for (const e of evs) {
-        if (e.kind === 'deposit' && e.from === payTo) deposited += e.amount;
-        if (e.kind === 'payment' && e.to === payTo) {
-          const n = (perDay.get(e.day) ?? 0) + 1;
-          perDay.set(e.day, n);
-          if (n > freePerDay) charged += e.fee; // the free ones of each day cost the seller nothing
-        }
-      }
-      const todayCount = (perDay.get(today) ?? 0) + (local.get(`${today}|${payTo}`) ?? 0);
-      const extraToday = Math.max(0, todayCount - Math.max(freePerDay, perDay.get(today) ?? 0));
-      const balance = deposited - charged - BigInt(extraToday) * reserve; // not yet on chain: count the reserve
-      const freeLeft = Math.max(0, freePerDay - todayCount);
-      return {
-        payTo, free_per_day: freePerDay, free_left_today: freeLeft,
-        deposited_ccd: ccd(deposited), charged_ccd: ccd(charged), balance_ccd: ccd(balance), needed_ccd: ccd(reserve),
-        ok: freeLeft > 0 || balance >= reserve,
-      };
-    },
-    // Count a payment this process sponsored, until the chain read shows it.
-    count(payTo) {
-      const key = `${new Date(now()).toISOString().slice(0, 10)}|${payTo}`;
-      local.set(key, (local.get(key) ?? 0) + 1);
+      if (!tally(payTo, evs).ok) return { ok: false };
+      const entry = { at: now() };
+      local.set(payTo, [...(local.get(payTo) ?? []), entry]);
+      return { ok: true, release: () => { local.set(payTo, (local.get(payTo) ?? []).filter((e) => e !== entry)); } };
     },
   };
 }

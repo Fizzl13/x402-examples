@@ -3,8 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { AccountAddress, Transaction, buildAccountSigner, buildBasicAccountSigner } from '@concordium/web-sdk';
-import { buildPayment, verifyPayment, settlePayment, signaturesNeeded, transferOf } from '../src/scheme.js';
+import { AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry, buildAccountSigner, buildBasicAccountSigner } from '@concordium/web-sdk';
+import { Cbor, CborAccountAddress, TokenAmount, TokenId } from '@concordium/web-sdk/plt';
+import { MAX_ENERGY, buildPayment, verifyPayment, settlePayment, signaturesNeeded, transferOf } from '../src/scheme.js';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const NOW = Date.UTC(2026, 10, 6, 12, 0, 0);
@@ -172,4 +173,29 @@ test('the sponsor pays for at most five signatures', async () => {
   const v = await verifyPayment({ requirements: req(), payload: lying, sponsor: sponsor.address, node: node(), now: NOW });
   assert.deepEqual([v.isValid, v.invalidReason], [false, 'invalid_payload']);
   assert.match(v.detail, /at most 5/);
+});
+
+test('the sponsor pays for a transfer and its memo, not for bytes stuffed around it', async () => {
+  const settle = async (tx, r) => {
+    const signable = tx.addMetadata({ sender: AccountAddress.fromBase58(buyer.address), nonce: SequenceNumber.create(7n), expiry: TransactionExpiry.fromEpochSeconds(BigInt(NOW / 1000 + 100)) }).addSponsor(AccountAddress.fromBase58(sponsor.address)).build();
+    const signed = await Transaction.sign(signable, buyer.signer);
+    const payload = JSON.parse(JSON.stringify({ signedTransaction: Transaction.toJSON(signed) }, (k, x) => (typeof x === 'bigint' ? Number(x) : x)));
+    const n = node();
+    const s = await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: n, now: NOW });
+    return { ...s, sent: n.sent.length };
+  };
+  const eurr = req({ asset: 'EURR', extra: { feePayer: sponsor.address, decimals: 6 } });
+  const token = (extra) => Transaction.tokenUpdate({ tokenId: TokenId.fromString('EURR'), operations: Cbor.encode([{ transfer: { amount: TokenAmount.create(10000n, 6), recipient: CborAccountAddress.fromAccountAddress(AccountAddress.fromBase58(seller.address)), ...extra } }]) });
+  for (const extra of [{}, { memo: new Uint8Array(256) }]) {
+    const s = await settle(token(extra), eurr);
+    assert.deepEqual([s.success, s.sent], [true, 1], s.detail);
+  }
+  for (const extra of [{ memo: new Uint8Array(12_000) }, { note: new Uint8Array(12_000) }]) {
+    const s = await settle(token(extra), eurr);
+    assert.deepEqual([s.success, s.errorReason, s.sent], [false, 'invalid_payload', 0]);
+    assert.match(s.detail, new RegExp(`energy.*at most ${MAX_ENERGY}`));
+  }
+  const ccd = (memo) => Transaction.transfer({ amount: CcdAmount.fromMicroCcd(10000n), toAddress: AccountAddress.fromBase58(seller.address) }, memo);
+  const s = await settle(ccd(new DataBlob(new Uint8Array(256))), req());
+  assert.deepEqual([s.success, s.sent], [true, 1], s.detail);
 });

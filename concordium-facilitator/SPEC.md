@@ -56,9 +56,9 @@ Everything the spec's verification rules require, which this facilitator checks 
 
 Stricter than the spec (it allows that):
 
-- **Energy**: the transaction's energy is no more than a transfer needs, and it carries at most five sender signatures
-  (each adds to the fee, and an account can ask for up to 255), so the sponsor never pays for more. `/prepare` refuses an
-  account that needs more than five.
+- **Energy**: the transaction's energy is what its transfer needs, it carries at most five sender signatures, and all of
+  it together needs at most 1,600 energy, which is what a transfer with the longest memo takes (every signature and every
+  byte adds to the fee). `/prepare` refuses an account that needs more than five signatures.
 - **The seller's account exists**: a `payTo` that is no account on this chain (a mainnet account in a testnet 402) is
   refused `invalid_payment_requirements` on `/verify`, `/settle` and `/prepare`, before anything is signed: the transfer
   would be rejected on chain and the sponsor would still pay its fee.

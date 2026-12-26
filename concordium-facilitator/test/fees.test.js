@@ -46,12 +46,55 @@ test('a deposit pays the fees beyond the free ones, read from the chain', async 
 test('payments this process sponsored count before the chain shows them', async () => {
   const c = credit([deposit('2026-11-24T07:00:00Z', '7000000')]);
   assert.equal((await c.standing(SELLER)).free_left_today, 2);
-  c.count(SELLER); c.count(SELLER);
+  assert.equal((await c.take(SELLER)).ok, true);
+  assert.equal((await c.take(SELLER)).ok, true);
   const free = await c.standing(SELLER);
   assert.deepEqual([free.free_left_today, free.ok], [0, true], '7 CCD still covers one fee');
-  c.count(SELLER);
+  const third = await c.take(SELLER);
+  assert.equal(third.ok, true);
   const s = await c.standing(SELLER);
   assert.deepEqual([s.balance_ccd, s.ok], ['1', false], 'the third took the 6 CCD reserve');
+  assert.deepEqual(await c.take(SELLER), { ok: false });
+  third.release(); third.release();
+  assert.deepEqual([(await c.standing(SELLER)).balance_ccd, (await c.take(SELLER)).ok], ['7', true], 'given back once');
+});
+
+test('of many payments at the same moment, only as many as there is credit for get one', async () => {
+  const c = credit([]);
+  const got = await Promise.all(Array.from({ length: 8 }, () => c.take(SELLER)));
+  assert.equal(got.filter((g) => g.ok).length, 2);
+});
+
+test('a prepared payment counts until it lands or can not land any more, also after the history is read again', async () => {
+  const list = []; let t = T0;
+  const c = createFeeCredit({ network: MAINNET, sponsor: SPONSOR, fetch: (u) => proxy(list)(u), freePerDay: 2, now: () => t });
+  const left = async () => (await c.standing(SELLER)).free_left_today;
+  await c.take(SELLER);
+  t += 61_000;
+  assert.equal(await left(), 1, 'not on chain yet, and the history was read again');
+  // It lands: counted once, not twice.
+  list.push(pay(new Date(t).toISOString()));
+  t += 61_000;
+  assert.equal(await left(), 1);
+  // The second one is never sent: free again once it has expired.
+  await c.take(SELLER);
+  assert.equal(await left(), 0);
+  t += 5 * 60_000;
+  assert.equal(await left(), 0, 'it can still land');
+  t += 61_000;
+  assert.equal(await left(), 1);
+});
+
+test('the payment on chain of an old one does not answer for a newer one', async () => {
+  const list = []; let t = T0;
+  const c = createFeeCredit({ network: MAINNET, sponsor: SPONSOR, fetch: (u) => proxy(list)(u), freePerDay: 5, now: () => t });
+  await c.take(SELLER);
+  t += 300_000;
+  list.push(pay(new Date(t).toISOString())); // the first lands at the last moment
+  t += 20_000;
+  await c.take(SELLER);
+  t += 61_000; // the first is past its time now
+  assert.equal((await c.standing(SELLER)).free_left_today, 3, 'one on chain, one not yet');
 });
 
 // The wallet proxy as it answers: newest first, at most `limit` a page, `from` leaves out that id and what is newer.

@@ -389,7 +389,7 @@ test('fee credit: a prepared payment is settled even when it used the seller\'s 
   // The seller is not on the list; /prepare sees one free payment left. Once the transaction lands, the chain shows it,
   // so the credit now reads "none left": the payment must still settle (its fee was decided at /prepare).
   let freeLeft = 1;
-  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok: freeLeft > 0 }), count: () => {} };
+  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok: freeLeft > 0 }), take: async () => ({ ok: freeLeft > 0, release() {} }) };
   const node = chain();
   const s = await serve({ node, sellers: [other.address], feeCredit });
   try {
@@ -442,5 +442,32 @@ test('/prepare refuses an account that needs more than five signatures', async (
     assert.deepEqual([no.status, no.error, no.transaction], [400, 'invalid_payload', undefined]);
     assert.match(no.message, /6 signatures/);
     assert.equal((await s.call('/health')).settled_today, 0);
+  } finally { await s.close(); }
+});
+
+test('/prepare: the transactions of one nonce share one slot, and buyers at the same moment can not pass the limit', async () => {
+  const taken = [];
+  let left = 1;
+  const feeCredit = { freePerDay: 1, standing: async (payTo) => ({ payTo, ok: true }), take: async (p) => { if (!left) return { ok: false }; left -= 1; taken.push(p); return { ok: true, release() { left += 1; taken.pop(); } }; } };
+  const node = { ...chain(), accountInfo: async (a) => ({ ...buyer.info, accountAddress: AccountAddress.fromBase58(a) }) };
+  const s = await serve({ node, sellers: [other.address], feeCredit });
+  const ask = (sender, r = req()) => s.call('/prepare', { paymentRequirements: r, sender });
+  try {
+    const same = await Promise.all([ask(buyer.address), ask(buyer.address), ask(buyer.address)]);
+    assert.deepEqual(same.map((x) => x.status), [200, 200, 200]);
+    assert.deepEqual([taken.length, (await s.call('/health')).settled_today], [1, 1]);
+    const next = await ask(account().address);
+    assert.deepEqual([next.status, next.error], [400, 'seller_fee_credit_needed']);
+    assert.match(next.message, /prepays the fees/);
+    // Refused once is not refused for ever: with credit again, the same account and nonce get their transaction.
+    const late = account().address;
+    assert.equal((await ask(late)).status, 400);
+    left = 1;
+    assert.equal((await ask(late)).status, 200);
+    // Nothing was signed (the sender is the seller): nothing stays taken.
+    left = 1;
+    const before = (await s.call('/health')).settled_today;
+    assert.equal((await ask(seller.address)).status, 400);
+    assert.deepEqual([left, (await s.call('/health')).settled_today], [1, before]);
   } finally { await s.close(); }
 });

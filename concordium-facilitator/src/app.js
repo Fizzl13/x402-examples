@@ -61,7 +61,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const startedAt = now(); // ...so one that landed before this start may have paid already: refused
   // POST /refund/send (src/refund-send.js): a seller paid into REFUND_ACCOUNT that could not deliver sends the CCD back.
   const refunder = refund ? createRefunder({ config: refund, network, sponsor, sponsorSigner, node, used, notBefore: startedAt, now, log }) : null;
-  const prepares = new Map(); // `${sender}:${nonce}` -> how often /prepare was asked for it today
+  const prepares = new Map(); // `${sender}:${nonce}` -> { asked, slot }: how often /prepare was asked for it today, and the slot it took
   const tickets = new Set(); // tickets agents chose for mandate payments today: each pays once
   // Owner approvals used at /prepare, by payload_digest -> when: each approves one payment, also across the day's
   // ticket reset (kept for as long as an approval counts, src/approval.js APPROVAL_MAX_AGE_MS, plus slack).
@@ -229,6 +229,26 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (!s) return 'fee_credit_not_read';
     return s.ok ? null : 'seller_fee_credit_needed';
   }
+  // One sponsored transaction, taken from the seller's fee credit, the day's limit and the buyer's: { refused, message }
+  // when one of them is used up, else { release }, which gives it back when nothing was sent after all. After the credit
+  // nothing waits between the checks and the counting, so payments at the same moment can't pass a limit together.
+  async function takeSlot(payTo, payer) {
+    const credit = feeCharged(payTo) ? await feeCredit.take(payTo).catch(() => null) : { ok: true };
+    if (!credit?.ok) { const refused = credit ? 'seller_fee_credit_needed' : 'fee_credit_not_read'; return { refused, message: refusalMessage(refused) }; }
+    const no = settledToday() >= dailyLimit ? { refused: 'facilitator_daily_limit', message: DAILY_LIMIT_HELP() }
+      : buyerFull(payer) ? { refused: 'buyer_daily_limit', message: BUYER_LIMIT_HELP() } : null;
+    if (no) { credit.release?.(); return no; }
+    settled += 1;
+    perBuyer.set(payer, (perBuyer.get(payer) ?? 0) + 1);
+    const on = day;
+    let held = true;
+    return { release() {
+      if (!held) return;
+      held = false;
+      credit.release?.();
+      if (day === on) { settled -= 1; perBuyer.set(payer, perBuyer.get(payer) - 1); }
+    } };
+  }
   const refusalMessage = (reason) => (reason === 'seller_fee_credit_needed' ? FEE_CREDIT_HELP() : reason === 'fee_credit_not_read' ? 'the sponsor\'s history could not be read from the chain just now; try again' : null);
 
   // Settle one payment for a seller: daily limit, the identity policy, the buyer proof it asks for, at most one
@@ -244,21 +264,24 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (settling.has(key)) return { success: false, errorReason: 'already_settling', network, transaction: '' };
     settling.add(key);
     try {
-      let buyer = null;
+      let buyer = null, slot = null;
       const check = async (v) => {
         settledToday();
         if (buyerFull(v.payer)) return { errorReason: 'buyer_daily_limit', detail: BUYER_LIMIT_HELP() };
         buyer = await buyerCheck(requirements, v.payer, buyerFile, null, proofCheck);
-        return buyer?.refused ? { errorReason: buyer.refused.reason, detail: buyer.refused.message } : null;
+        if (buyer?.refused) return { errorReason: buyer.refused.reason, detail: buyer.refused.message };
+        const s = await takeSlot(requirements.payTo, v.payer);
+        if (s.refused) return { errorReason: s.refused, detail: s.message };
+        slot = s;
+        return null;
       };
       // One transaction, one request: what is sent here can't also pay as a submitted transaction (settleSubmitted) or be
       // sent back (src/refund-send.js). Said when the node answers and again when it is final, as a hash is kept from then on.
       // `before`: one of those two was first. No outcome: this request gets no answer, so it hasn't paid for one.
       let sent = '', before = false;
       const s = await settlePayment({ requirements, payload, sponsor, sponsorSigner, node, now: now(), check, onSent: (hash) => { sent = hash; before = used.has(hash); used.add(hash); } })
-        .catch((err) => { if (sent && !before) used.delete(sent); throw err; });
-      if (s.transaction) used.add(s.transaction);
-      if (s.transaction) { settled += 1; if (s.payer) perBuyer.set(s.payer, (perBuyer.get(s.payer) ?? 0) + 1); if (feeCharged(requirements.payTo)) feeCredit.count(requirements.payTo); } // a submitted transaction cost the sponsor a fee, settled or not
+        .catch((err) => { if (sent && !before) used.delete(sent); if (!sent) slot?.release(); throw err; });
+      if (s.transaction) used.add(s.transaction); // a submitted transaction cost the sponsor a fee, settled or not: its slot stays taken
       log.info?.(`[settle] ${s.success ? 'ok' : s.errorReason} ${s.transaction || ''} payer=${s.payer ?? '-'}`);
       if (before) return { success: false, errorReason: 'invalid_payload', errorMessage: 'this transaction already paid for a request', network, transaction: s.transaction, payer: s.payer };
       const agent = s.success ? await buyingAgent(agentFile, s.payer) : null;
@@ -330,17 +353,27 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const nonce = await node.nextNonce(sender);
     const key = `${sender}:${nonce}`;
     settledToday();
-    const asked = prepares.get(key) ?? 0;
-    if (asked >= MAX_PREPARES_PER_NONCE) return no(429, 'too_many_prepares', 'send or drop the transaction already prepared for this account first');
-    if (!asked && settled >= dailyLimit) return no(429, 'facilitator_daily_limit', DAILY_LIMIT_HELP());
-    if (!asked && buyerFull(sender)) return no(429, 'buyer_daily_limit', BUYER_LIMIT_HELP());
+    // Only one transaction with this nonce can land, so all that are prepared for it share one slot.
+    const turn = prepares.get(key) ?? { asked: 0, slot: null };
+    if (turn.asked >= MAX_PREPARES_PER_NONCE) return no(429, 'too_many_prepares', 'send or drop the transaction already prepared for this account first');
+    prepares.set(key, turn);
+    turn.asked += 1;
+    const taking = turn.slot ??= takeSlot(requirements.payTo, sender); // once the wallet sends it, it costs the sponsor a fee
+    const slot = await taking;
+    if (slot.refused) {
+      turn.asked -= 1;
+      if (turn.slot === taking) turn.slot = null;
+      return no(/limit$/.test(slot.refused) ? 429 : 400, slot.refused, slot.message);
+    }
     let p;
     const resource = typeof body?.resource === 'string' ? body.resource : null;
-    try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, signatures: signaturesNeeded(info), now: now(), resource, ...(ticket ? { ticket } : {}) }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
+    try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, signatures: signaturesNeeded(info), now: now(), resource, ...(ticket ? { ticket } : {}) }); } catch (err) {
+      turn.asked -= 1;
+      if (!turn.asked && turn.slot === taking) { turn.slot = null; slot.release(); }
+      return no(400, err.reason || 'invalid_payment_requirements', err.message);
+    }
     if (ticket) tickets.add(ticket);
     if (approvalKey(mandateFile)) approvalsUsed.set(approvalKey(mandateFile), now());
-    if (!asked) { settled += 1; perBuyer.set(sender, (perBuyer.get(sender) ?? 0) + 1); if (feeCharged(requirements.payTo)) feeCredit.count(requirements.payTo); } // once the wallet sends it, it costs the sponsor a fee
-    prepares.set(key, asked + 1);
     log.info?.(`[prepare] ${sender} nonce=${nonce} to=${requirements.payTo} ${requirements.amount} ${requirements.asset}`);
     return { status: 200, body: withMandate(withBuyer(withIdentity({ transaction: p.transaction, ticket: p.ticket, expiry: p.expiry, memo: p.memo, receipt: p.receipt, payload: { submittedTransaction: { hash: '<the hash your wallet returns>', ticket: p.ticket, ...(p.receipt.resource ? { resource: p.receipt.resource } : {}) } } }, id), buyer), m) };
   }
