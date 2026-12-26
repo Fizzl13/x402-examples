@@ -15,6 +15,13 @@ export const NETWORKS = {
 export const CCD_DECIMALS = 6;
 const EXPIRY_SLACK_SECONDS = 30;
 
+// One Concordium account has many addresses: its last three bytes are a counter, and every value is an alias of the same
+// account. So accounts are counted and compared by this one, never by the address as it was written.
+export function accountKey(address) {
+  try { return AccountAddress.toBase58(AccountAddress.getAlias(AccountAddress.fromBase58(address), 0)); } catch { return String(address); }
+}
+export const sameAccount = (a, b) => a === b || accountKey(a) === accountKey(b);
+
 const isCcd = (asset) => typeof asset === 'string' && asset.toUpperCase() === 'CCD';
 const bad = (invalidReason, detail) => ({ isValid: false, invalidReason, ...(detail ? { detail } : {}) });
 
@@ -44,6 +51,13 @@ export function coSignRule(req, amount, info) {
   if (above === undefined || BigInt(amount) <= BigInt(above) || threshold >= 2) return null;
   return `above ${above} (smallest units) this seller asks for a co-signed payment: pay from an account that needs 2 or more signatures (Concordium account threshold); this one needs ${threshold}`;
 }
+// A payTo that is a valid address but no account on this chain (a mainnet account named in a testnet 402): the transfer
+// would be rejected on chain, after the sponsor signed for it and paid its fee. Null when it exists; a node that can't be
+// asked throws. `node.accountExists(address)` -> true or false.
+export async function payToMissing(req, node) {
+  if (!node.accountExists || await node.accountExists(req.payTo)) return null;
+  return `payTo ${req.payTo} is no account on ${NETWORKS[req.network].name}: a payment to it can't land, so nothing was signed`;
+}
 // How many signatures a transaction from this account carries: the key thresholds of the first `accountThreshold`
 // credentials (by index), as a wallet holding those keys signs. 1 for an ordinary account.
 export function signaturesNeeded(info) {
@@ -51,6 +65,16 @@ export function signaturesNeeded(info) {
   const n = creds.reduce((sum, [, c]) => sum + Number(c?.value?.contents?.credentialPublicKeys?.threshold ?? 1), 0);
   return Math.max(1, n);
 }
+// Every signature adds 100 energy to the fee, and an account can ask for hundreds. The sponsor pays for at most five
+// (an agent and its owner with two keys each still fit).
+export const MAX_SENDER_SIGNATURES = 5;
+export function tooManySignatures(n) {
+  return n > MAX_SENDER_SIGNATURES ? `a transaction from this account carries ${n} signatures, and this facilitator sponsors at most ${MAX_SENDER_SIGNATURES}: pay from an account that needs fewer` : null;
+}
+// Every byte of the transaction adds to the fee too. The most a plain transfer needs is 1,582 energy: a token transfer
+// with a 128-character token id, the longest memo the chain takes (256 bytes) and five signatures.
+export const MAX_ENERGY = 1600n;
+const signaturesIn = (tx) => Math.max(Number(tx.header.numSignatures ?? 1), Object.values(tx.signatures?.sender ?? {}).reduce((n, c) => n + Object.keys(c ?? {}).length, 0));
 // What a verified payment's signing says: how many credentials had to sign, of how many the account has.
 export const signersOf = (info) => ({ threshold: Number(info?.accountThreshold ?? 1), credentials: Object.keys(info?.accountCredentials ?? {}).length });
 // The sponsor the requirements name: extra.feePayer (the spec), or extra.sponsor (this facilitator's first drafts).
@@ -119,6 +143,7 @@ export function transferOf(tx) {
 
 // Facilitator: is this payment good for these requirements? `node` reads the chain:
 //   accountInfo(address) -> the SDK AccountInfo (credentials, threshold) or null
+//   accountExists(address) -> true or false; throws when the node can't be asked
 //   nextNonce(address) -> bigint
 //   balance(address, asset) -> bigint in the asset's smallest unit (CCD: at disposal), or null if unknown
 //   token(asset) -> { decimals, paused? } for a PLT, or null if it doesn't exist
@@ -131,13 +156,15 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
   if (tx.version !== 1 || !tx.header.sponsor) return bad('invalid_payload', 'not a sponsored (v1) transaction');
   if (AccountAddress.toBase58(tx.header.sponsor.account) !== sponsor || tx.header.sponsor.numSignatures !== 1n) return bad('invalid_payload', 'the sponsor is not this facilitator');
   if (Object.keys(tx.signatures?.sponsor ?? {}).length) return bad('invalid_payload', 'the sponsor signature is already filled in: leave it empty, this facilitator adds it');
+  const signed = tooManySignatures(signaturesIn(tx));
+  if (signed) return bad('invalid_payload', signed);
   const payer = AccountAddress.toBase58(tx.header.sender);
   const pay = transferOf(tx);
   if (!pay) return bad('invalid_payload', 'the transaction is not exactly one transfer');
   if (pay.to !== req.payTo) return bad('invalid_exact_recipient_mismatch', 'the transfer goes to another account than payTo');
   if (isCcd(req.asset) ? pay.asset !== 'CCD' : pay.asset !== req.asset) return bad('invalid_exact_asset_mismatch');
   if (pay.amount !== BigInt(req.amount)) return bad('invalid_exact_amount_mismatch');
-  if (payer === req.payTo || payer === sponsor) return bad('invalid_payload', 'the sender is the seller or the sponsor');
+  if (sameAccount(payer, req.payTo) || sameAccount(payer, sponsor)) return bad('invalid_payload', 'the sender is the seller or the sponsor');
   // Expiry: in the future, and no further than the seller allowed.
   const exp = Number(tx.header.expiry.expiryEpochSeconds), nowS = Math.floor(now / 1000);
   if (exp <= nowS) return bad('invalid_exact_expired');
@@ -146,6 +173,7 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
   const base = (tx.payload.type === AccountTransactionType.TokenUpdate ? Transaction.tokenUpdate(tx.payload) : Transaction.transfer(tx.payload)).header.executionEnergyAmount;
   if (tx.header.executionEnergyAmount?.value !== base.value) return bad('invalid_payload', 'the energy is not what this transfer needs');
   const cost = Transaction.getEnergyCost(tx);
+  if (cost.value > MAX_ENERGY) return bad('invalid_payload', `the transaction needs ${cost.value} energy, and a transfer needs at most ${MAX_ENERGY}: leave out what isn't the transfer or a memo of at most 256 bytes`);
   // On chain: the signature, the nonce, the balance, and for a PLT that it may move.
   const info = await node.accountInfo(payer);
   if (!info) return bad('invalid_payload', 'the sender account does not exist');
@@ -154,6 +182,8 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
   if (!sigOk) return bad('invalid_exact_signature');
   const coSign = coSignRule(req, pay.amount, info);
   if (coSign) return bad('invalid_payload', coSign);
+  const missing = await payToMissing(req, node);
+  if (missing) return bad('invalid_payment_requirements', missing);
   const next = await node.nextNonce(payer);
   if (tx.header.nonce.value !== BigInt(next)) return bad('invalid_payload', `the nonce is not the sender's next one (${next})`);
   if (!isCcd(req.asset)) {

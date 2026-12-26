@@ -56,13 +56,18 @@ Everything the spec's verification rules require, which this facilitator checks 
 
 Stricter than the spec (it allows that):
 
-- **Energy**: the transaction's energy is no more than a transfer needs, so the sponsor never pays for more.
+- **Energy**: the transaction's energy is what its transfer needs, it carries at most five sender signatures, and all of
+  it together needs at most 1,600 energy, which is what a transfer with the longest memo takes (every signature and every
+  byte adds to the fee). `/prepare` refuses an account that needs more than five signatures.
+- **The seller's account exists**: a `payTo` that is no account on this chain (a mainnet account in a testnet 402) is
+  refused `invalid_payment_requirements` on `/verify`, `/settle` and `/prepare`, before anything is signed: the transfer
+  would be rejected on chain and the sponsor would still pay its fee.
 - **PLT state**: the token exists, isn't paused, and its allow/deny lists let this sender pay this recipient. A
   refusal says whose side it is: "the seller's payTo may not receive …" or "the buyer's account may not send …".
   Sellers check beforehand with `GET /payto` (below).
 - **Seller allow-list** (`SELLERS`), a **daily limit** (`DAILY_LIMIT`) and a **limit per buyer account**
   (`BUYER_DAILY_LIMIT`, default 10), so strangers can't spend the sponsor's CCD on fees by paying themselves, and one
-  buyer can't use up the day for everyone.
+  buyer can't use up the day for everyone. All aliases of an account count as that one account.
 - **One at a time**: the same transaction is never being settled twice at once; a second submission fails at the
   node anyway (its nonce is used).
 - **One request per transaction**: whoever sent it, this facilitator or the buyer's wallet, it pays for one request, and one
@@ -314,14 +319,16 @@ paid already; the price is that a payment caught by a restart in those seconds g
 
 ## Who pays the fees (beyond the spec): fee credit
 
-Every transfer this facilitator sponsors costs its sponsor account a fee in CCD (about 5 CCD on mainnet). With
+Every transfer this facilitator sponsors costs its sponsor account a fee in CCD (6 to 10 CCD on mainnet
+in December 2026: the network sets it in euro, so it moves with the price of CCD). With
 `FEE_CREDIT=on`, sellers not on `SELLERS` are sponsored too: `FEE_CREDIT_FREE_PER_DAY` (default 3) payments a UTC day
 free, and after that the seller pays its fees in advance: it sends CCD from its payTo account to the sponsor, and
 each sponsored payment beyond the free ones is taken from that deposit. Both are read from the chain (the sponsor's
 history on Concordium's wallet proxy), so the balance needs no database and anyone can check it:
-`GET /fees?payTo=<account>` gives `free_left_today`, `deposited_ccd`, `charged_ccd`, `balance_ccd` and `ok`. A
-seller without a free payment left and without enough balance is refused `seller_fee_credit_needed`, with the how-to
-in `invalidMessage` / `errorMessage`.
+`GET /fees?payTo=<account>` gives `free_left_today`, `deposited_ccd`, `charged_ccd`, `balance_ccd`, `needed_ccd` (what
+the balance must cover: the middle fee of the last 20 payments, at least 6 CCD) and `ok`. The whole history is read (up to
+200,000 transactions), so a deposit counts until it is used up. A seller without a free payment left and without enough balance is refused
+`seller_fee_credit_needed`, with the how-to in `invalidMessage` / `errorMessage`.
 
 ## Co-signed payments (beyond the spec): `extra.coSignAbove`
 

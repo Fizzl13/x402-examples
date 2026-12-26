@@ -3,8 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { AccountAddress, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
-import { buildPayment, verifyPayment, settlePayment, transferOf } from '../src/scheme.js';
+import { AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry, buildAccountSigner, buildBasicAccountSigner } from '@concordium/web-sdk';
+import { Cbor, CborAccountAddress, TokenAmount, TokenId } from '@concordium/web-sdk/plt';
+import { MAX_ENERGY, buildPayment, verifyPayment, settlePayment, signaturesNeeded, transferOf } from '../src/scheme.js';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const NOW = Date.UTC(2026, 10, 6, 12, 0, 0);
@@ -128,4 +129,73 @@ test('settle: a failed transaction on chain is reported, not settled', async () 
   const payload = await pay(r);
   const s = await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: node({ outcome: { success: false, reason: 'AmountTooLarge' } }), now: NOW });
   assert.deepEqual([s.success, s.errorReason, s.detail, s.transaction], [false, 'transaction_failed', 'AmountTooLarge', 'hash1']);
+});
+
+test('a payTo that is no account on this chain: nothing is signed or sent', async () => {
+  for (const asset of ['CCD', 'EURR']) {
+    const r = req({ asset, ...(asset === 'CCD' ? {} : { extra: { feePayer: sponsor.address, decimals: 6 } }) });
+    const payload = await pay(r);
+    const asked = [];
+    const n = { ...node(), accountExists: async (a) => { asked.push(a); return false; } };
+    const s = await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: n, now: NOW });
+    assert.deepEqual([s.success, s.errorReason, s.transaction, n.sent.length], [false, 'invalid_payment_requirements', '', 0]);
+    assert.match(s.detail, /no account on Concordium Testnet/);
+    assert.deepEqual(asked, [seller.address]);
+    // A node that can't be asked is no "it doesn't exist".
+    const down = { ...node(), accountExists: async () => { throw new Error('could not be asked'); } };
+    await assert.rejects(settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: down, now: NOW }), /could not be asked/);
+    assert.equal(down.sent.length, 0);
+    const there = { ...node(), accountExists: async () => true };
+    assert.equal((await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: there, now: NOW })).success, true);
+  }
+});
+
+test('the sponsor pays for at most five signatures', async () => {
+  const keys = Array.from({ length: 6 }, () => { const { privateKey, publicKey } = generateKeyPairSync('ed25519'); return { priv: privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32).toString('hex'), pub: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex') }; });
+  const settle = async (n) => {
+    const mine = keys.slice(0, n);
+    const info = { ...buyer.info, accountCredentials: { 0: { value: { contents: { credentialPublicKeys: { threshold: n, keys: Object.fromEntries(mine.map((k, i) => [i, { schemeId: 'Ed25519', verifyKey: k.pub }])) } } } } } };
+    const signer = buildAccountSigner({ 0: Object.fromEntries(mine.map((k, i) => [i, k.priv])) });
+    assert.equal(signaturesNeeded(info), n);
+    const st = { ...node(), accountInfo: async () => info };
+    const s = await settlePayment({ requirements: req(), payload: await pay(req(), { signer, signatures: n }), sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: st, now: NOW });
+    return { ...s, sent: st.sent.length };
+  };
+  const five = await settle(5);
+  assert.deepEqual([five.success, five.sent], [true, 1], five.detail);
+  const six = await settle(6);
+  assert.deepEqual([six.success, six.errorReason, six.sent], [false, 'invalid_payload', 0]);
+  assert.match(six.detail, /6 signatures.*at most 5/);
+  // A header that says one while more are attached counts what is attached.
+  const lying = await pay(req());
+  const c0 = lying.signedTransaction.signatures.sender[0];
+  for (let i = 1; i < 6; i++) c0[i] = c0[0];
+  const v = await verifyPayment({ requirements: req(), payload: lying, sponsor: sponsor.address, node: node(), now: NOW });
+  assert.deepEqual([v.isValid, v.invalidReason], [false, 'invalid_payload']);
+  assert.match(v.detail, /at most 5/);
+});
+
+test('the sponsor pays for a transfer and its memo, not for bytes stuffed around it', async () => {
+  const settle = async (tx, r) => {
+    const signable = tx.addMetadata({ sender: AccountAddress.fromBase58(buyer.address), nonce: SequenceNumber.create(7n), expiry: TransactionExpiry.fromEpochSeconds(BigInt(NOW / 1000 + 100)) }).addSponsor(AccountAddress.fromBase58(sponsor.address)).build();
+    const signed = await Transaction.sign(signable, buyer.signer);
+    const payload = JSON.parse(JSON.stringify({ signedTransaction: Transaction.toJSON(signed) }, (k, x) => (typeof x === 'bigint' ? Number(x) : x)));
+    const n = node();
+    const s = await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: n, now: NOW });
+    return { ...s, sent: n.sent.length };
+  };
+  const eurr = req({ asset: 'EURR', extra: { feePayer: sponsor.address, decimals: 6 } });
+  const token = (extra) => Transaction.tokenUpdate({ tokenId: TokenId.fromString('EURR'), operations: Cbor.encode([{ transfer: { amount: TokenAmount.create(10000n, 6), recipient: CborAccountAddress.fromAccountAddress(AccountAddress.fromBase58(seller.address)), ...extra } }]) });
+  for (const extra of [{}, { memo: new Uint8Array(256) }]) {
+    const s = await settle(token(extra), eurr);
+    assert.deepEqual([s.success, s.sent], [true, 1], s.detail);
+  }
+  for (const extra of [{ memo: new Uint8Array(12_000) }, { note: new Uint8Array(12_000) }]) {
+    const s = await settle(token(extra), eurr);
+    assert.deepEqual([s.success, s.errorReason, s.sent], [false, 'invalid_payload', 0]);
+    assert.match(s.detail, new RegExp(`energy.*at most ${MAX_ENERGY}`));
+  }
+  const ccd = (memo) => Transaction.transfer({ amount: CcdAmount.fromMicroCcd(10000n), toAddress: AccountAddress.fromBase58(seller.address) }, memo);
+  const s = await settle(ccd(new DataBlob(new Uint8Array(256))), req());
+  assert.deepEqual([s.success, s.sent], [true, 1], s.detail);
 });

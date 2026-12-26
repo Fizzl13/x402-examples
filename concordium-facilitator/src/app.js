@@ -5,7 +5,7 @@ import { createJudge, judgePage } from './judge.js';
 import { BADGE_CARD_PATH } from './badge-cards.js';
 import fs from 'node:fs';
 import http from 'node:http';
-import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment } from './scheme.js';
+import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing, tooManySignatures, accountKey } from './scheme.js';
 import { page } from './page.js';
 import { siteFile } from './site.js';
 import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
@@ -51,7 +51,8 @@ const IDENTITY_SCHEMA = fs.readFileSync(new URL('../schema/concordium-identity.s
 
 export function createApp({ network, sponsor, sponsorSigner, node, sellers = null, dailyLimit = 500, history = null, explorer = null, statement = null, identity = null, identityMode = 'report', buyerProof = null, crossBuyerProof = null, demo = null, sponsorFirst = true, publicUrl = null, buyerDailyLimit = null, mandate = null, dayTotal = null, approval = null, feeCredit = null, payToCheck = null, judge: judgeKey = null, badgeCards = null, refund = null, operator = null, stats = null, delivery = null, limits = createRouteLimits(), now = () => Date.now(), log = console } = {}) {
   if (!NETWORKS[network]) throw new Error(`unknown network ${network}`);
-  const allowed = sellers && sellers.length ? new Set(sellers) : null;
+  const allowed = sellers && sellers.length ? new Set(sellers.map(accountKey)) : null;
+  const listed = (payTo) => Boolean(allowed && allowed.has(accountKey(payTo)));
   const settling = new Set(); // transaction JSONs being settled right now: the same one is not submitted twice at once
   let day = '', settled = 0;
   const used = createUsedSet({ now }); // transactions that already paid for a request, whoever sent them (in memory)
@@ -61,7 +62,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   const startedAt = now(); // ...so one that landed before this start may have paid already: refused
   // POST /refund/send (src/refund-send.js): a seller paid into REFUND_ACCOUNT that could not deliver sends the CCD back.
   const refunder = refund ? createRefunder({ config: refund, network, sponsor, sponsorSigner, node, used, notBefore: startedAt, now, log }) : null;
-  const prepares = new Map(); // `${sender}:${nonce}` -> how often /prepare was asked for it today
+  const prepares = new Map(); // `${account}:${nonce}` -> how often /prepare signed for it today
   const tickets = new Set(); // tickets agents chose for mandate payments today: each pays once
   // Owner approvals used at /prepare, by payload_digest -> when: each approves one payment, also across the day's
   // ticket reset (kept for as long as an approval counts, src/approval.js APPROVAL_MAX_AGE_MS, plus slack).
@@ -203,7 +204,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // buyerDailyLimit: sponsored transactions per paying account a day (null: no limit), so one buyer can't use up the
   // daily limit for everyone.
   const perBuyer = new Map(); // account -> sponsored transactions today
-  const buyerFull = (account) => buyerDailyLimit != null && (perBuyer.get(account) ?? 0) >= buyerDailyLimit;
+  const buyerFull = (account) => buyerDailyLimit != null && (perBuyer.get(accountKey(account)) ?? 0) >= buyerDailyLimit;
   function settledToday() {
     const today = new Date(now()).toISOString().slice(0, 10);
     if (today !== day) { day = today; settled = 0; prepares.clear(); perBuyer.clear(); tickets.clear(); }
@@ -214,20 +215,47 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // The limit refusals say in words what the reason code says ("daily limit", "cap", "prepay"), so a wallet that reads
   // the message rather than our codes knows a sponsorship cap was hit, not a broken payment (Agent OS v2.4.0's
   // evaluateFacilitatorCapFallback looks for those words; 8 Dec 2026).
-  const FEE_CREDIT_HELP = () => `free daily sponsorship cap reached for this seller: ${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller prepays the fees: send CCD from the payTo account to the sponsor ${sponsor} as a deposit, and each fee is taken from it. GET /fees?payTo= shows the balance.`;
+  const FEE_CREDIT_HELP = () => `free daily sponsorship cap reached for this seller: ${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller prepays the fees: send CCD from the payTo account to the sponsor ${sponsor} as a deposit, and each fee is taken from it. GET /fees?payTo= shows the balance and what it must be for the next payment (needed_ccd).`;
   const DAILY_LIMIT_HELP = () => `this facilitator's daily limit of ${dailyLimit} sponsored payments (its sponsorship cap) is reached; it resets at 00:00 UTC`;
   const BUYER_LIMIT_HELP = () => `daily limit per buyer reached: this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day (its sponsorship cap); it resets at 00:00 UTC`;
-  const feeCharged = (payTo) => feeCredit && !(allowed && allowed.has(payTo));
+  const feeCharged = (payTo) => feeCredit && !listed(payTo);
   // `prepared`: a sponsor-first payment (/prepare checked the seller's fee credit and the sponsor already paid its fee).
   // Its fee is decided: checking the credit again would count the payment against itself (its own fee is on chain by
   // now) and refuse a transaction that already moved the buyer's money (3 Dec 2026: Fizzl Pay's third payment of the day).
-  async function refusedSeller(requirements, { prepared = false } = {}) {
+  // `buyer`: who asks /prepare. An account that holds one of the seller's payments may ask again for the same one.
+  async function refusedSeller(requirements, { prepared = false, buyer = null } = {}) {
     if (requirements?.network !== network) return 'invalid_network';
-    if (!feeCharged(requirements?.payTo)) return allowed && !allowed.has(requirements?.payTo) ? 'seller_not_sponsored' : null;
+    if (!feeCharged(requirements?.payTo)) return allowed && !listed(requirements?.payTo) ? 'seller_not_sponsored' : null;
     if (prepared) return null;
     const s = await feeCredit.standing(String(requirements?.payTo ?? '')).catch(() => null);
     if (!s) return 'fee_credit_not_read';
-    return s.ok ? null : 'seller_fee_credit_needed';
+    return s.ok || (buyer && feeCredit.holds?.(requirements.payTo, buyer)) ? null : 'seller_fee_credit_needed';
+  }
+  // One payment from the seller's fee credit (src/fees.js): { release }, or { refused, message } when it has none.
+  async function takeCredit(payTo, hold) {
+    const credit = feeCharged(payTo) ? await feeCredit.take(payTo, hold).catch(() => null) : { ok: true, release() {} };
+    if (credit?.ok) return credit;
+    const refused = credit ? 'seller_fee_credit_needed' : 'fee_credit_not_read';
+    return { refused, message: refusalMessage(refused) };
+  }
+  // The day's limit and the buyer's. Check and count right after each other, with nothing to wait for in between, so
+  // payments at the same moment can't pass a limit together. countPayment returns how to take it back.
+  const limitReached = (payer) => (settledToday() >= dailyLimit ? { refused: 'facilitator_daily_limit', message: DAILY_LIMIT_HELP() }
+    : buyerFull(payer) ? { refused: 'buyer_daily_limit', message: BUYER_LIMIT_HELP() } : null);
+  function countPayment(payer) {
+    const account = accountKey(payer), on = day;
+    settled += 1;
+    perBuyer.set(account, (perBuyer.get(account) ?? 0) + 1);
+    return () => { if (day === on) { settled -= 1; perBuyer.set(account, perBuyer.get(account) - 1); } };
+  }
+  // Both for one transaction that is settled here: { release }, which gives it back when nothing was sent after all.
+  async function takeSlot(payTo, payer) {
+    const credit = await takeCredit(payTo);
+    if (credit.refused) return credit;
+    const full = limitReached(payer);
+    if (full) { credit.release(); return full; }
+    const uncount = countPayment(payer);
+    return { release() { credit.release(); uncount(); } };
   }
   const refusalMessage = (reason) => (reason === 'seller_fee_credit_needed' ? FEE_CREDIT_HELP() : reason === 'fee_credit_not_read' ? 'the sponsor\'s history could not be read from the chain just now; try again' : null);
 
@@ -244,21 +272,24 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (settling.has(key)) return { success: false, errorReason: 'already_settling', network, transaction: '' };
     settling.add(key);
     try {
-      let buyer = null;
+      let buyer = null, slot = null;
       const check = async (v) => {
         settledToday();
         if (buyerFull(v.payer)) return { errorReason: 'buyer_daily_limit', detail: BUYER_LIMIT_HELP() };
         buyer = await buyerCheck(requirements, v.payer, buyerFile, null, proofCheck);
-        return buyer?.refused ? { errorReason: buyer.refused.reason, detail: buyer.refused.message } : null;
+        if (buyer?.refused) return { errorReason: buyer.refused.reason, detail: buyer.refused.message };
+        const s = await takeSlot(requirements.payTo, v.payer);
+        if (s.refused) return { errorReason: s.refused, detail: s.message };
+        slot = s;
+        return null;
       };
       // One transaction, one request: what is sent here can't also pay as a submitted transaction (settleSubmitted) or be
       // sent back (src/refund-send.js). Said when the node answers and again when it is final, as a hash is kept from then on.
       // `before`: one of those two was first. No outcome: this request gets no answer, so it hasn't paid for one.
       let sent = '', before = false;
       const s = await settlePayment({ requirements, payload, sponsor, sponsorSigner, node, now: now(), check, onSent: (hash) => { sent = hash; before = used.has(hash); used.add(hash); } })
-        .catch((err) => { if (sent && !before) used.delete(sent); throw err; });
-      if (s.transaction) used.add(s.transaction);
-      if (s.transaction) { settled += 1; if (s.payer) perBuyer.set(s.payer, (perBuyer.get(s.payer) ?? 0) + 1); if (feeCharged(requirements.payTo)) feeCredit.count(requirements.payTo); } // a submitted transaction cost the sponsor a fee, settled or not
+        .catch((err) => { if (sent && !before) used.delete(sent); if (!sent) slot?.release(); throw err; });
+      if (s.transaction) used.add(s.transaction); // a submitted transaction cost the sponsor a fee, settled or not: its slot stays taken
       log.info?.(`[settle] ${s.success ? 'ok' : s.errorReason} ${s.transaction || ''} payer=${s.payer ?? '-'}`);
       if (before) return { success: false, errorReason: 'invalid_payload', errorMessage: 'this transaction already paid for a request', network, transaction: s.transaction, payer: s.payer };
       const agent = s.success ? await buyingAgent(agentFile, s.payer) : null;
@@ -292,10 +323,14 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const sender = typeof body?.sender === 'string' ? body.sender.trim() : '';
     const no = (status, error, message) => ({ status, body: { error, ...(message ? { message } : {}) } });
     if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(sender)) return no(400, 'invalid_sender', 'give sender: the Concordium account that will sign and send the transaction');
-    const refused = (await refusedSeller(requirements)) || checkRequirements(requirements, sponsor);
+    const refused = (await refusedSeller(requirements, { buyer: sender })) || checkRequirements(requirements, sponsor);
     if (refused) return no(400, refused, refusalMessage(refused) ?? undefined);
     const info = await node.accountInfo(sender);
     if (!info) return no(400, 'invalid_sender', 'the sender account does not exist');
+    const signed = tooManySignatures(signaturesNeeded(info));
+    if (signed) return no(400, 'invalid_payload', signed);
+    const missing = await payToMissing(requirements, node);
+    if (missing) return no(400, 'invalid_payment_requirements', missing);
     const coSign = coSignRule(requirements, requirements.amount, info);
     if (coSign) return no(400, 'invalid_payload', coSign);
     const id = await sellerIdentity(requirements, typeof body?.resource === 'string' ? body.resource : null);
@@ -324,19 +359,27 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (r) return no(400, 'invalid_payload', `the token does not allow this transfer (allow or deny list): ${r}`);
     }
     const nonce = await node.nextNonce(sender);
-    const key = `${sender}:${nonce}`;
+    const key = `${accountKey(sender)}:${nonce}`;
+    const TOO_MANY = { refused: 'too_many_prepares', message: 'send or drop the transaction already prepared for this account first' };
     settledToday();
-    const asked = prepares.get(key) ?? 0;
-    if (asked >= MAX_PREPARES_PER_NONCE) return no(429, 'too_many_prepares', 'send or drop the transaction already prepared for this account first');
-    if (!asked && settled >= dailyLimit) return no(429, 'facilitator_daily_limit', DAILY_LIMIT_HELP());
-    if (!asked && buyerFull(sender)) return no(429, 'buyer_daily_limit', BUYER_LIMIT_HELP());
+    const full = (prepares.get(key) ?? 0) >= MAX_PREPARES_PER_NONCE ? TOO_MANY : prepares.has(key) ? null : limitReached(sender);
+    if (full) return no(429, full.refused, full.message);
     let p;
     const resource = typeof body?.resource === 'string' ? body.resource : null;
     try { p = await preparePayment({ requirements, sender, sponsor, sponsorSigner, nonce, token, signatures: signaturesNeeded(info), now: now(), resource, ...(ticket ? { ticket } : {}) }); } catch (err) { return no(400, err.reason || 'invalid_payment_requirements', err.message); }
+    // Counted before it leaves here: once the wallet sends it, it costs the sponsor a fee. Of all that is prepared for this
+    // nonce only one can land, so together they are one payment for the day and for the buyer, and one for each seller
+    // that is asked for, until the last one expires (and 90 s for it to show in the history).
+    const credit = await takeCredit(requirements.payTo, { key, until: p.expiry * 1000 + 90_000 });
+    if (credit.refused) return no(400, credit.refused, credit.message);
+    settledToday();
+    const asked = prepares.get(key) ?? 0;
+    const late = asked >= MAX_PREPARES_PER_NONCE ? TOO_MANY : asked ? null : limitReached(sender);
+    if (late) { credit.release(); return no(429, late.refused, late.message); }
+    if (!asked) countPayment(sender);
+    prepares.set(key, asked + 1);
     if (ticket) tickets.add(ticket);
     if (approvalKey(mandateFile)) approvalsUsed.set(approvalKey(mandateFile), now());
-    if (!asked) { settled += 1; perBuyer.set(sender, (perBuyer.get(sender) ?? 0) + 1); if (feeCharged(requirements.payTo)) feeCredit.count(requirements.payTo); } // once the wallet sends it, it costs the sponsor a fee
-    prepares.set(key, asked + 1);
     log.info?.(`[prepare] ${sender} nonce=${nonce} to=${requirements.payTo} ${requirements.amount} ${requirements.asset}`);
     return { status: 200, body: withMandate(withBuyer(withIdentity({ transaction: p.transaction, ticket: p.ticket, expiry: p.expiry, memo: p.memo, receipt: p.receipt, payload: { submittedTransaction: { hash: '<the hash your wallet returns>', ticket: p.ticket, ...(p.receipt.resource ? { resource: p.receipt.resource } : {}) } } }, id), buyer), m) };
   }
@@ -417,7 +460,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (feeCredit && req.method === 'GET' && path === '/fees') {
         const payTo = new URL(req.url, 'http://x').searchParams.get('payTo')?.trim() ?? '';
         if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(payTo)) return json(res, 400, { error: 'give payTo: the seller\'s Concordium account' }, OPEN);
-        if (allowed && allowed.has(payTo)) return json(res, 200, { payTo, listed: true, ok: true, note: 'on this facilitator\'s list: sponsored without fee credit' }, OPEN);
+        if (listed(payTo)) return json(res, 200, { payTo, listed: true, ok: true, note: 'on this facilitator\'s list: sponsored without fee credit' }, OPEN);
         const s = await feeCredit.standing(payTo).catch(() => null);
         if (!s) return json(res, 503, { error: 'the sponsor\'s history could not be read from the chain just now' }, OPEN);
         return json(res, 200, { ...s, listed: false, sponsor, how: FEE_CREDIT_HELP() }, OPEN);

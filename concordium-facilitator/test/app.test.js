@@ -201,7 +201,7 @@ test('buyerDailyLimit: one buyer account can not use up the daily limit for ever
 
 test('fee credit: a seller not on the list is sponsored while it has credit, refused with how to top up after', async () => {
   let ok = true; const counted = [];
-  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok }), count: (p) => counted.push(p) };
+  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok }), take: async (p) => { if (ok) counted.push(p); return { ok, release() { counted.pop(); } }; } };
   const s = await serve({ node: stand(), sellers: [seller.address], feeCredit });
   try {
     assert.equal((await s.call('/verify', await body(req({ payTo: other.address })))).isValid, true);
@@ -221,5 +221,68 @@ test('fee credit: a seller not on the list is sponsored while it has credit, ref
     assert.equal((await s.call(`/fees?payTo=${seller.address}`)).listed, true);
     assert.equal((await s.call(`/fees?payTo=${other.address}`)).ok, false);
     assert.match(await (await fetch(`${s.base}/`)).text(), /Who pays the fees/);
+  } finally { await s.close(); }
+});
+
+test('payments at the same moment can not pass the day limit, the buyer limit or the fee credit together', async () => {
+  const buyers = Array.from({ length: 6 }, account);
+  const accountInfo = async (a) => buyers.find((b) => b.address === a)?.info ?? null;
+  const bodyOf = async (b, r) => ({ x402Version: 2, paymentPayload: { x402Version: 2, accepted: r, payload: await buildPayment({ requirements: r, sender: b.address, nonce: 1n, signer: b.signer }) }, paymentRequirements: r });
+  const slow = (over = {}) => stand({ accountInfo, nextNonce: async () => 1n, waitFinal: async () => { await new Promise((r) => setTimeout(r, 40)); return { success: true }; }, ...over });
+  const all = async (s, list) => Promise.all((await Promise.all(list.map((b) => bodyOf(b, req())))).map((b) => s.call('/settle', b)));
+  const reasons = (out) => out.map((o) => (o.success ? 'ok' : o.errorReason)).sort();
+
+  let node = slow();
+  let s = await serve({ node, dailyLimit: 2 });
+  try {
+    assert.deepEqual(reasons(await all(s, buyers)), [...Array(4).fill('facilitator_daily_limit'), 'ok', 'ok']);
+    assert.equal(node.sent.length, 2);
+    assert.equal((await s.call('/health')).settled_today, 2);
+  } finally { await s.close(); }
+
+  let left = 3;
+  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok: left > 0 }), take: async () => { if (!left) return { ok: false }; left -= 1; await new Promise((r) => setTimeout(r, 20)); return { ok: true, release() { left += 1; } }; } };
+  node = slow();
+  s = await serve({ node, sellers: [other.address], feeCredit });
+  try {
+    assert.deepEqual(reasons(await all(s, buyers)), ['ok', 'ok', 'ok', ...Array(3).fill('seller_fee_credit_needed')]);
+    assert.equal(node.sent.length, 3);
+  } finally { await s.close(); }
+
+  // One buyer, under two aliases of its account: the limit is the account's. What is refused takes no credit.
+  left = 5;
+  node = slow({ accountInfo: async () => buyers[0].info });
+  s = await serve({ node, sellers: [other.address], feeCredit, buyerDailyLimit: 1 });
+  try {
+    const alias = AccountAddress.toBase58(AccountAddress.getAlias(AccountAddress.fromBase58(buyers[0].address), 77));
+    assert.deepEqual(reasons(await all(s, [buyers[0], { ...buyers[0], address: alias }])), ['buyer_daily_limit', 'ok']);
+    assert.deepEqual([left, node.sent.length], [4, 1]);
+  } finally { await s.close(); }
+
+  // Given back after midnight: it was counted yesterday, so today's count stays.
+  let clock = Date.parse('2026-12-20T23:59:59Z');
+  node = slow({ send: async () => { clock += 5000; await s.call('/health'); throw new Error('the node is down'); } });
+  s = await serve({ node, dailyLimit: 5, now: () => clock });
+  try {
+    const r = req();
+    const payload = await buildPayment({ requirements: r, sender: buyers[0].address, nonce: 1n, signer: buyers[0].signer, now: clock });
+    await s.call('/settle', { x402Version: 2, paymentPayload: { x402Version: 2, accepted: r, payload }, paymentRequirements: r });
+    assert.ok(clock > Date.parse('2026-12-21T00:00:00Z'));
+    assert.equal((await s.call('/health')).settled_today, 0);
+  } finally { await s.close(); }
+
+  // Nothing was sent: the slot is given back, in the day count and in the seller's credit.
+  left = 1;
+  let broken = true;
+  node = slow();
+  const send = node.send;
+  node.send = async (tx) => { if (broken) throw new Error('the node is down'); return send(tx); };
+  s = await serve({ node, sellers: [other.address], feeCredit, dailyLimit: 1 });
+  try {
+    await s.call('/settle', await bodyOf(buyers[0], req()));
+    assert.deepEqual([left, (await s.call('/health')).settled_today], [1, 0]);
+    broken = false;
+    assert.equal((await s.call('/settle', await bodyOf(buyers[0], req()))).success, true);
+    assert.deepEqual([left, (await s.call('/health')).settled_today], [0, 1]);
   } finally { await s.close(); }
 });
