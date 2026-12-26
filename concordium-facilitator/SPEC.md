@@ -162,7 +162,8 @@ thing about the country of residence, so `residenceIn` can't be asked twice or n
 can send `/prepare` requirements without the list, and `/settle` then refuses that payment.
 
 The agent's owner makes the proof once in their own wallet
-(https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer, with `&residence=AT,CZ,DE` for a list of countries), for
+(https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer, with `&network=mainnet` on mainnet and
+`&residence=AT,CZ,DE` for a list of countries), for
 the challenge `sha256("concordium-x402-buyer-proof:v1|<network>|<account>")`, tied to the account the agent pays from:
 
 ```json

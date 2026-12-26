@@ -8,7 +8,7 @@ import http from 'node:http';
 import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing, tooManySignatures, accountKey } from './scheme.js';
 import { page } from './page.js';
 import { siteFile } from './site.js';
-import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS_HELP, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, askedFacts, buyerRequirementsInfo, factsToTell, notShown, requiredBuyerFacts } from './proof.js';
+import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS_HELP, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, askedFacts, buyerProofPage, buyerRequirementsInfo, factsToTell, notShown, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
 import { APPROVAL_EXTENSION, authorizationOf } from './approval.js';
@@ -650,8 +650,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         // What a buyer needs to know to pay /demo/adult: the facts, the challenge its proof is made for, and where to make it.
         const extensions = adult ? {
           // What the seller requires, apart from how it is proved: the facts, and the proofs it accepts for them.
-          [BUYER_REQUIREMENTS_EXTENSION]: { info: buyerRequirementsInfo({ facts: ['adult'], network, make: 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer' }) },
-          [BUYER_PROOF_EXTENSION]: { info: { facts: ['adult'], challenge: 'sha256("concordium-x402-buyer-proof:v1|<network>|<the account you pay from>")', make: 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer' } },
+          [BUYER_REQUIREMENTS_EXTENSION]: { info: buyerRequirementsInfo({ facts: ['adult'], network, make: buyerProofPage(network) }) },
+          [BUYER_PROOF_EXTENSION]: { info: { facts: ['adult'], challenge: 'sha256("concordium-x402-buyer-proof:v1|<network>|<the account you pay from>")', make: buyerProofPage(network) } },
           // An agent paying on its own may show its owner's mandate instead (src/mandate.js), through /prepare with a ticket of its own.
           ...(mandate && !verifierDown ? { [MANDATE_EXTENSION]: { info: { instead_of: BUYER_PROOF_EXTENSION, challenge: 'sha256("concordium-x402-mandate:v1|<network>|<the account you pay from>|<payTo>|<asset>|<amount>|<your /prepare ticket>")', prepare: 'POST /prepare with { paymentRequirements, sender, ticket, extensions: { "concordium-agent-mandate": … } }' } } } : {}),
           // Or its owner's approval of this one payment, an Agent OS DecisionReceipt v1 (src/approval.js).
