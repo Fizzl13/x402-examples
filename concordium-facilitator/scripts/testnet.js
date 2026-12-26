@@ -125,6 +125,7 @@ const purchase = (url, opts) => buyFrom(url, opts, {
 // the wait, so a payment that lands late can still be found.
 let prepared = null;
 const purchasePrepared = (url, opts) => buyFrom(url, opts, {
+  prepaid: true,
   network: TESTNET,
   nextNonce: () => node.nextNonce(process.env.BUYER_ADDRESS.trim()),
   sign: async (req, resource) => {
@@ -152,20 +153,20 @@ async function buy() {
   ok(`402: ${req.amount} ${shown(req.asset)} to ${short(req.payTo)}, fee payer ${short(req.extra?.feePayer)}`);
   // Any seller but our own demo: its whole answer (shortened) tells more than the demo's fields.
   if (url !== DEMO) console.log(`     answer ${status}, payment-response ${sold.receipt ? shown(sold.receipt, 600) : 'missing'}: ${shown(body)}`);
-  const paid = outcomeOf(sold);
+  const paid = outcomeOf(sold, { prepaid: prepare });
   if (paid.transaction) console.log(`     transaction named by the seller: https://ccdexplorer.io/testnet/transaction/${paid.transaction}`);
-  if (paid.wrong) return fail(paid.wrong);
-  ok(`paid: ${paid.transaction}`);
-  if (again) console.log(`     the same request with the same payment again: ${again.status} ${shown(again.body, 600)}`);
+  // Route prepare: the chain says what was paid, whatever the seller answers.
   if (prepared) {
-    if (paid.transaction !== prepared.hash) fail(`the seller names another transaction than the one this buyer sent (${prepared.hash})`);
     const onChain = checkReceipt(prepared.receipt, await node.outcome(prepared.hash));
     const receiptHash = receiptMemo(prepared.receipt).split(':')[1];
     onChain.valid ? ok(`receipt: the memo on chain commits to it, SHA-256 ${receiptHash}`) : fail(`receipt: ${onChain.reason}`);
-    console.log(`     the seller's answer ${JSON.stringify(body).includes(receiptHash) ? 'names' : 'does not name'} that receipt hash`);
-    return;
+    console.log(`     the seller ${JSON.stringify([body, sold.receipt, again?.body]).includes(receiptHash) ? 'names' : 'does not name'} that receipt hash in its answers`);
   }
-  if (url !== DEMO) return;
+  if (paid.wrong) return fail(paid.wrong);
+  if (prepared && paid.transaction !== prepared.hash) return fail(`the seller names another transaction than the one this buyer sent (${prepared.hash})`);
+  ok(`paid: ${paid.transaction}`);
+  if (again) console.log(`     the same request with the same payment again: ${again.status} ${shown(again.body, 600)}`);
+  if (url !== DEMO || prepared) return;
   const id = body.identity;
   ok(`seller: ${id?.outcome ?? 'not reported'}${id?.agent ? ` (agent ${id.agent.tokenId ?? id.agent.tokenAddress}: ${id.agent.outcome}${id.agent.reason ? `, ${id.agent.reason}` : ''})` : ''}`);
   // The demo seller serves its owner's zero-knowledge proof; a seller without one just has none to report.

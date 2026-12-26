@@ -1,7 +1,7 @@
 import { Transaction } from '@concordium/web-sdk';
 import { preparedProblem } from '../src/procure.js';
 import { BUYER_PROOF_EXTENSION } from '../src/proof.js';
-import { receiptMemo, receiptOf } from '../src/receipt.js';
+import { receiptMemo, receiptOf, receiptProblem } from '../src/receipt.js';
 import { memoText } from '../src/sponsor-first.js';
 
 // What `testnet.js buy` sends, what it may pay and what it makes of the answer. Kept apart from testnet.js, which starts
@@ -50,6 +50,9 @@ export function shown(value, max = 1500) {
 // The memo in a CCD transfer, as src/sponsor-first.js reads it from the chain, or null.
 const memoOf = (transaction) => { const m = Transaction.signableFromJSON(transaction).payload.memo; return m ? memoText(Buffer.from(m.data).toString('hex')) : null; };
 
+// A prepared transfer stays sendable until it expires: at most the facilitator's five minutes, and one for the clocks.
+const lateExpiry = (transaction) => (Number(Transaction.signableFromJSON(transaction).header.expiry.expiryEpochSeconds) > Date.now() / 1000 + 360 ? 'it stays valid for more than five minutes' : null);
+
 // Route "prepare" (src/sponsor-first.js): the facilitator builds and sponsors the CCD transfer, with the memo that commits
 // to a receipt; the buyer checks that it is exactly the payment asked, signs it and sends it itself (`send` returns the
 // hash once it is final). The money moves before the seller answers. Returns the payment's payload and its receipt.
@@ -60,7 +63,7 @@ export async function payPrepared(req, { resource, payer, send, fetchImpl = fetc
   const p = await r.json().catch(() => ({}));
   if (r.status !== 200) throw new Error(`/prepare answered ${r.status}: ${shown(p, 300)} (nothing was signed)`);
   const receipt = receiptOf({ ...req, resource, ticket: p.ticket });
-  const wrong = preparedProblem(p.transaction, req, { payer }) ?? (memoOf(p.transaction) === receiptMemo(receipt) ? null : 'its memo is not the receipt of this purchase');
+  const wrong = preparedProblem(p.transaction, req, { payer }) ?? receiptProblem(receipt) ?? lateExpiry(p.transaction) ?? (memoOf(p.transaction) === receiptMemo(receipt) ? null : 'its memo is not the receipt of this purchase');
   if (wrong) throw new Error(`the prepared transaction is not the payment asked: ${wrong} (nothing was signed)`);
   const hash = await send(p.transaction);
   return { payload: { submittedTransaction: { hash, ticket: p.ticket, resource } }, hash, receipt };
@@ -68,12 +71,16 @@ export async function payPrepared(req, { resource, payer, send, fetchImpl = fetc
 
 // The 402 of an endpoint, then a payment for it, with the buyer proof when given. `sign` makes the signed transfer for
 // the option and the resource bought (only called once the amount is allowed), `nextNonce` reads the buyer's next nonce, `network` is the only
-// one it pays on.
-export async function purchase(url, { proof = null, id = null, repeat = false, init = {}, maxAmount = MAX_AMOUNT } = {}, { network, sign, nextNonce, fetchImpl = fetch, waitMs = 3000 }) {
+// one it pays on. `prepaid`: `sign` already moved the money (route prepare), so an answer that is lost, a 5xx or a 402 (the
+// seller's side may not see the transfer yet) is asked for again with the very same payment, a few times.
+export async function purchase(url, { proof = null, id = null, repeat = false, init = {}, maxAmount = MAX_AMOUNT } = {}, { network, sign, nextNonce, fetchImpl = fetch, waitMs = 3000, prepaid = false }) {
   const first = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(150_000) });
   if (first.status !== 402) throw new Error(`${url}: expected 402, got ${first.status}`);
-  const required = JSON.parse(Buffer.from(first.headers.get('payment-required') || '', 'base64').toString('utf8'));
-  const req = required.accepts?.find((a) => a.network === network && a.scheme === 'exact');
+  let required = null;
+  try { required = JSON.parse(Buffer.from(first.headers.get('payment-required') || '', 'base64').toString('utf8')); } catch { /* said below, without the stranger's text */ }
+  if (!required) throw new Error('the 402 has no PAYMENT-REQUIRED header that can be read');
+  const options = (Array.isArray(required.accepts) ? required.accepts : []).filter((a) => a?.network === network && a.scheme === 'exact');
+  const req = (prepaid && options.find((a) => a.asset === 'CCD' && a.extra?.prepare)) || options[0];
   if (!req) throw new Error('no Concordium testnet option in the 402');
   const no = whyNotPay(req, maxAmount);
   if (no) throw new Error(no);
@@ -84,7 +91,13 @@ export async function purchase(url, { proof = null, id = null, repeat = false, i
   // more, must bring it.
   const lost = id ? await send().then((r) => (r.status === 502 ? 'a 502 from the host' : `an answer (${r.status})`), (e) => `no answer (${e.cause?.code ?? e.message})`) : null;
   if (id) await new Promise((r) => setTimeout(r, waitMs));
-  const paid = await send();
+  let paid = null, lastError = null;
+  for (let left = prepaid ? 8 : 1; left > 0; left--) {
+    try { paid = await send(); lastError = null; } catch (err) { if (!prepaid) throw err; lastError = err; }
+    if (left === 1 || (!lastError && paid.status !== 402 && paid.status < 500)) break;
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  if (lastError) throw new Error(`the payment was sent, but the seller gave no answer to it (${lastError.cause?.code ?? lastError.message})`);
   // Another payment, signed anew, with the same id: refused, and nothing more leaves the buyer's account (its next nonce
   // is still the same a few seconds later).
   let resigned = null;
@@ -104,11 +117,11 @@ export async function purchase(url, { proof = null, id = null, repeat = false, i
 }
 
 // What a sale came to: the transaction the seller names (its receipt, else its answer), and what is wrong with it, or null.
-export function outcomeOf({ status, receipt, body }) {
+export function outcomeOf({ status, receipt, body }, { prepaid = false } = {}) {
   const transaction = [receipt?.transaction, body?.transaction].find((x) => /^[0-9a-f]{64}$/.test(String(x ?? ''))) ?? null;
   const said = body?.error ? `: ${shown(body.error, 300)}` : '';
   if (status < 200 || status > 299) return { transaction, wrong: `paid request: ${status}${said}` };
   if (receipt?.success === false) return { transaction, wrong: `the seller answered ${status}, but its payment-response says the payment failed${said}` };
-  if (!transaction) return { transaction, wrong: `the seller answered ${status} without naming a transaction: nothing shows that it was paid${said}` };
+  if (!transaction) return { transaction, wrong: `the seller answered ${status} without naming a transaction${prepaid ? '' : ': nothing shows that it was paid'}${said}` };
   return { transaction, wrong: null };
 }

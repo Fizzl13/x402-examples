@@ -105,14 +105,14 @@ const [BUYER, SELLER, SPONSOR, OTHER] = [address(), address(), address(), addres
 const [buyerSigner, sponsorSigner] = [signer(), signer()];
 const URL_ = 'https://game.example/enter';
 const offer = (over = {}) => ({ scheme: 'exact', network: NET, amount: '10000000', asset: 'CCD', payTo: SELLER, maxTimeoutSeconds: 300, extra: { feePayer: SPONSOR, prepare: PREPARE }, ...over });
-function prepareWorld({ change = (body) => body, after = (p) => p, status = 200 } = {}) {
+function prepareWorld({ change = (body) => body, after = (p) => p, status = 200, now = Date.now() } = {}) {
   const asked = [], sent = [], landed = new Map();
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
     asked.push({ url, body });
     if (status !== 200) return Response.json({ error: 'fee_credit', message: 'no' }, { status });
     const b = change(structuredClone(body));
-    return Response.json(after(await preparePayment({ requirements: b.paymentRequirements, sender: b.sender, resource: b.resource, sponsor: b.paymentRequirements.extra.feePayer, sponsorSigner, nonce: 7n })));
+    return Response.json(after(await preparePayment({ requirements: b.paymentRequirements, sender: b.sender, resource: b.resource, sponsor: b.paymentRequirements.extra.feePayer, sponsorSigner, nonce: 7n, now })));
   };
   const send = async (json) => {
     const tx = await Transaction.sign(Transaction.signableFromJSON(json), buyerSigner);
@@ -139,7 +139,7 @@ test('route prepare: the facilitator prepares, the buyer sends once, and the sam
 test('route prepare in a purchase: one transfer, and the retry sends the very same payment', async () => {
   const w = prepareWorld();
   const s = shop({ extra: { feePayer: SPONSOR, prepare: PREPARE } });
-  const deps = { ...s.deps, sign: async (req, resource) => (await payPrepared({ ...req, payTo: SELLER }, { resource, payer: BUYER, send: w.send, fetchImpl: w.fetchImpl })).payload };
+  const deps = { ...s.deps, prepaid: true, sign: async (req, resource) => (await payPrepared({ ...req, payTo: SELLER }, { resource, payer: BUYER, send: w.send, fetchImpl: w.fetchImpl })).payload };
   const sale = await purchase(ENTRY.url, { ...ENTRY, repeat: true }, deps);
   assert.equal(w.sent.length, 1);
   assert.equal(w.asked[0].body.resource, URL_);
@@ -157,6 +157,7 @@ test('route prepare: anything but the payment asked is not signed', async () => 
     [{ change: (b) => ({ ...b, resource: 'https://else.example/' }) }, offer(), /memo is not the receipt/],
     [{ after: (p) => ({ ...p, ticket: 'x'.repeat(32) }) }, offer(), /memo is not the receipt/],
     [{ after: () => ({}) }, offer(), /not a transaction/],
+    [{ now: Date.now() + 10 * 60_000 }, offer(), /valid for more than five minutes/],
     [{ status: 429 }, offer(), /answered 429.*nothing was signed/],
     [{}, offer({ asset: 'EURR' }), /CCD only/],
     [{}, offer({ extra: { feePayer: SPONSOR, prepare: 'https://evil.example/prepare' } }), /extra\.prepare is not/],
@@ -166,4 +167,38 @@ test('route prepare: anything but the payment asked is not signed', async () => 
     await assert.rejects(payPrepared(ask, { resource: URL_, payer: BUYER, send: w.send, fetchImpl: w.fetchImpl }), why);
     assert.equal(w.sent.length, 0, String(why));
   }
+});
+
+test('route prepare: a resource no receipt can name is refused before the money moves', async () => {
+  const w = prepareWorld();
+  await assert.rejects(payPrepared(offer(), { resource: '/enter', payer: BUYER, send: w.send, fetchImpl: w.fetchImpl }), /resource is not a URL \(nothing was signed\)/);
+  assert.equal(w.sent.length, 0);
+});
+
+test('money already moved: a lost answer, a 5xx or a 402 is asked for again with the same payment; a refusal and the sign route are not', async () => {
+  const good = () => Response.json({ seat: 3 }, { headers: { 'payment-response': b64({ success: true, transaction: TX }) } });
+  const buy = async (answers, prepaid) => {
+    const s = shop({ answer: (n) => { const a = answers[Math.min(n - 2, answers.length - 1)]; if (a === 'lost') throw new TypeError('fetch failed'); return a === 200 ? good() : Response.json({ error: 'no' }, { status: a }); } });
+    const sale = await purchase(ENTRY.url, { init: ENTRY.init, maxAmount: ENTRY.maxAmount }, { ...s.deps, prepaid }).catch((e) => e);
+    assert.equal(s.signed.length, 1);
+    assert.equal(new Set(s.calls.slice(1).map((c) => c.headers['payment-signature'])).size, 1);
+    return [sale.status ?? sale.message, s.calls.length - 1];
+  };
+  assert.deepEqual(await buy([402, 'lost', 502, 200], true), [200, 4]);
+  assert.deepEqual(await buy([409], true), [409, 1]);
+  assert.deepEqual(await buy([402], true), [402, 8]);
+  assert.deepEqual(await buy(['lost'], true), ['the payment was sent, but the seller gave no answer to it (fetch failed)', 8]);
+  assert.deepEqual(await buy([402, 200], false), [402, 1]);
+  assert.deepEqual(await buy(['lost'], false), ['fetch failed', 1]);
+});
+
+test('a 402 that can not be read is named without the stranger\'s text; among several options route prepare takes the CCD one', async () => {
+  const bad = async () => new Response('', { status: 402, headers: { 'payment-required': Buffer.from('\n::error::x').toString('base64') } });
+  await assert.rejects(purchase(ENTRY.url, ENTRY, { network: NET, fetchImpl: bad }), (e) => /can be read$/.test(e.message));
+  const extra = { feePayer: SPONSOR, prepare: PREPARE };
+  const two = async () => new Response('', { status: 402, headers: { 'payment-required': b64({ accepts: [{ ...offer(), asset: 'EURR', extra }, offer()] }) } });
+  const taken = [];
+  const sign = async (req) => { taken.push(req.asset); throw new Error('stop'); };
+  for (const prepaid of [true, false]) await assert.rejects(purchase(ENTRY.url, ENTRY, { network: NET, fetchImpl: two, sign, prepaid }), /stop/);
+  assert.deepEqual(taken, ['CCD', 'EURR']);
 });
