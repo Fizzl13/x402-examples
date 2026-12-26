@@ -104,7 +104,7 @@ export function createApprovalCheck({ network, node, ownerProof, now = () => Dat
     let ok = false;
     try { ok = (await verifyAccountSignature(bytes, sig, info)) || (await verifyMessageSignature(bytes, sig, info)); } catch { ok = false; }
     if (!ok) return bad("the signature does not verify against the owner account's keys");
-    const who = await ownerProof(file.ownerProof, owner, ['adult']).catch((err) => ({ status: 'invalid', reason: err.message }));
+    const who = await ownerProof(file.ownerProof, owner, ['adult'], { allFacts: true }).catch((err) => ({ status: 'invalid', reason: err.message }));
     if (who?.status !== 'verified') return bad(`no valid proof that the approving owner is an adult (${who?.reason ?? 'none given'})`);
     return { status: 'verified', via: 'approval', owner, facts: who.facts, decided_at: p.decided_at, request_id: p.request_id };
   };

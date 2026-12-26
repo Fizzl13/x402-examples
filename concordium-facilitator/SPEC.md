@@ -152,11 +152,13 @@ A seller with a list of its own asks for a buyer who lives in one of those count
 about `countryOfResidence`, the country in the owner's verified identity (not where they are at the moment), that it is on
 the list; not which one it is, so a list of one country does reveal it. In answers the fact reads
 `residence-in:AT,CZ,DE` (sorted). A proof for a shorter list shows it too (every country on it is on the asked list), and
-`eu-residence` shows a list with all 27 EU countries on it; the answer still names only the list this seller asked for. A
-wallet proves one thing about the country of residence, so `residenceIn` can't be asked twice or next to `eu-residence` or
+`eu-residence` shows a list with all 27 EU countries on it; the answer still names only the list this seller asked for.
+The buyer sends this proof with every payment (to `/prepare`, and in the payment payload): a remembered proof is
+never used for a list of countries, so where somebody lives is only told to whom they show it. A wallet proves one
+thing about the country of residence, so `residenceIn` can't be asked twice or next to `eu-residence` or
 `outside-embargo`. Anything the facilitator can't read in `extra.buyerProof` (an unknown country, another key next to
-`facts`) is refused with `invalid_payment_requirements`: a requirement is never skipped. `/prepare`, `/verify` and `/settle` all
-check it, `/prepare` before anything is signed. The seller passes the same requirements to `/settle` as in its 402: a buyer
+`facts`) is refused with `invalid_payment_requirements`: a requirement is never skipped. `/prepare`, `/verify` and
+`/settle` all check it, `/prepare` before anything is signed. The seller passes the same requirements to `/settle` as in its 402: a buyer
 can send `/prepare` requirements without the list, and `/settle` then refuses that payment.
 
 The agent's owner makes the proof once in their own wallet

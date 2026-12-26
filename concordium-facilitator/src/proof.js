@@ -49,7 +49,7 @@ const COUNTRIES = new Set((
 const RESIDENCE_IN = 'residence-in:';
 const MAX_COUNTRIES = 100;
 const residenceFact = (list) => {
-  if (!Array.isArray(list) || !list.length || list.length > MAX_COUNTRIES || !list.every((c) => typeof c === 'string')) return null;
+  if (!Array.isArray(list) || !list.length || list.length > MAX_COUNTRIES || !list.every((c) => typeof c === 'string' && /^[A-Za-z]{2}$/.test(c))) return null;
   const codes = [...new Set(list.map((c) => c.toUpperCase()))].sort();
   return codes.every((c) => COUNTRIES.has(c)) ? `${RESIDENCE_IN}${codes.join(',')}` : null;
 };
@@ -66,8 +66,12 @@ export function notShown(facts, required) {
   });
 }
 // The facts to tell the seller: a proven list of countries only as the list this seller asked for. A shorter one (made
-// for another seller, or remembered) would say more about where the buyer lives than was asked.
-export const factsToTell = (facts, required) => [...new Set([...(facts || []).filter((f) => !isResidence(f)), ...required.filter((f) => isResidence(f) && !notShown(facts, [f]).length)])].sort();
+// for another seller), or "lives in the EU" to a seller with a longer list, would say more about where the buyer lives
+// than was asked.
+export const factsToTell = (facts, required) => {
+  const asked = required.filter(isResidence);
+  return [...new Set([...(facts || []).filter((f) => !isResidence(f) && !(asked.length && f === 'eu-residence')), ...asked.filter((f) => !notShown(facts, [f]).length)])].sort();
+};
 const sameSet = (set, want) => Array.isArray(set) && set.length === want.length && want.every((c) => set.map((x) => String(x).toUpperCase()).includes(c));
 // The facts a set of verified account-credential statements establishes, as of `now` (its UTC day D).
 // strict (buyer proofs, x402#4767 concordium-buyer-proof "Facts"): the parameters are fixed so a statement reveals
@@ -246,8 +250,9 @@ export function requiredBuyerFacts(requirements) {
 // A buyer's proof, remembered for the paying account when the buyer asks (file.remember === true), so the next
 // purchase from that account needs only the payment approved, on any device and with any seller using this
 // facilitator. What is kept: the account and its proof file (the zero-knowledge presentation: the facts proven, the
-// credential id and its issuer; no name, birthday or country). For `days` from when it was first given, and checked
-// against the chain again whenever it is used, so an expired or revoked credential stops it. A proof bound to the
+// credential id and its issuer; no name or birthday, and a country only as the list the proof was made for). For `days`
+// from when it was first given, and checked against the chain again whenever it is used, so an expired or revoked
+// credential stops it. A proof bound to the
 // paying account was already worthless from any other account; only that account's key can sign the payment it
 // covers. path: a JSON file to keep it across restarts (a mounted volume); without one it lasts until the process does.
 export function createProofMemory({ path = null, days = 30, max = 5000, now = () => Date.now(), fsImpl = fs } = {}) {
@@ -301,14 +306,17 @@ const notShownReason = (absent, told, make) => `the proof does not show ${absent
 // buyerProofOf(file, payer, required) -> { status: 'verified', account, facts, issuer, credential, created } or
 // { status: 'missing' | 'invalid' | 'unavailable', reason }, with `required`. Verified answers are kept for ttlMs (the same file from the
 // same account is checked against the chain once, not on every payment). memory (createProofMemory): with no file, the
-// account's remembered proof is used (via: 'remembered'); a remembered proof that no longer holds is forgotten.
+// account's remembered proof is used (via: 'remembered'); a remembered proof that no longer holds is forgotten. Never for
+// a seller's own list of countries: there the buyer sends the proof itself with every payment, so where somebody lives is
+// only told to whom they show it.
+// allFacts: the facts as proven, for a check that passes them on to factsToTell itself (an owner's mandate or approval).
 export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWithNode(node, NETWORK_NAME[network], vp), now = () => Date.now(), ttlMs = 10 * 60 * 1000, max = 500, memory = null }) {
   const networkName = NETWORK_NAME[network];
   const cache = new Map(); // payer|sha256(presentation) -> { at, result }
-  return async function buyerProofOf(given, payer, required = []) {
+  return async function buyerProofOf(given, payer, required = [], { allFacts = false } = {}) {
     const out = (r) => ({ ...r, required });
     const missing = () => out({ status: 'missing', reason: `send a buyer proof (paymentPayload.extensions["${BUYER_PROOF_EXTENSION}"]) made at ${makeProofAt(required)}` });
-    const kept = !given && memory ? memory.get(payer) : null;
+    const kept = !given && memory && !required.some(isResidence) ? memory.get(payer) : null;
     const file = given ?? kept?.file ?? null;
     if (!file) return missing();
     if (kept && notShown(Array.isArray(kept.file.proves) ? kept.file.proves.map(String) : [], required).length) return missing(); // asks more than it proved
@@ -331,7 +339,7 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
       return out(r);
     }
     const absent = notShown(r.facts, required);
-    const told = factsToTell(r.facts, required);
+    const told = allFacts ? r.facts : factsToTell(r.facts, required);
     if (absent.length) return out({ status: 'invalid', reason: notShownReason(absent, told, makeProofAt(required)), facts: told });
     if (memory && given) {
       if (given.remember === true) memory.set(payer, given);

@@ -43,7 +43,7 @@ test('what a seller may ask: a list of countries, in one spelling', () => {
 });
 
 test('a list that can\'t be meant or can\'t be proven is refused, never skipped', () => {
-  for (const residenceIn of [[], 'AT', null, ['UK'], ['EU'], ['Austria'], ['AT', ''], ['AT', 5], ['AT,DE'], [['AT']], { 0: 'AT' }]) assert.equal(asks(['adult', { residenceIn }]), null, JSON.stringify(residenceIn));
+  for (const residenceIn of [[], 'AT', null, ['UK'], ['EU'], ['ß'], ['A1'], ['Austria'], ['AT', ''], ['AT', 5], ['AT,DE'], [['AT']], { 0: 'AT' }]) assert.equal(asks(['adult', { residenceIn }]), null, JSON.stringify(residenceIn));
   assert.equal(asks(['adult', { residenceIn: ['AT'], nationalityIn: ['AT'] }]), null, 'an unknown rule next to it');
   assert.equal(asks({ facts: ['adult'], residenceIn: ['AT'] }), null, 'a list in the wrong place is not left out');
   for (const other of ['eu-residence', 'outside-embargo', { residenceIn: ['DE'] }]) assert.equal(asks([other, { residenceIn: ['AT'] }]), null, 'a wallet proves one thing about the country of residence');
@@ -70,6 +70,13 @@ test('verified: the buyer lives in one of the countries; the answer never says m
   const shorter = await checker()(fileFor(['DE']), buyer.address, ['adult', FACT]);
   assert.deepEqual([shorter.status, shorter.facts], ['verified', ['adult', FACT]]);
   assert.doesNotMatch(JSON.stringify(shorter), /residence-in:DE/, 'a proof for one country is not passed on');
+  // "Lives in the EU" would rule out the other countries on a longer list.
+  const wide = `residence-in:${[...EU, 'CH', 'GB', 'NO'].sort()}`;
+  const eu = await checker()(fileFor(EU), buyer.address, ['adult', wide]);
+  assert.deepEqual([eu.status, eu.facts], ['verified', ['adult', wide]]);
+  const euRefused = await checker()(fileFor(EU), buyer.address, ['adult', FACT]);
+  assert.equal(euRefused.status, 'invalid');
+  assert.doesNotMatch(JSON.stringify(euRefused), /eu-residence/);
   const adultOnly = await checker()(fileFor(['DE']), buyer.address, ['adult']);
   assert.deepEqual(adultOnly.facts, ['adult'], 'a seller that asks no country hears none');
   assert.deepEqual(factsToTell(['adult', 'eu-residence'], ['adult']), ['adult', 'eu-residence'], 'the facts there were before are told as before');
@@ -87,15 +94,37 @@ test('refused: another list, no list, and a file that only claims it', async () 
   assert.ok(none.reason.includes(makeProofAt([FACT])));
 });
 
-test('a remembered proof is used for a list it shows, and asked again for one it doesn\'t', async () => {
+test('a remembered proof never answers for a list of countries, only for the other facts', async () => {
   const memory = createProofMemory({ now: () => NOW });
   const check = checker({ memory });
   await check(fileFor(['DE', 'AT'], { remember: true }), buyer.address, ['adult', 'residence-in:AT,DE']);
-  const again = await check(null, buyer.address, ['adult', FACT]);
-  assert.deepEqual([again.status, again.via, again.facts], ['verified', 'remembered', ['adult', FACT]]);
-  assert.equal((await check(null, buyer.address, ['adult', 'residence-in:SE'])).status, 'missing');
+  const again = await check(null, buyer.address, ['adult']);
+  assert.deepEqual([again.status, again.via, again.facts], ['verified', 'remembered', ['adult']]);
+  // Anyone can ask about an account they name: from memory, every list gets the same answer.
+  const answers = [];
+  for (const list of [FACT, 'residence-in:AT,DE', 'residence-in:SE']) { const r = await check(null, buyer.address, ['adult', list]); answers.push(r.status); assert.ok(!('facts' in r)); }
+  assert.deepEqual(answers, ['missing', 'missing', 'missing']);
   await check(fileFor(['DE'], { remember: true, proves: 'adult' }), buyer.address, ['adult']);
   assert.equal((await check(null, buyer.address, ['adult'])).status, 'missing', 'a file whose proves is no list breaks nothing');
+});
+
+test('an owner\'s approval covers a list of countries when the owner\'s proof shows it, and tells no more', async () => {
+  let n1 = 0;
+  const seen = [];
+  const approval = async (_file, _p) => { const who = await checker()(fileFor(['AT', 'DE']), buyer.address, ['adult'], { allFacts: true }); seen.push(who.facts); return { status: 'verified', via: 'approval', owner: buyer.address, facts: who.facts }; };
+  const n = { ...node, accountInfo: async (a) => (a === seller.address ? seller.info : buyer.info), nextNonce: async () => 1n, balance: async () => 10n ** 9n, token: async () => null };
+  const server = createApp({ network: TESTNET, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: n, log: { info() {}, error() {} }, buyerProof: checker(), approval, sponsorFirst: true });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const prepare = async (buyerProof) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/prepare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sender: buyer.address, ticket: `${'t'.repeat(30)}${10 + n1++}`, paymentRequirements: { scheme: 'exact', network: TESTNET, amount: '1000', asset: 'CCD', payTo: seller.address, maxTimeoutSeconds: 120, extra: { feePayer: sponsor.address, buyerProof } }, extensions: { 'agent-os-decision-receipt': { receipt: {}, ownerProof: {} } } }) }); return { status: r.status, text: await r.text() }; };
+  try {
+    const ok = await prepare(['adult', { residenceIn: LIST }]);
+    assert.equal(ok.status, 200, ok.text);
+    assert.deepEqual(seen[0], ['adult', 'residence-in:AT,DE'], 'as proven, for the app to cut down');
+    assert.doesNotMatch(ok.text, /residence-in:AT,DE/);
+    assert.match(ok.text, new RegExp(FACT));
+    assert.doesNotMatch((await prepare(['adult'])).text, /residence-in/);
+    assert.match((await prepare(['adult', { residenceIn: ['SE'] }])).text, /buyer_proof_required/);
+  } finally { await new Promise((r) => server.close(r)); }
 });
 
 test('a buyer paying on another network proves it the same way', async () => {

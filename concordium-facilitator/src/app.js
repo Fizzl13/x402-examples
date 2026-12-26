@@ -134,7 +134,9 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // the agent chooses (its presentation answers a challenge with that ticket in it, and the transaction's memo commits
   // to it), and is checked at /prepare and again when it is settled, so a revocation in between counts.
   // Returns null (none given, none asked) or { refused, result }.
+  // The owner's facts in it are the ones to tell this seller (src/proof.js factsToTell).
   async function mandateCheck(requirements, payer, mandateFile, ticket, exclude = null) {
+    const forSeller = (r) => (r.facts ? { ...r, facts: factsToTell(r.facts, requiredBuyerFacts(requirements) ?? []) } : r);
     const required = requirements?.extra?.mandate === true;
     if (!mandateFile) return required ? { refused: { reason: 'mandate_required', message: `this seller sells only to agents with a mandate from their owner (paymentPayload.extensions["${MANDATE_EXTENSION}"])${approval ? ` or their owner's approval of this payment (extensions["${APPROVAL_EXTENSION}"])` : ''}` }, result: null } : null;
     if (mandateFile.type === APPROVAL_EXTENSION) {
@@ -142,7 +144,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (!ticket) return { refused: { reason: 'invalid_payload', message: 'an approved payment goes through /prepare with a ticket of the agent\'s own, the one the approval\'s terms name' }, result: null };
       const result = await approval(mandateFile.approval, { payer, payTo: requirements.payTo, asset: requirements.asset, amount: String(requirements.amount), ref: ticket })
         .catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
-      if (result.status === 'verified') return { refused: null, result };
+      if (result.status === 'verified') return { refused: null, result: forSeller(result) };
       const reason = { not_approved: 'approval_rejected', mismatch: 'approval_terms_mismatch', stale: 'approval_stale' }[result.status] ?? 'approval_invalid';
       return { refused: { reason, message: `the owner's approval does not hold: ${result.reason}` }, result: null };
     }
@@ -157,7 +159,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const total = String(spent + BigInt(requirements.amount));
     const result = await mandate(mandateFile, { payer, payTo: requirements.payTo, asset: requirements.asset, amount: String(requirements.amount), ref: ticket, dayTotal: total })
       .catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
-    if (result.status === 'verified') return { refused: null, result: { ...result, day_total: total } };
+    if (result.status === 'verified') return { refused: null, result: { ...forSeller(result), day_total: total } };
     const reason = { revoked: 'mandate_revoked', expired: 'mandate_expired', over_cap: 'mandate_over_cap' }[result.status] ?? 'mandate_invalid';
     return { refused: { reason, message: `the agent's mandate does not hold: ${result.reason}` }, result };
   }

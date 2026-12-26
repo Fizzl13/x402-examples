@@ -238,7 +238,7 @@ export function createMandateCheck({ network, node, verify = (vp) => verifyManda
       if (issues === null) return bad(`registry <${index},${subindex}>'s issuer could not be read`);
       if (!issues) return bad("the owner's proof is not for this registry's issuer");
     }
-    const who = await ownerProof(file.ownerProof, owner, ['adult']).catch((err) => ({ status: 'invalid', reason: err.message }));
+    const who = await ownerProof(file.ownerProof, owner, ['adult'], { allFacts: true }).catch((err) => ({ status: 'invalid', reason: err.message }));
     if (who?.status !== 'verified') return bad(`no valid proof that the mandate's owner is an adult (${who?.reason ?? 'none given'})`);
 
     let examResult = null;
