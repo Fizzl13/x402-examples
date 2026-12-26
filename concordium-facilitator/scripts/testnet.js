@@ -11,7 +11,8 @@
 //   node scripts/testnet.js buy    an x402 buyer against one seller (DEMO_URL, default the demo seller): GET, or POST
 //                                  with the JSON in BUY_BODY. Signs nothing above MAX_AMOUNT (default 1 CCD). ROUTE
 //                                  prepare: the facilitator prepares the transfer (/prepare: memo and receipt) and the
-//                                  buyer signs and sends it before it asks the seller again; default sign.
+//                                  buyer signs and sends it before it asks the seller again; default sign. BUY_PROOF:
+//                                  the JSON of a buyer proof for BUYER_ADDRESS, for a seller that asks for one.
 //   node scripts/testnet.js attacks   the attacks a facilitator must refuse, against the deployed one (FACILITATOR_URL,
 //                                  default ccd-facilitator.fizzl.eu): a payment signed with another key, the transfer
 //                                  sent to another account than payTo, less than asked, another asset, an expired one,
@@ -140,7 +141,7 @@ const purchasePrepared = (url, opts) => buyFrom(url, opts, {
   nextNonce: () => node.nextNonce(process.env.BUYER_ADDRESS.trim()),
   sign: async (req, resource) => {
     prepared = await payPrepared(req, {
-      resource, payer: process.env.BUYER_ADDRESS.trim(),
+      resource, payer: process.env.BUYER_ADDRESS.trim(), proof: opts.proof,
       send: async (json) => {
         const hash = await node.send(Transaction.finalize(await Transaction.sign(Transaction.signableFromJSON(json), buildBasicAccountSigner(process.env.BUYER_KEY.trim()))));
         console.log(`     prepared payment sent: https://ccdexplorer.io/testnet/transaction/${hash}`);
@@ -156,9 +157,10 @@ const purchasePrepared = (url, opts) => buyFrom(url, opts, {
 async function buy() {
   const missing = ['BUYER_ADDRESS', 'BUYER_KEY'].filter((k) => !process.env[k]?.trim());
   if (missing.length) return fail(`set ${missing.join(', ')} (repository secrets)`);
-  const { url, init, maxAmount, prepare } = buyRequest(process.env);
+  const { url, init, maxAmount, prepare, proof } = buyRequest(process.env);
+  if (proof && proof.account !== process.env.BUYER_ADDRESS.trim()) return fail(`the buyer proof is for ${shown(proof.account.slice(0, 8))}…, not for the account that pays (${process.env.BUYER_ADDRESS.trim().slice(0, 8)}…): nothing was asked or signed`);
   let sold;
-  try { sold = await (prepare ? purchasePrepared : purchase)(url, { init, maxAmount, repeat: Boolean(init.body) }); } catch (err) {
+  try { sold = await (prepare ? purchasePrepared : purchase)(url, { init, maxAmount, proof, repeat: Boolean(init.body) }); } catch (err) {
     if (prepared) await checkPrepared(null);
     throw err;
   }
@@ -194,17 +196,17 @@ async function buy() {
   }
 
   // The adults-only demo: refused without the buyer's proof (nothing signed or sent), sold with it. Only on our demo.
-  const proof = buyerProofFile();
-  if (!proof) { console.log("     adults-only demo: skipped, no buyer proof committed yet (demo/concordium-buyer-proof.json)"); return; }
-  if (proof.account !== process.env.BUYER_ADDRESS.trim()) return fail(`the committed buyer proof is for ${proof.account.slice(0, 8)}…, not the buyer`);
+  const demoProof = buyerProofFile();
+  if (!demoProof) { console.log("     adults-only demo: skipped, no buyer proof committed yet (demo/concordium-buyer-proof.json)"); return; }
+  if (demoProof.account !== process.env.BUYER_ADDRESS.trim()) return fail(`the committed buyer proof is for ${demoProof.account.slice(0, 8)}…, not the buyer`);
   const adult = url.replace(/\/demo\/paid$/, '/demo/adult');
   const refused = await purchase(adult, { maxAmount });
   // x402#4767: the reason code exactly in error (402), and the outage answer exactly (503), as clients compare them.
   refused.status === 402 && refused.body.error === 'buyer_proof_required' ? ok('adults only, no proof: 402 buyer_proof_required, refused before anything was signed') : fail(`adults only, no proof: expected a 402 with error exactly buyer_proof_required, got ${refused.status} ${JSON.stringify(refused.body.error ?? null)}`);
-  const down = await purchase(adult.replace(/\/demo\/adult$/, '/demo/adult-verifier-down'), { maxAmount, proof });
+  const down = await purchase(adult.replace(/\/demo\/adult$/, '/demo/adult-verifier-down'), { maxAmount, proof: demoProof });
   const exact503 = JSON.stringify(down.body) === JSON.stringify({ x402Version: 2, error: 'buyer_proof_verifier_unavailable' });
   down.status === 503 && exact503 && down.retryAfter && !down.settled ? ok(`verifier outage: 503 {"x402Version":2,"error":"buyer_proof_verifier_unavailable"}, Retry-After ${down.retryAfter}, nothing settled`) : fail(`verifier outage: expected 503 with the exact body and Retry-After, got ${down.status} ${JSON.stringify(down.body)} retry-after=${down.retryAfter} settled=${down.settled}`);
-  const adultSale = await purchase(adult, { maxAmount, proof });
+  const adultSale = await purchase(adult, { maxAmount, proof: demoProof });
   if (adultSale.status !== 200) return fail(`adults only, with the proof: ${adultSale.status} ${adultSale.body.error ?? ''}`);
   ok(`adults only, with the proof: paid ${adultSale.body.transaction}; buyer ${adultSale.body.buyer?.status} (${adultSale.body.buyer?.facts?.join(', ')})`);
 }
