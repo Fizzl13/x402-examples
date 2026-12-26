@@ -43,6 +43,11 @@ on:
       max_amount:
         description: "buy mode: the most it may pay per payment, in the asset's smallest unit (1000000 = 1 CCD); above that nothing is signed"
         default: "1000000"
+      route:
+        description: "buy mode: sign (the buyer signs, the seller's facilitator sends it) or prepare (the facilitator prepares it with a receipt memo, the buyer sends it: the money moves before the seller answers)"
+        default: sign
+        type: choice
+        options: [sign, prepare]
       pay_to:
         description: "pay mode: the account to pay (empty = our own receiving account)"
         default: ""
@@ -85,6 +90,7 @@ jobs:
           DEMO_URL: ${{ inputs.url }}
           BUY_BODY: ${{ inputs.body }}
           MAX_AMOUNT: ${{ inputs.max_amount }}
+          ROUTE: ${{ inputs.route }}
         run: node scripts/testnet.js buy
       - name: Buy with x402's own client (@x402/concordium, interop)
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'official'

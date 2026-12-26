@@ -9,7 +9,9 @@
 //                                  (SPONSOR_KEY in process, or the deployed facilitator at FACILITATOR_URL).
 //                                  Testnet only; keys come from repository secrets, never from the code or the log.
 //   node scripts/testnet.js buy    an x402 buyer against one seller (DEMO_URL, default the demo seller): GET, or POST
-//                                  with the JSON in BUY_BODY. Signs nothing above MAX_AMOUNT (default 1 CCD).
+//                                  with the JSON in BUY_BODY. Signs nothing above MAX_AMOUNT (default 1 CCD). ROUTE
+//                                  prepare: the facilitator prepares the transfer (/prepare: memo and receipt) and the
+//                                  buyer signs and sends it before it asks the seller again; default sign.
 //   node scripts/testnet.js attacks   the attacks a facilitator must refuse, against the deployed one (FACILITATOR_URL,
 //                                  default ccd-facilitator.fizzl.eu): a payment signed with another key, the transfer
 //                                  sent to another account than payTo, less than asked, another asset, an expired one,
@@ -17,12 +19,13 @@
 //                                  twice. Only the last moves money (0.001 test CCD, once). Needs BUYER_ADDRESS and
 //                                  BUYER_KEY; writes the report to ATTACK_REPORT (JSON) when set. Exit 1 if one gets through.
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { buildBasicAccountSigner } from '@concordium/web-sdk';
+import { Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createNode } from '../src/node.js';
 import { buildPayment, settlePayment, verifyPayment } from '../src/scheme.js';
 import { createIdentity } from '../src/identity.js';
 import { createBuyerProofCheck, createProofCheck } from '../src/proof.js';
-import { DEMO, buyRequest, outcomeOf, purchase as buyFrom, shown } from './buy-request.js';
+import { DEMO, buyRequest, outcomeOf, payPrepared, purchase as buyFrom, shown } from './buy-request.js';
+import { checkReceipt, receiptMemo } from '../src/receipt.js';
 import { existsSync, readFileSync } from 'node:fs';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -118,22 +121,63 @@ const purchase = (url, opts) => buyFrom(url, opts, {
   },
 });
 
+// Route "prepare": the buyer signs the transfer the facilitator prepared and sends it itself. The hash is printed before
+// the wait, so a payment that lands late can still be found.
+let prepared = null;
+// The ticket proves who paid until the seller used it: not in a public log, wherever a seller's text repeats it.
+const withoutTicket = (s) => (prepared ? String(s).replaceAll(prepared.payload.submittedTransaction.ticket, '(ticket left out)') : s);
+// What the chain says was paid, whatever the seller answers. `answers`: all the seller said.
+async function checkPrepared(answers) {
+  const receiptHash = receiptMemo(prepared.receipt).split(':')[1];
+  const onChain = await node.outcome(prepared.hash).then((o) => checkReceipt(prepared.receipt, o), (err) => ({ valid: false, reason: `the chain could not be read (${err?.message ?? err})` }));
+  onChain.valid ? ok(`receipt: the memo on chain commits to it, SHA-256 ${receiptHash}`) : fail(`receipt ${receiptHash}: ${onChain.reason}`);
+  if (answers) console.log(`     the seller ${JSON.stringify(answers).includes(receiptHash) ? 'names' : 'does not name'} that receipt hash in its answers`);
+}
+const purchasePrepared = (url, opts) => buyFrom(url, opts, {
+  prepaid: true,
+  note: (s) => console.log(`     ${withoutTicket(s)}`),
+  network: TESTNET,
+  nextNonce: () => node.nextNonce(process.env.BUYER_ADDRESS.trim()),
+  sign: async (req, resource) => {
+    prepared = await payPrepared(req, {
+      resource, payer: process.env.BUYER_ADDRESS.trim(),
+      send: async (json) => {
+        const hash = await node.send(Transaction.finalize(await Transaction.sign(Transaction.signableFromJSON(json), buildBasicAccountSigner(process.env.BUYER_KEY.trim()))));
+        console.log(`     prepared payment sent: https://ccdexplorer.io/testnet/transaction/${hash}`);
+        const final = await node.waitFinal(hash);
+        if (!final.success) throw new Error(`the prepared payment failed on chain: ${final.reason}`);
+        return hash;
+      },
+    });
+    return prepared.payload;
+  },
+});
+
 async function buy() {
   const missing = ['BUYER_ADDRESS', 'BUYER_KEY'].filter((k) => !process.env[k]?.trim());
   if (missing.length) return fail(`set ${missing.join(', ')} (repository secrets)`);
-  const { url, init, maxAmount } = buyRequest(process.env);
-  const sold = await purchase(url, { init, maxAmount, repeat: Boolean(init.body) });
+  const { url, init, maxAmount, prepare } = buyRequest(process.env);
+  let sold;
+  try { sold = await (prepare ? purchasePrepared : purchase)(url, { init, maxAmount, repeat: Boolean(init.body) }); } catch (err) {
+    if (prepared) await checkPrepared(null);
+    throw err;
+  }
   const { req, status, body, again } = sold;
   const short = (x) => shown(String(x ?? '').slice(0, 8));
   ok(`402: ${req.amount} ${shown(req.asset)} to ${short(req.payTo)}, fee payer ${short(req.extra?.feePayer)}`);
   // Any seller but our own demo: its whole answer (shortened) tells more than the demo's fields.
-  if (url !== DEMO) console.log(`     answer ${status}, payment-response ${sold.receipt ? shown(sold.receipt, 600) : 'missing'}: ${shown(body)}`);
-  const paid = outcomeOf(sold);
+  if (url !== DEMO) console.log(`     answer ${status}, payment-response ${sold.receipt ? shown(sold.receipt, 600) : 'missing'}: ${withoutTicket(shown(body))}`);
+  const paid = outcomeOf(sold, { prepaid: prepare });
   if (paid.transaction) console.log(`     transaction named by the seller: https://ccdexplorer.io/testnet/transaction/${paid.transaction}`);
-  if (paid.wrong) return fail(paid.wrong);
+  if (prepared) await checkPrepared([body, sold.receipt, again?.body]);
+  if (paid.wrong) {
+    if (prepared && again) console.log(`     the same payment again: ${again.status} ${withoutTicket(shown(again.body, 600))}`);
+    return fail(withoutTicket(paid.wrong));
+  }
+  if (prepared && paid.transaction !== prepared.hash) return fail(`the seller names another transaction than the one this buyer sent (${prepared.hash})`);
   ok(`paid: ${paid.transaction}`);
-  if (again) console.log(`     the same request with the same payment again: ${again.status} ${shown(again.body, 600)}`);
-  if (url !== DEMO) return;
+  if (again) console.log(`     the same request with the same payment again: ${again.status} ${withoutTicket(shown(again.body, 600))}`);
+  if (url !== DEMO || prepared) return;
   const id = body.identity;
   ok(`seller: ${id?.outcome ?? 'not reported'}${id?.agent ? ` (agent ${id.agent.tokenId ?? id.agent.tokenAddress}: ${id.agent.outcome}${id.agent.reason ? `, ${id.agent.reason}` : ''})` : ''}`);
   // The demo seller serves its owner's zero-knowledge proof; a seller without one just has none to report.
