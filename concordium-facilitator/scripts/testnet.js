@@ -21,8 +21,8 @@ import { buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createNode } from '../src/node.js';
 import { buildPayment, settlePayment, verifyPayment } from '../src/scheme.js';
 import { createIdentity } from '../src/identity.js';
-import { BUYER_PROOF_EXTENSION, createBuyerProofCheck, createProofCheck } from '../src/proof.js';
-import { MAX_AMOUNT, buyRequest, shown, whyNotPay } from './buy-request.js';
+import { createBuyerProofCheck, createProofCheck } from '../src/proof.js';
+import { DEMO, buyRequest, outcomeOf, purchase as buyFrom, shown } from './buy-request.js';
 import { existsSync, readFileSync } from 'node:fs';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -105,60 +105,35 @@ async function pay() {
 }
 
 // buy: an x402 buyer against the demo seller (DEMO_URL, default the deployed facilitator's /demo/paid; another
-// seller's URL buys from that seller once, for an interop test, in CCD or the PLT its 402 asks for): GET, read
+// seller's URL buys from that seller once and nothing else, for an interop test, in CCD or the PLT its 402 asks for): GET, read
 // the 402, sign the payment it asks for, send it in PAYMENT-SIGNATURE, and print the answer, the transaction and what
 // Concordium said about the seller. Needs only BUYER_ADDRESS and BUYER_KEY.
-// The 402 of a demo endpoint, then (unless probe) a payment for it, with the buyer proof when given.
-async function purchase(url, { proof = null, probe = false, id = null, repeat = false, init = {}, maxAmount = MAX_AMOUNT } = {}) {
-  const first = await fetch(url, { ...init, signal: AbortSignal.timeout(150_000) });
-  if (first.status !== 402) throw new Error(`${url}: expected 402, got ${first.status}`);
-  const required = JSON.parse(Buffer.from(first.headers.get('payment-required') || '', 'base64').toString('utf8'));
-  const req = required.accepts?.find((a) => a.network === TESTNET && a.scheme === 'exact');
-  if (!req) throw new Error('no Concordium testnet option in the 402');
-  const no = whyNotPay(req, maxAmount);
-  if (no) throw new Error(no);
-  const buyer = process.env.BUYER_ADDRESS.trim();
-  const token = req.asset === 'CCD' ? null : await node.token(req.asset);
-  const sign = async () => buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
-  const headerOf = (payload) => Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
-  const header = headerOf(await sign());
-  const send = (h = header) => fetch(url, { ...init, headers: { ...init.headers, 'payment-signature': h }, signal: AbortSignal.timeout(150_000) });
-  // With an id (/demo/paid-dropped): the first answer is lost on purpose; the same request again, two seconds later or
-  // more, must bring it.
-  const lost = id ? await send().then((r) => (r.status === 502 ? 'a 502 from the host' : `an answer (${r.status})`), (e) => `no answer (${e.cause?.code ?? e.message})`) : null;
-  if (id) await new Promise((r) => setTimeout(r, 3000));
-  const paid = await send();
-  // Another payment, signed anew, with the same id: refused, and nothing more leaves the buyer's account (its next nonce
-  // is still the same a few seconds later).
-  let resigned = null;
-  if (id && paid.status === 200) {
-    const before = await node.nextNonce(buyer);
-    const r = await send(headerOf(await sign())).then(async (a) => ({ status: a.status, error: (await a.json().catch(() => ({}))).error }), (e) => ({ status: 0, error: `no answer (${e.cause?.code ?? e.message})` }));
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    resigned = { ...r, settled: (await node.nextNonce(buyer)) !== before };
-  }
-  const receipt = paid.headers.get('payment-response');
-  const body = await paid.json().catch(() => ({}));
-  let transaction = null;
-  try { transaction = JSON.parse(Buffer.from(receipt || '', 'base64').toString('utf8')).transaction ?? null; } catch { /* no receipt, or not x402's */ }
-  // The same signed payment once more: its nonce is used, so it can't move money twice; it shows what the seller does with it.
-  const again = repeat && paid.status === 200 ? await send().then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }), (e) => ({ status: 0, body: { error: e.cause?.code ?? e.message } })) : null;
-  return { req, lost, resigned, status: paid.status, retryAfter: paid.headers.get('retry-after'), settled: receipt !== null, transaction, again, body };
-}
+const purchase = (url, opts) => buyFrom(url, opts, {
+  network: TESTNET,
+  nextNonce: () => node.nextNonce(process.env.BUYER_ADDRESS.trim()),
+  sign: async (req) => {
+    const buyer = process.env.BUYER_ADDRESS.trim();
+    const token = req.asset === 'CCD' ? null : await node.token(req.asset);
+    return buildPayment({ requirements: req, sender: buyer, nonce: await node.nextNonce(buyer), signer: buildBasicAccountSigner(process.env.BUYER_KEY.trim()), token });
+  },
+});
 
 async function buy() {
   const missing = ['BUYER_ADDRESS', 'BUYER_KEY'].filter((k) => !process.env[k]?.trim());
   if (missing.length) return fail(`set ${missing.join(', ')} (repository secrets)`);
   const { url, init, maxAmount } = buyRequest(process.env);
-  const { req, status, settled, transaction, body, again } = await purchase(url, { init, maxAmount, repeat: Boolean(init.body) });
-  ok(`402: ${req.amount} ${req.asset} to ${req.payTo.slice(0, 8)}…, fee payer ${req.extra?.feePayer?.slice(0, 8)}…`);
-  // With a body it is somebody else's seller: its whole answer (shortened) tells more than our demo's fields.
-  if (init.body) console.log(`     answer ${status}, payment-response ${settled ? 'present' : 'missing'}: ${shown(body)}`);
-  if (status !== 200) return fail(`paid request: ${status} ${body.error ?? ''}`);
-  const tx = transaction ?? body.transaction;
-  ok(`paid: ${tx} (https://ccdexplorer.io/testnet/transaction/${tx})`);
+  const sold = await purchase(url, { init, maxAmount, repeat: Boolean(init.body) });
+  const { req, status, body, again } = sold;
+  const short = (x) => shown(String(x ?? '').slice(0, 8));
+  ok(`402: ${req.amount} ${shown(req.asset)} to ${short(req.payTo)}, fee payer ${short(req.extra?.feePayer)}`);
+  // Any seller but our own demo: its whole answer (shortened) tells more than the demo's fields.
+  if (url !== DEMO) console.log(`     answer ${status}, payment-response ${sold.receipt ? shown(sold.receipt, 600) : 'missing'}: ${shown(body)}`);
+  const paid = outcomeOf(sold);
+  if (paid.transaction) console.log(`     transaction named by the seller: https://ccdexplorer.io/testnet/transaction/${paid.transaction}`);
+  if (paid.wrong) return fail(paid.wrong);
+  ok(`paid: ${paid.transaction}`);
   if (again) console.log(`     the same request with the same payment again: ${again.status} ${shown(again.body, 600)}`);
-  if (init.body) return;
+  if (url !== DEMO) return;
   const id = body.identity;
   ok(`seller: ${id?.outcome ?? 'not reported'}${id?.agent ? ` (agent ${id.agent.tokenId ?? id.agent.tokenAddress}: ${id.agent.outcome}${id.agent.reason ? `, ${id.agent.reason}` : ''})` : ''}`);
   // The demo seller serves its owner's zero-knowledge proof; a seller without one just has none to report.
@@ -167,28 +142,27 @@ async function buy() {
   else console.log('     seller proof: none served');
 
   // The demo that loses its answer after settling: the retry with the same payment and id gets it. Only on our demo.
-  if (/\/demo\/paid$/.test(url)) {
-    const d = await purchase(`${url}-dropped`, { id: `pay_${randomBytes(16).toString('hex')}` }).catch((e) => ({ lost: 'an error', status: e.cause?.code ?? e.message }));
+  {
+    const d = await purchase(`${url}-dropped`, { maxAmount, id: `pay_${randomBytes(16).toString('hex')}` }).catch((e) => ({ lost: 'an error', status: e.cause?.code ?? e.message }));
     !d.lost.startsWith('an ') && d.status === 200 && d.body.recovered && d.settled ? ok(`lost answer: ${d.lost} after settling, then the retry got it: ${d.body.transaction}`) : fail(`lost answer: first ${d.lost}, then ${d.status} ${JSON.stringify(d.body ?? null)}`);
     const r = d.resigned;
     r?.status === 409 && r.error === 'payment_identifier_conflict' && !r.settled ? ok('the same id with a newly signed payment: 409 payment_identifier_conflict, nothing settled') : fail(`the same id with a newly signed payment: expected a 409 and nothing settled, got ${JSON.stringify(r ?? null)} (settled may also be another payment from this account)`);
   }
 
   // The adults-only demo: refused without the buyer's proof (nothing signed or sent), sold with it. Only on our demo.
-  if (!/\/demo\/paid$/.test(url)) return;
   const proof = buyerProofFile();
   if (!proof) { console.log("     adults-only demo: skipped, no buyer proof committed yet (demo/concordium-buyer-proof.json)"); return; }
   if (proof.account !== process.env.BUYER_ADDRESS.trim()) return fail(`the committed buyer proof is for ${proof.account.slice(0, 8)}…, not the buyer`);
   const adult = url.replace(/\/demo\/paid$/, '/demo/adult');
-  const refused = await purchase(adult);
+  const refused = await purchase(adult, { maxAmount });
   // x402#4767: the reason code exactly in error (402), and the outage answer exactly (503), as clients compare them.
   refused.status === 402 && refused.body.error === 'buyer_proof_required' ? ok('adults only, no proof: 402 buyer_proof_required, refused before anything was signed') : fail(`adults only, no proof: expected a 402 with error exactly buyer_proof_required, got ${refused.status} ${JSON.stringify(refused.body.error ?? null)}`);
-  const down = await purchase(adult.replace(/\/demo\/adult$/, '/demo/adult-verifier-down'), { proof });
+  const down = await purchase(adult.replace(/\/demo\/adult$/, '/demo/adult-verifier-down'), { maxAmount, proof });
   const exact503 = JSON.stringify(down.body) === JSON.stringify({ x402Version: 2, error: 'buyer_proof_verifier_unavailable' });
   down.status === 503 && exact503 && down.retryAfter && !down.settled ? ok(`verifier outage: 503 {"x402Version":2,"error":"buyer_proof_verifier_unavailable"}, Retry-After ${down.retryAfter}, nothing settled`) : fail(`verifier outage: expected 503 with the exact body and Retry-After, got ${down.status} ${JSON.stringify(down.body)} retry-after=${down.retryAfter} settled=${down.settled}`);
-  const sold = await purchase(adult, { proof });
-  if (sold.status !== 200) return fail(`adults only, with the proof: ${sold.status} ${sold.body.error ?? ''}`);
-  ok(`adults only, with the proof: paid ${sold.body.transaction}; buyer ${sold.body.buyer?.status} (${sold.body.buyer?.facts?.join(', ')})`);
+  const adultSale = await purchase(adult, { maxAmount, proof });
+  if (adultSale.status !== 200) return fail(`adults only, with the proof: ${adultSale.status} ${adultSale.body.error ?? ''}`);
+  ok(`adults only, with the proof: paid ${adultSale.body.transaction}; buyer ${adultSale.body.buyer?.status} (${adultSale.body.buyer?.facts?.join(', ')})`);
 }
 
 // attacks: each must be refused by the deployed facilitator's /verify (or, for the replay, by the seller and /settle).

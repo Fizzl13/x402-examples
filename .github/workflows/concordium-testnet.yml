@@ -38,10 +38,10 @@ on:
         description: "buy mode: the x402 seller to buy from once (empty = our demo seller)"
         default: ""
       body:
-        description: "buy mode: a JSON body, sent with POST (empty = GET)"
+        description: "buy mode: a JSON body, sent with POST (empty = GET). It shows in the public log: no secrets or personal data"
         default: ""
       max_amount:
-        description: "buy mode: the most it may pay, in the asset's smallest unit (1000000 = 1 CCD); above that nothing is signed"
+        description: "buy mode: the most it may pay per payment, in the asset's smallest unit (1000000 = 1 CCD); above that nothing is signed"
         default: "1000000"
       pay_to:
         description: "pay mode: the account to pay (empty = our own receiving account)"
