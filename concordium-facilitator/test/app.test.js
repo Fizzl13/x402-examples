@@ -241,12 +241,34 @@ test('payments at the same moment can not pass the day limit, the buyer limit or
   } finally { await s.close(); }
 
   let left = 3;
-  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok: left > 0 }), take: async () => (left > 0 ? (left -= 1, { ok: true, release() { left += 1; } }) : { ok: false }) };
+  const feeCredit = { freePerDay: 3, standing: async (payTo) => ({ payTo, ok: left > 0 }), take: async () => { if (!left) return { ok: false }; left -= 1; await new Promise((r) => setTimeout(r, 20)); return { ok: true, release() { left += 1; } }; } };
   node = slow();
   s = await serve({ node, sellers: [other.address], feeCredit });
   try {
     assert.deepEqual(reasons(await all(s, buyers)), ['ok', 'ok', 'ok', ...Array(3).fill('seller_fee_credit_needed')]);
     assert.equal(node.sent.length, 3);
+  } finally { await s.close(); }
+
+  // One buyer, under two aliases of its account: the limit is the account's. What is refused takes no credit.
+  left = 5;
+  node = slow({ accountInfo: async () => buyers[0].info });
+  s = await serve({ node, sellers: [other.address], feeCredit, buyerDailyLimit: 1 });
+  try {
+    const alias = AccountAddress.toBase58(AccountAddress.getAlias(AccountAddress.fromBase58(buyers[0].address), 77));
+    assert.deepEqual(reasons(await all(s, [buyers[0], { ...buyers[0], address: alias }])), ['buyer_daily_limit', 'ok']);
+    assert.deepEqual([left, node.sent.length], [4, 1]);
+  } finally { await s.close(); }
+
+  // Given back after midnight: it was counted yesterday, so today's count stays.
+  let clock = Date.parse('2026-12-20T23:59:59Z');
+  node = slow({ send: async () => { clock += 5000; await s.call('/health'); throw new Error('the node is down'); } });
+  s = await serve({ node, dailyLimit: 5, now: () => clock });
+  try {
+    const r = req();
+    const payload = await buildPayment({ requirements: r, sender: buyers[0].address, nonce: 1n, signer: buyers[0].signer, now: clock });
+    await s.call('/settle', { x402Version: 2, paymentPayload: { x402Version: 2, accepted: r, payload }, paymentRequirements: r });
+    assert.ok(clock > Date.parse('2026-12-21T00:00:00Z'));
+    assert.equal((await s.call('/health')).settled_today, 0);
   } finally { await s.close(); }
 
   // Nothing was sent: the slot is given back, in the day count and in the seller's credit.

@@ -11,6 +11,7 @@
 // ok: a payment to this seller may be sponsored now (a free one left today, or the balance covers one more fee:
 // needed_ccd, the middle fee of the last 20 payments).
 import { WALLET_PROXY } from './history.js';
+import { accountKey } from './scheme.js';
 
 const MICRO = 1_000_000n;
 const micro = (v) => (/^\d+$/.test(String(v ?? '')) ? BigInt(v) : 0n);
@@ -47,7 +48,9 @@ function tokenTo(d) {
 export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, freePerDay = 3, reserveMicro = 6n * MICRO, ttlMs = 60_000, now = () => Date.now(), limit = 1000, maxPages = 200 } = {}) {
   let cached = null, at = 0, pending = null;
   let newest = null; // the history id of the newest transaction in `cached`: a later read asks only for what came after it
-  const local = new Map(); // payTo -> [{ at }], the payments this process sponsored and may not have seen on chain yet
+  // account -> [{ at, until, key, uses }], oldest `at` first: the payments this process sponsored and may not have seen on
+  // chain yet. `until`: from then on it can't land any more. `key`: the buyer's account and nonce of a prepared one.
+  const local = new Map();
   // The sponsor's whole history, page by page: a deposit counts however many payments ago it was made (one page alone
   // forgets it after `limit` transactions). A history that can't be read to its end is an error, never a short answer.
   async function load() {
@@ -72,7 +75,10 @@ export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network],
     }
     const before = newest === null ? [] : cached;
     if (Number.isSafeInteger(fresh[0]?.id)) newest = fresh[0].id;
-    return [...before, ...fresh.map((t) => feeEvent(t, sponsor)).filter(Boolean).reverse()]; // oldest first
+    const keys = new Map(); // address -> account (accountKey), worked out once for each address
+    const account = (a) => { if (!a) return a; if (!keys.has(a)) keys.set(a, accountKey(a)); return keys.get(a); };
+    const events = fresh.map((t) => feeEvent(t, sponsor)).filter(Boolean).map((e) => (e.kind === 'deposit' ? { ...e, from: account(e.from) } : { ...e, to: account(e.to) }));
+    return [...before, ...events.reverse()]; // oldest first
   }
   // What one more payment costs: the network's fee is set in euro, so in CCD it moves with the price. The middle fee of
   // the last 20 payments, and never less than reserveMicro. The middle one, not the highest: these are payments to every
@@ -87,39 +93,39 @@ export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network],
     pending ??= load().then((e) => { cached = e; at = now(); return e; }).finally(() => { pending = null; });
     return pending;
   }
-  // The payments to payTo this process sponsored that the chain doesn't show yet. A transaction /prepare signed can land
-  // until it expires (at most five minutes), so it counts that long; after that it can't cost anything any more. Each
-  // payment on chain answers for one of them. An entry is kept twice as long, so that the payment on chain that belongs
-  // to an old one doesn't answer for a newer one.
-  const HOLD_MS = 6 * 60_000;
-  function pendingOf(payTo, evs) {
+  // The payments to this seller that this process sponsored and the chain doesn't show yet. Each payment on chain answers
+  // for one of them; one that has expired can't cost anything any more. An entry is kept a while after that, so that the
+  // payment on chain that belongs to an old one doesn't answer for a newer one.
+  const HOLD_MS = 6 * 60_000; // when the caller gives no `until`: longer than any transaction /prepare signs can take
+  function pendingOf(seller, evs) {
     const t = now();
-    const mine = (local.get(payTo) ?? []).filter((e) => e.at > t - 2 * HOLD_MS);
-    if (mine.length) local.set(payTo, mine); else local.delete(payTo);
+    const mine = (local.get(seller) ?? []).filter((e) => e.until > t - HOLD_MS);
+    if (mine.length) local.set(seller, mine); else local.delete(seller);
     if (!mine.length) return 0;
-    const landed = evs.filter((e) => e.kind === 'payment' && e.to === payTo).map((e) => e.time * 1000);
+    const landed = evs.filter((e) => e.kind === 'payment' && e.to === seller).map((e) => e.time * 1000);
     let i = 0, n = 0;
     for (const e of mine) {
       while (i < landed.length && landed[i] < e.at - 30_000) i++; // 30 s: the chain's clock and this one
       if (i < landed.length) i++;
-      else if (e.at > t - HOLD_MS) n += 1;
+      else if (e.until > t) n += 1;
     }
     return n;
   }
   function tally(payTo, evs) {
+    const seller = accountKey(payTo);
     const today = new Date(now()).toISOString().slice(0, 10);
     const reserve = reserveOf(evs);
     let deposited = 0n, charged = 0n;
     const perDay = new Map();
     for (const e of evs) {
-      if (e.kind === 'deposit' && e.from === payTo) deposited += e.amount;
-      if (e.kind === 'payment' && e.to === payTo) {
+      if (e.kind === 'deposit' && e.from === seller) deposited += e.amount;
+      if (e.kind === 'payment' && e.to === seller) {
         const n = (perDay.get(e.day) ?? 0) + 1;
         perDay.set(e.day, n);
         if (n > freePerDay) charged += e.fee; // the free ones of each day cost the seller nothing
       }
     }
-    const todayCount = (perDay.get(today) ?? 0) + pendingOf(payTo, evs);
+    const todayCount = (perDay.get(today) ?? 0) + pendingOf(seller, evs);
     const extraToday = Math.max(0, todayCount - Math.max(freePerDay, perDay.get(today) ?? 0));
     const balance = deposited - charged - BigInt(extraToday) * reserve; // not yet on chain: count the reserve
     const freeLeft = Math.max(0, freePerDay - todayCount);
@@ -134,13 +140,32 @@ export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network],
     async standing(payTo) { return tally(payTo, await events()); },
     // Take one payment from this seller's credit: { ok: false } when it has none, else { ok: true, release }. Checking and
     // counting happen in one go, so of two payments at the same moment only one gets the last one. `release()` gives it
-    // back when nothing was sent after all.
-    async take(payTo) {
+    // back when nothing was signed after all. `key`: transactions of which only one can land (one buyer account and one
+    // nonce) take one payment together, which counts until the last of them expires (`until`, ms).
+    async take(payTo, { key = null, until = now() + HOLD_MS } = {}) {
       const evs = await events();
-      if (!tally(payTo, evs).ok) return { ok: false };
-      const entry = { at: now() };
-      local.set(payTo, [...(local.get(payTo) ?? []), entry]);
-      return { ok: true, release: () => { local.set(payTo, (local.get(payTo) ?? []).filter((e) => e !== entry)); } };
+      const seller = accountKey(payTo);
+      const mine = () => local.get(seller) ?? [];
+      let entry = key === null ? undefined : mine().find((e) => e.key === key && e.until > now());
+      if (!entry) {
+        if (!tally(payTo, evs).ok) return { ok: false };
+        entry = { key, until: 0, uses: 0 };
+      }
+      entry.at = now();
+      entry.until = Math.max(entry.until, until);
+      entry.uses += 1;
+      local.set(seller, [...mine().filter((e) => e !== entry), entry]);
+      let held = true;
+      return { ok: true, release() {
+        if (!held) return;
+        held = false;
+        entry.uses -= 1;
+        if (!entry.uses) local.set(seller, mine().filter((e) => e !== entry));
+      } };
+    },
+    // Does this buyer account hold a payment from this seller's credit already (prepared and not expired)?
+    holds(payTo, buyer) {
+      return (local.get(accountKey(payTo)) ?? []).some((e) => e.until > now() && e.key?.startsWith(`${accountKey(buyer)}:`));
     },
   };
 }

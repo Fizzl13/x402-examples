@@ -24,7 +24,7 @@ import {
   AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry,
 } from '@concordium/web-sdk';
 import { CborAccountAddress, CborMemo, TokenAmount, TokenId, createTokenUpdatePayload } from '@concordium/web-sdk/plt';
-import { checkRequirements, coSignRule, feePayerOf, signersOf } from './scheme.js';
+import { checkRequirements, coSignRule, feePayerOf, signersOf, sameAccount } from './scheme.js';
 import { receiptOf, receiptMemo } from './receipt.js';
 import { cborText, memoToken, paymentLine, plainCborText } from './memo-line.js';
 
@@ -63,7 +63,7 @@ export async function preparePayment({ requirements: req, sender, sponsor, spons
   if (r) throw Object.assign(new Error(r), { reason: r });
   if (feePayerOf(req) === undefined) throw Object.assign(new Error('extra.feePayer must name this facilitator'), { reason: 'invalid_payment_requirements' });
   const from = AccountAddress.fromBase58(sender);
-  if (sender === req.payTo || sender === sponsor) throw Object.assign(new Error('the sender is the seller or the sponsor'), { reason: 'invalid_payload' });
+  if (sameAccount(sender, req.payTo) || sameAccount(sender, sponsor)) throw Object.assign(new Error('the sender is the seller or the sponsor'), { reason: 'invalid_payload' });
   const to = AccountAddress.fromBase58(req.payTo);
   const receipt = receiptOf({ network: req.network, asset: req.asset, amount: req.amount, payTo: req.payTo, resource, ticket });
   const memo = receiptMemo(receipt);
@@ -110,7 +110,7 @@ export async function verifySubmitted({ requirements: req, payload, sponsor, nod
   if (!o.finalized) return bad('invalid_payload', 'the transaction is not finalized yet');
   if (!o.success) return bad('invalid_payload', 'the transaction was rejected on chain');
   if (o.sponsor !== sponsor) return bad('invalid_payload', 'the transaction was not sponsored by this facilitator');
-  if (o.sender === req.payTo || o.sender === sponsor) return bad('invalid_payload', 'the sender is the seller or the sponsor');
+  if (sameAccount(o.sender, req.payTo) || sameAccount(o.sender, sponsor)) return bad('invalid_payload', 'the sender is the seller or the sponsor');
   if (!Array.isArray(o.transfers) || o.transfers.length !== 1) return bad('invalid_payload', 'the transaction is not exactly one transfer');
   const t = o.transfers[0];
   if (t.to !== req.payTo) return bad('invalid_exact_recipient_mismatch', 'the transfer went to another account than payTo');

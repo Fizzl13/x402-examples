@@ -1,6 +1,7 @@
 // The sponsor-first flow (src/sponsor-first.js, POST /prepare): the facilitator signs a memo-tagged transfer as
 // sponsor, the buyer's wallet signs and sends it, and the seller is paid with { submittedTransaction: { hash, ticket } },
 // checked on chain: sponsored by this facilitator, the right transfer, the ticket matching the memo, fresh, used once.
+import { createFeeCredit } from '../src/fees.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -445,29 +446,45 @@ test('/prepare refuses an account that needs more than five signatures', async (
   } finally { await s.close(); }
 });
 
-test('/prepare: the transactions of one nonce share one slot, and buyers at the same moment can not pass the limit', async () => {
-  const taken = [];
-  let left = 1;
-  const feeCredit = { freePerDay: 1, standing: async (payTo) => ({ payTo, ok: true }), take: async (p) => { if (!left) return { ok: false }; left -= 1; taken.push(p); return { ok: true, release() { left += 1; taken.pop(); } }; } };
+test('/prepare: one nonce is one payment for the day, and one for each seller it is asked for', async () => {
+  const third = account();
+  let t = NOW;
+  const credit = createFeeCredit({ network: req().network, sponsor: sponsor.address, freePerDay: 1, now: () => t, fetch: async () => ({ ok: true, json: async () => ({ transactions: [] }) }) });
   const node = { ...chain(), accountInfo: async (a) => ({ ...buyer.info, accountAddress: AccountAddress.fromBase58(a) }) };
-  const s = await serve({ node, sellers: [other.address], feeCredit });
-  const ask = (sender, r = req()) => s.call('/prepare', { paymentRequirements: r, sender });
+  const s = await serve({ node, sellers: [other.address], feeCredit: credit, now: () => t });
+  const ask = async (sender, payTo = seller.address) => { const x = await s.call('/prepare', { paymentRequirements: { ...req(), payTo }, sender }); return x.error ?? x.status; };
+  const today = async () => (await s.call('/health')).settled_today;
   try {
-    const same = await Promise.all([ask(buyer.address), ask(buyer.address), ask(buyer.address)]);
-    assert.deepEqual(same.map((x) => x.status), [200, 200, 200]);
-    assert.deepEqual([taken.length, (await s.call('/health')).settled_today], [1, 1]);
-    const next = await ask(account().address);
-    assert.deepEqual([next.status, next.error], [400, 'seller_fee_credit_needed']);
-    assert.match(next.message, /prepays the fees/);
-    // Refused once is not refused for ever: with credit again, the same account and nonce get their transaction.
-    const late = account().address;
-    assert.equal((await ask(late)).status, 400);
-    left = 1;
-    assert.equal((await ask(late)).status, 200);
-    // Nothing was signed (the sender is the seller): nothing stays taken.
-    left = 1;
-    const before = (await s.call('/health')).settled_today;
-    assert.equal((await ask(seller.address)).status, 400);
-    assert.deepEqual([left, (await s.call('/health')).settled_today], [1, before]);
+    assert.deepEqual(await Promise.all([ask(buyer.address), ask(buyer.address)]), [200, 200]);
+    assert.equal(await ask(buyer.address), 200, 'asked again with the last free payment in hand');
+    assert.equal(await today(), 1);
+    assert.equal(await ask(account().address), 'seller_fee_credit_needed');
+    // A payment prepared for a listed seller first is no way around the credit of another one.
+    const [a, b] = [account().address, account().address];
+    assert.deepEqual([await ask(a, other.address), await ask(b, other.address)], [200, 200]);
+    assert.deepEqual([await ask(a, third.address), await ask(b, third.address)], [200, 'seller_fee_credit_needed']);
+    assert.equal(await today(), 3);
+    // Expired and prepared anew: a new payment.
+    t += 10 * 60_000;
+    assert.equal(await ask(account().address), 200);
+    assert.equal(await ask(buyer.address), 'seller_fee_credit_needed');
+    // An alias of the seller is the seller: it shares its credit, and can't be the buyer.
+    const alias = AccountAddress.toBase58(AccountAddress.getAlias(AccountAddress.fromBase58(seller.address), 5));
+    assert.equal(await ask(account().address, alias), 'seller_fee_credit_needed');
+    t += 10 * 60_000;
+    assert.equal(await ask(alias), 'invalid_payload');
+    assert.equal(await ask(AccountAddress.toBase58(AccountAddress.getAlias(AccountAddress.fromBase58(other.address), 5)), other.address), 'invalid_payload');
+  } finally { await s.close(); }
+});
+
+test('/prepare: buyers at the same moment can not pass the day limit, and a refusal takes no credit', async () => {
+  let taken = 0;
+  const feeCredit = { freePerDay: 9, standing: async (payTo) => ({ payTo, ok: true }), take: async () => { taken += 1; await new Promise((r) => setTimeout(r, 20)); return { ok: true, release() { taken -= 1; } }; } };
+  const node = { ...chain(), accountInfo: async (a) => ({ ...buyer.info, accountAddress: AccountAddress.fromBase58(a) }) };
+  const s = await serve({ node, sellers: [other.address], feeCredit, dailyLimit: 2 });
+  try {
+    const out = await Promise.all(Array.from({ length: 5 }, () => s.call('/prepare', { paymentRequirements: req(), sender: account().address })));
+    assert.deepEqual(out.map((x) => x.error ?? x.status).sort(), [200, 200, ...Array(3).fill('facilitator_daily_limit')]);
+    assert.deepEqual([taken, (await s.call('/health')).settled_today], [2, 2]);
   } finally { await s.close(); }
 });

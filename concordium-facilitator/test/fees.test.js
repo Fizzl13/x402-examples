@@ -1,5 +1,6 @@
 // Fee credit (src/fees.js): sellers not on the list get a few sponsored payments a day free, then pay the sponsor's fees
 // from CCD they deposited with the sponsor; all read from the sponsor's history on the wallet proxy.
+import { AccountAddress } from '@concordium/web-sdk';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFeeCredit, feeEvent } from '../src/fees.js';
@@ -95,6 +96,50 @@ test('the payment on chain of an old one does not answer for a newer one', async
   await c.take(SELLER);
   t += 61_000; // the first is past its time now
   assert.equal((await c.standing(SELLER)).free_left_today, 3, 'one on chain, one not yet');
+});
+
+test('prepared transactions of one nonce take one payment together, until the last of them expires', async () => {
+  let t = T0;
+  const c = createFeeCredit({ network: MAINNET, sponsor: SPONSOR, fetch: (u) => proxy([])(u), freePerDay: 1, now: () => t });
+  const hold = (key) => ({ key, until: t + 210_000 });
+  const first = await c.take(SELLER, hold('buyer:1'));
+  assert.equal(first.ok, true);
+  assert.equal(c.holds(SELLER, 'buyer'), true);
+  assert.equal(c.holds(SELLER, 'buy'), false);
+  t += 200_000;
+  const again = await c.take(SELLER, hold('buyer:1'));
+  assert.equal(again.ok, true, 'the same one again');
+  assert.equal((await c.take(SELLER, hold('buyer:2'))).ok, false, 'another nonce is another payment');
+  assert.equal((await c.take(SELLER, hold('other:1'))).ok, false);
+  first.release(); first.release();
+  t += 200_000;
+  assert.equal((await c.take(SELLER, hold('other:1'))).ok, false, 'the second one can still land');
+  t += 11_000;
+  assert.equal(c.holds(SELLER, 'buyer'), false);
+  assert.equal((await c.take(SELLER, hold('other:1'))).ok, true, 'expired: free again');
+  // Expired and asked for again: it is a new payment, and there is none left.
+  assert.equal((await c.take(SELLER, hold('buyer:1'))).ok, false);
+});
+
+test('a payment that landed just before this clock says it was made is that payment', async () => {
+  const list = []; let t = T0;
+  const c = createFeeCredit({ network: MAINNET, sponsor: SPONSOR, fetch: (u) => proxy(list)(u), freePerDay: 3, now: () => t });
+  await c.take(SELLER);
+  list.push(pay(new Date(t - 20_000).toISOString()));
+  t += 61_000;
+  assert.equal((await c.standing(SELLER)).free_left_today, 2, 'counted once');
+});
+
+test('the aliases of one account share its free payments and its deposit', async () => {
+  const base = AccountAddress.fromBuffer(new Uint8Array(32).fill(9));
+  const alias = (n) => AccountAddress.toBase58(AccountAddress.getAlias(base, n));
+  const list = [{ ...deposit('2026-11-24T07:00:00Z', '7000000') }, pay('2026-11-24T07:10:00Z')];
+  for (const x of list) for (const k of ['transferSource', 'transferDestination']) if (x.details[k] === SELLER) x.details[k] = alias(1);
+  const c = credit(list);
+  const s = await c.standing(alias(2));
+  assert.deepEqual([s.payTo, s.free_left_today, s.deposited_ccd], [alias(2), 1, '7']);
+  for (const n of [3, 4]) assert.equal((await c.take(alias(n))).ok, true);
+  assert.equal((await c.take(alias(5))).ok, false);
 });
 
 // The wallet proxy as it answers: newest first, at most `limit` a page, `from` leaves out that id and what is newer.

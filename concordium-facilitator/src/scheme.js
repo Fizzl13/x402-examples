@@ -15,6 +15,13 @@ export const NETWORKS = {
 export const CCD_DECIMALS = 6;
 const EXPIRY_SLACK_SECONDS = 30;
 
+// One Concordium account has many addresses: its last three bytes are a counter, and every value is an alias of the same
+// account. So accounts are counted and compared by this one, never by the address as it was written.
+export function accountKey(address) {
+  try { return AccountAddress.toBase58(AccountAddress.getAlias(AccountAddress.fromBase58(address), 0)); } catch { return String(address); }
+}
+export const sameAccount = (a, b) => a === b || accountKey(a) === accountKey(b);
+
 const isCcd = (asset) => typeof asset === 'string' && asset.toUpperCase() === 'CCD';
 const bad = (invalidReason, detail) => ({ isValid: false, invalidReason, ...(detail ? { detail } : {}) });
 
@@ -64,7 +71,7 @@ export const MAX_SENDER_SIGNATURES = 5;
 export function tooManySignatures(n) {
   return n > MAX_SENDER_SIGNATURES ? `a transaction from this account carries ${n} signatures, and this facilitator sponsors at most ${MAX_SENDER_SIGNATURES}: pay from an account that needs fewer` : null;
 }
-// Every byte of the transaction adds to the fee too. The most a plain transfer needs is 1,581 energy: a token transfer
+// Every byte of the transaction adds to the fee too. The most a plain transfer needs is 1,582 energy: a token transfer
 // with a 128-character token id, the longest memo the chain takes (256 bytes) and five signatures.
 export const MAX_ENERGY = 1600n;
 const signaturesIn = (tx) => Math.max(Number(tx.header.numSignatures ?? 1), Object.values(tx.signatures?.sender ?? {}).reduce((n, c) => n + Object.keys(c ?? {}).length, 0));
@@ -157,7 +164,7 @@ export async function verifyPayment({ requirements: req, payload, sponsor, node,
   if (pay.to !== req.payTo) return bad('invalid_exact_recipient_mismatch', 'the transfer goes to another account than payTo');
   if (isCcd(req.asset) ? pay.asset !== 'CCD' : pay.asset !== req.asset) return bad('invalid_exact_asset_mismatch');
   if (pay.amount !== BigInt(req.amount)) return bad('invalid_exact_amount_mismatch');
-  if (payer === req.payTo || payer === sponsor) return bad('invalid_payload', 'the sender is the seller or the sponsor');
+  if (sameAccount(payer, req.payTo) || sameAccount(payer, sponsor)) return bad('invalid_payload', 'the sender is the seller or the sponsor');
   // Expiry: in the future, and no further than the seller allowed.
   const exp = Number(tx.header.expiry.expiryEpochSeconds), nowS = Math.floor(now / 1000);
   if (exp <= nowS) return bad('invalid_exact_expired');

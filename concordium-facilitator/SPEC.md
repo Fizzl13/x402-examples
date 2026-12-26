@@ -67,7 +67,7 @@ Stricter than the spec (it allows that):
   Sellers check beforehand with `GET /payto` (below).
 - **Seller allow-list** (`SELLERS`), a **daily limit** (`DAILY_LIMIT`) and a **limit per buyer account**
   (`BUYER_DAILY_LIMIT`, default 10), so strangers can't spend the sponsor's CCD on fees by paying themselves, and one
-  buyer can't use up the day for everyone.
+  buyer can't use up the day for everyone. All aliases of an account count as that one account.
 - **One at a time**: the same transaction is never being settled twice at once; a second submission fails at the
   node anyway (its nonce is used).
 - **One request per transaction**: whoever sent it, this facilitator or the buyer's wallet, it pays for one request, and one
