@@ -301,7 +301,7 @@ export function createProofMemory({ path = null, days = 30, max = 5000, now = ()
   };
 }
 
-const notShownReason = (absent, told, make) => `the proof does not show ${absent.join(', ')} (it shows ${told.join(', ') || 'nothing asked'})${absent.some(isResidence) ? `; make one for this list at ${make}` : ''}`;
+const notShownReason = (absent, told, make) => `the proof does not show ${absent.join(', ')}${told ? ` (it shows ${told.join(', ') || 'nothing asked'})` : ''}${absent.some(isResidence) ? `; make one for this list at ${make}` : ''}`;
 
 // buyerProofOf(file, payer, required) -> { status: 'verified', account, facts, issuer, credential, created } or
 // { status: 'missing' | 'invalid' | 'unavailable', reason }, with `required`. Verified answers are kept for ttlMs (the same file from the
@@ -339,8 +339,12 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
       return out(r);
     }
     const absent = notShown(r.facts, required);
+    // A refusal goes to the seller as it is: with allFacts it doesn't say what else the proof shows.
+    if (absent.length) {
+      const told = allFacts ? null : factsToTell(r.facts, required);
+      return out({ status: 'invalid', reason: notShownReason(absent, told, makeProofAt(required)), ...(told ? { facts: told } : {}) });
+    }
     const told = allFacts ? r.facts : factsToTell(r.facts, required);
-    if (absent.length) return out({ status: 'invalid', reason: notShownReason(absent, told, makeProofAt(required)), facts: told });
     if (memory && given) {
       if (given.remember === true) memory.set(payer, given);
       else if (given.remember === false) memory.forget(payer);

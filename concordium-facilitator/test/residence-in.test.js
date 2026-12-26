@@ -127,6 +127,18 @@ test('an owner\'s approval covers a list of countries when the owner\'s proof sh
   } finally { await new Promise((r) => server.close(r)); }
 });
 
+test('a refused owner\'s proof doesn\'t tell where the owner lives', async () => {
+  for (const countries of [['DE'], EU]) {
+    const file = fileFor(countries, { proves: undefined });
+    const subject = file.presentation.verifiableCredential[0].credentialSubject;
+    subject.statement = subject.statement.filter((x) => x.attributeTag !== 'dob');
+    const r = await checker()(file, buyer.address, ['adult'], { allFacts: true });
+    assert.equal(r.status, 'invalid');
+    assert.match(r.reason, /does not show adult$/);
+    assert.doesNotMatch(JSON.stringify(r), /residence/);
+  }
+});
+
 test('a buyer paying on another network proves it the same way', async () => {
   const payer = { network: 'eip155:8453', address: `0x${'ab'.repeat(20)}` };
   const check = createCrossNetworkBuyerCheck({ network: TESTNET, origin: 'https://shop.example', node, verify, now: () => NOW });

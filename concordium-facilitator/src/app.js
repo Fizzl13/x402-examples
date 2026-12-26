@@ -136,7 +136,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // Returns null (none given, none asked) or { refused, result }.
   // The owner's facts in it are the ones to tell this seller (src/proof.js factsToTell).
   async function mandateCheck(requirements, payer, mandateFile, ticket, exclude = null) {
-    const forSeller = (r) => (r.facts ? { ...r, facts: factsToTell(r.facts, requiredBuyerFacts(requirements) ?? []) } : r);
+    const asked = requiredBuyerFacts(requirements); // null: can't be read, so nothing is told and the payment is refused
+    const forSeller = (r) => (r.facts ? { ...r, facts: asked ? factsToTell(r.facts, asked) : [] } : r);
     const required = requirements?.extra?.mandate === true;
     if (!mandateFile) return required ? { refused: { reason: 'mandate_required', message: `this seller sells only to agents with a mandate from their owner (paymentPayload.extensions["${MANDATE_EXTENSION}"])${approval ? ` or their owner's approval of this payment (extensions["${APPROVAL_EXTENSION}"])` : ''}` }, result: null } : null;
     if (mandateFile.type === APPROVAL_EXTENSION) {
