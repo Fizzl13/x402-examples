@@ -41,6 +41,23 @@ async function requirementsOf(res) {
   return null;
 }
 
+// What is wrong with the transaction a facilitator prepared for this offer, or null. The payer signs only what it agreed
+// to: this amount of CCD (or of `token`: { id, decimals }) to this payTo, from its own account, the fee on the sponsor.
+export function preparedProblem(transaction, offer, { payer, token = null }) {
+  const amount = BigInt(offer.amount);
+  let tx;
+  try { tx = Transaction.signableFromJSON(transaction); } catch { return 'it is not a transaction'; }
+  const t = transferOf(tx);
+  if (!t || t.asset !== (token ? token.id : 'CCD')) return `it is not a ${token ? token.id : 'CCD'} transfer`;
+  if (token && t.decimals !== token.decimals) return `its amount has ${t.decimals} decimals, not ${token.decimals}`;
+  if (t.amount !== amount) return token ? `it moves ${units(t.amount, t.decimals)} ${token.id}, not ${units(amount, token.decimals)}` : `it moves ${ccd(t.amount)} CCD, not ${ccd(amount)}`;
+  if (t.to !== offer.payTo) return 'it pays another account';
+  if (AccountAddress.toBase58(tx.header.sender) !== payer) return 'it is sent from another account';
+  const sp = tx.header.sponsor;
+  if (!sp || AccountAddress.toBase58(sp.account ?? sp) !== offer.extra.feePayer) return 'its fee is not on the sponsor';
+  return null;
+}
+
 // tokens / tokenBalance (6 Dec 2026, Frits: "Geef de voorkeur aan PLT tokens om mee te betalen zoals EURQ anders ccd"):
 // in the x402 exact scheme the agent pays in the first of `tokens` ({ EURQ: 1, EUDemo: 1, … }: id -> most a payment,
 // whole tokens, in order of preference) the seller accepts, within that limit, that its account holds enough of
@@ -126,21 +143,8 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
     const pr = await fetchImpl(prepareUrl.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: offer, sender: payer, ticket, resource, ...(file ? { extensions: ext } : {}) }) });
     const p = await pr.json().catch(() => ({}));
     if (pr.status !== 200) return { ...base, status: 'refused-by-facilitator', http: pr.status, reason: `${p.error || ''} ${p.message || ''}`.trim(), mandate: p.extensions?.[MANDATE_EXTENSION] };
-    // The agent signs only what it agreed to: this amount of CCD (or of the token) to this payTo, from its own account, the fee on the
-    // sponsor. A facilitator that hands back anything else is refused (nothing signed).
-    const wrong = (() => {
-      let tx;
-      try { tx = Transaction.signableFromJSON(p.transaction); } catch { return 'it is not a transaction'; }
-      const t = transferOf(tx);
-      if (!t || t.asset !== (token ? token.id : 'CCD')) return `it is not a ${token ? token.id : 'CCD'} transfer`;
-      if (token && t.decimals !== token.decimals) return `its amount has ${t.decimals} decimals, not ${token.decimals}`;
-      if (t.amount !== amount) return token ? `it moves ${units(t.amount, t.decimals)} ${token.id}, not ${units(amount, token.decimals)}` : `it moves ${ccd(t.amount)} CCD, not ${ccd(amount)}`;
-      if (t.to !== offer.payTo) return 'it pays another account';
-      if (AccountAddress.toBase58(tx.header.sender) !== payer) return 'it is sent from another account';
-      const sp = tx.header.sponsor;
-      if (!sp || AccountAddress.toBase58(sp.account ?? sp) !== offer.extra.feePayer) return 'its fee is not on the sponsor';
-      return null;
-    })();
+    // A facilitator that hands back anything but the agreed payment is refused (nothing signed).
+    const wrong = preparedProblem(p.transaction, offer, { payer, token });
     if (wrong) return { ...base, status: 'refused-by-agent', reason: `the facilitator's transaction does not match the offer: ${wrong}` };
     const hash = await send(p.transaction);
     if (token) spentTokens[token.id] = (spentTokens[token.id] ?? 0n) + amount;

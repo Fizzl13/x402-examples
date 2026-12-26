@@ -1,8 +1,13 @@
+import { Transaction } from '@concordium/web-sdk';
+import { preparedProblem } from '../src/procure.js';
 import { BUYER_PROOF_EXTENSION } from '../src/proof.js';
+import { receiptMemo, receiptOf } from '../src/receipt.js';
+import { memoText } from '../src/sponsor-first.js';
 
 // What `testnet.js buy` sends, what it may pay and what it makes of the answer. Kept apart from testnet.js, which starts
 // its run when it is loaded, so this can be tested offline (test/buy-request.test.js).
 export const DEMO = 'https://ccd-facilitator.fizzl.eu/demo/paid';
+export const PREPARE = 'https://ccd-facilitator.fizzl.eu/prepare'; // the only address asked to prepare a payment
 export const MAX_AMOUNT = 1_000_000n; // in the asset's smallest unit: 1 CCD
 
 // The seller's address, the request (POST with a JSON body when one is given, else GET) and the most it may cost.
@@ -17,7 +22,9 @@ export function buyRequest(env, demo = DEMO) {
   }
   const max = env.MAX_AMOUNT?.trim() || String(MAX_AMOUNT);
   if (!/^[0-9]{1,18}$/.test(max)) throw new Error('MAX_AMOUNT must be a whole number, in the asset\'s smallest unit');
-  return { url, init: body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body } : {}, maxAmount: BigInt(max) };
+  const route = env.ROUTE?.trim() || 'sign';
+  if (!['sign', 'prepare'].includes(route)) throw new Error('ROUTE is sign or prepare');
+  return { url, init: body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body } : {}, maxAmount: BigInt(max), prepare: route === 'prepare' };
 }
 
 // Why this option is not paid, or null. Asked before anything is signed.
@@ -32,7 +39,7 @@ export function whyNotPay(option, maxAmount) {
 // everything under a name like a secret's are left out.
 export function shown(value, max = 1500) {
   const text = JSON.stringify(value, (k, v) => {
-    if (/token|secret|key|signature|password|session/i.test(k) && v !== null && v !== undefined) return '(left out)';
+    if (/token|ticket|secret|key|signature|password|session/i.test(k) && v !== null && v !== undefined) return '(left out)';
     if (typeof v !== 'string') return v;
     const s = v.replace(/(https?:\/\/[^\s"?#]+)[?#][^\s"]*/gi, '$1?(left out)');
     return s.length > 120 ? `(${s.length} characters)` : s;
@@ -40,8 +47,27 @@ export function shown(value, max = 1500) {
   return String(text).slice(0, max);
 }
 
+// The memo in a CCD transfer, as src/sponsor-first.js reads it from the chain, or null.
+const memoOf = (transaction) => { const m = Transaction.signableFromJSON(transaction).payload.memo; return m ? memoText(Buffer.from(m.data).toString('hex')) : null; };
+
+// Route "prepare" (src/sponsor-first.js): the facilitator builds and sponsors the CCD transfer, with the memo that commits
+// to a receipt; the buyer checks that it is exactly the payment asked, signs it and sends it itself (`send` returns the
+// hash once it is final). The money moves before the seller answers. Returns the payment's payload and its receipt.
+export async function payPrepared(req, { resource, payer, send, fetchImpl = fetch }) {
+  if (req.asset !== 'CCD') throw new Error('this buyer pays a prepared payment in CCD only (nothing was signed)');
+  if (req.extra?.prepare !== PREPARE) throw new Error(`the 402's extra.prepare is not ${PREPARE} (nothing was signed)`);
+  const r = await fetchImpl(PREPARE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: req, sender: payer, resource }), signal: AbortSignal.timeout(60_000) });
+  const p = await r.json().catch(() => ({}));
+  if (r.status !== 200) throw new Error(`/prepare answered ${r.status}: ${shown(p, 300)} (nothing was signed)`);
+  const receipt = receiptOf({ ...req, resource, ticket: p.ticket });
+  const wrong = preparedProblem(p.transaction, req, { payer }) ?? (memoOf(p.transaction) === receiptMemo(receipt) ? null : 'its memo is not the receipt of this purchase');
+  if (wrong) throw new Error(`the prepared transaction is not the payment asked: ${wrong} (nothing was signed)`);
+  const hash = await send(p.transaction);
+  return { payload: { submittedTransaction: { hash, ticket: p.ticket, resource } }, hash, receipt };
+}
+
 // The 402 of an endpoint, then a payment for it, with the buyer proof when given. `sign` makes the signed transfer for
-// the option (only called once the amount is allowed), `nextNonce` reads the buyer's next nonce, `network` is the only
+// the option and the resource bought (only called once the amount is allowed), `nextNonce` reads the buyer's next nonce, `network` is the only
 // one it pays on.
 export async function purchase(url, { proof = null, id = null, repeat = false, init = {}, maxAmount = MAX_AMOUNT } = {}, { network, sign, nextNonce, fetchImpl = fetch, waitMs = 3000 }) {
   const first = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(150_000) });
@@ -52,7 +78,7 @@ export async function purchase(url, { proof = null, id = null, repeat = false, i
   const no = whyNotPay(req, maxAmount);
   if (no) throw new Error(no);
   const headerOf = (payload) => Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
-  const header = headerOf(await sign(req));
+  const header = headerOf(await sign(req, required.resource?.url ?? url));
   const send = (h = header) => fetchImpl(url, { ...init, headers: { ...init.headers, 'payment-signature': h }, signal: AbortSignal.timeout(150_000) });
   // With an id (/demo/paid-dropped): the first answer is lost on purpose; the same request again, two seconds later or
   // more, must bring it.
@@ -64,7 +90,7 @@ export async function purchase(url, { proof = null, id = null, repeat = false, i
   let resigned = null;
   if (id && paid.status === 200) {
     const before = await nextNonce();
-    const r = await send(headerOf(await sign(req))).then(async (a) => ({ status: a.status, error: (await a.json().catch(() => ({}))).error }), (e) => ({ status: 0, error: `no answer (${e.cause?.code ?? e.message})` }));
+    const r = await send(headerOf(await sign(req, required.resource?.url ?? url))).then(async (a) => ({ status: a.status, error: (await a.json().catch(() => ({}))).error }), (e) => ({ status: 0, error: `no answer (${e.cause?.code ?? e.message})` }));
     await new Promise((resolve) => setTimeout(resolve, waitMs));
     resigned = { ...r, settled: (await nextNonce()) !== before };
   }

@@ -9,7 +9,9 @@
 //                                  (SPONSOR_KEY in process, or the deployed facilitator at FACILITATOR_URL).
 //                                  Testnet only; keys come from repository secrets, never from the code or the log.
 //   node scripts/testnet.js buy    an x402 buyer against one seller (DEMO_URL, default the demo seller): GET, or POST
-//                                  with the JSON in BUY_BODY. Signs nothing above MAX_AMOUNT (default 1 CCD).
+//                                  with the JSON in BUY_BODY. Signs nothing above MAX_AMOUNT (default 1 CCD). ROUTE
+//                                  prepare: the facilitator prepares the transfer (/prepare: memo and receipt) and the
+//                                  buyer signs and sends it before it asks the seller again; default sign.
 //   node scripts/testnet.js attacks   the attacks a facilitator must refuse, against the deployed one (FACILITATOR_URL,
 //                                  default ccd-facilitator.fizzl.eu): a payment signed with another key, the transfer
 //                                  sent to another account than payTo, less than asked, another asset, an expired one,
@@ -17,12 +19,13 @@
 //                                  twice. Only the last moves money (0.001 test CCD, once). Needs BUYER_ADDRESS and
 //                                  BUYER_KEY; writes the report to ATTACK_REPORT (JSON) when set. Exit 1 if one gets through.
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { buildBasicAccountSigner } from '@concordium/web-sdk';
+import { Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { createNode } from '../src/node.js';
 import { buildPayment, settlePayment, verifyPayment } from '../src/scheme.js';
 import { createIdentity } from '../src/identity.js';
 import { createBuyerProofCheck, createProofCheck } from '../src/proof.js';
-import { DEMO, buyRequest, outcomeOf, purchase as buyFrom, shown } from './buy-request.js';
+import { DEMO, buyRequest, outcomeOf, payPrepared, purchase as buyFrom, shown } from './buy-request.js';
+import { checkReceipt, receiptMemo } from '../src/receipt.js';
 import { existsSync, readFileSync } from 'node:fs';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -118,11 +121,32 @@ const purchase = (url, opts) => buyFrom(url, opts, {
   },
 });
 
+// Route "prepare": the buyer signs the transfer the facilitator prepared and sends it itself. The hash is printed before
+// the wait, so a payment that lands late can still be found.
+let prepared = null;
+const purchasePrepared = (url, opts) => buyFrom(url, opts, {
+  network: TESTNET,
+  nextNonce: () => node.nextNonce(process.env.BUYER_ADDRESS.trim()),
+  sign: async (req, resource) => {
+    prepared = await payPrepared(req, {
+      resource, payer: process.env.BUYER_ADDRESS.trim(),
+      send: async (json) => {
+        const hash = await node.send(Transaction.finalize(await Transaction.sign(Transaction.signableFromJSON(json), buildBasicAccountSigner(process.env.BUYER_KEY.trim()))));
+        console.log(`     prepared payment sent: https://ccdexplorer.io/testnet/transaction/${hash}`);
+        const final = await node.waitFinal(hash);
+        if (!final.success) throw new Error(`the prepared payment failed on chain: ${final.reason}`);
+        return hash;
+      },
+    });
+    return prepared.payload;
+  },
+});
+
 async function buy() {
   const missing = ['BUYER_ADDRESS', 'BUYER_KEY'].filter((k) => !process.env[k]?.trim());
   if (missing.length) return fail(`set ${missing.join(', ')} (repository secrets)`);
-  const { url, init, maxAmount } = buyRequest(process.env);
-  const sold = await purchase(url, { init, maxAmount, repeat: Boolean(init.body) });
+  const { url, init, maxAmount, prepare } = buyRequest(process.env);
+  const sold = await (prepare ? purchasePrepared : purchase)(url, { init, maxAmount, repeat: Boolean(init.body) });
   const { req, status, body, again } = sold;
   const short = (x) => shown(String(x ?? '').slice(0, 8));
   ok(`402: ${req.amount} ${shown(req.asset)} to ${short(req.payTo)}, fee payer ${short(req.extra?.feePayer)}`);
@@ -133,6 +157,14 @@ async function buy() {
   if (paid.wrong) return fail(paid.wrong);
   ok(`paid: ${paid.transaction}`);
   if (again) console.log(`     the same request with the same payment again: ${again.status} ${shown(again.body, 600)}`);
+  if (prepared) {
+    if (paid.transaction !== prepared.hash) fail(`the seller names another transaction than the one this buyer sent (${prepared.hash})`);
+    const onChain = checkReceipt(prepared.receipt, await node.outcome(prepared.hash));
+    const receiptHash = receiptMemo(prepared.receipt).split(':')[1];
+    onChain.valid ? ok(`receipt: the memo on chain commits to it, SHA-256 ${receiptHash}`) : fail(`receipt: ${onChain.reason}`);
+    console.log(`     the seller's answer ${JSON.stringify(body).includes(receiptHash) ? 'names' : 'does not name'} that receipt hash`);
+    return;
+  }
   if (url !== DEMO) return;
   const id = body.identity;
   ok(`seller: ${id?.outcome ?? 'not reported'}${id?.agent ? ` (agent ${id.agent.tokenId ?? id.agent.tokenAddress}: ${id.agent.outcome}${id.agent.reason ? `, ${id.agent.reason}` : ''})` : ''}`);

@@ -1,16 +1,21 @@
 // The testnet buyer (scripts/testnet.js buy): what it sends to a seller, and what it refuses to pay before signing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO, buyRequest, outcomeOf, purchase, shown, whyNotPay } from '../scripts/buy-request.js';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { AccountAddress, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
+import { DEMO, PREPARE, buyRequest, outcomeOf, payPrepared, purchase, shown, whyNotPay } from '../scripts/buy-request.js';
+import { checkReceipt } from '../src/receipt.js';
+import { transferOf } from '../src/scheme.js';
+import { memoText, preparePayment, verifySubmitted } from '../src/sponsor-first.js';
 
 test('without inputs: a GET on the demo seller, at most 1 CCD', () => {
-  assert.deepEqual(buyRequest({}), { url: DEMO, init: {}, maxAmount: 1_000_000n });
+  assert.deepEqual(buyRequest({}), { url: DEMO, init: {}, maxAmount: 1_000_000n, prepare: false });
   assert.deepEqual(buyRequest({ DEMO_URL: ' ', BUY_BODY: '', MAX_AMOUNT: '' }), buyRequest({}));
 });
 
 test('with a body: a POST with exactly that JSON, and the amount allowed by hand', () => {
   const r = buyRequest({ DEMO_URL: 'https://game.example/enter', BUY_BODY: ' {"tournamentId":"T-1"} ', MAX_AMOUNT: '10000000' });
-  assert.deepEqual(r, { url: 'https://game.example/enter', init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"tournamentId":"T-1"}' }, maxAmount: 10_000_000n });
+  assert.deepEqual(r, { url: 'https://game.example/enter', init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"tournamentId":"T-1"}' }, maxAmount: 10_000_000n, prepare: false });
 });
 
 test('inputs that make no sense are refused', () => {
@@ -18,6 +23,8 @@ test('inputs that make no sense are refused', () => {
   assert.throws(() => buyRequest({ BUY_BODY: '{tournamentId' }), /not JSON/);
   assert.throws(() => buyRequest({ BUY_BODY: '"text"' }), /JSON object/);
   for (const MAX_AMOUNT of ['1e9', '-1', '10.5', '9999999999999999999']) assert.throws(() => buyRequest({ MAX_AMOUNT }), /whole number/);
+  assert.throws(() => buyRequest({ ROUTE: 'other' }), /sign or prepare/);
+  assert.equal(buyRequest({ ROUTE: 'prepare' }).prepare, true);
 });
 
 test('a price above the limit, no price or no fee payer: not paid', () => {
@@ -89,4 +96,74 @@ test('what a sale came to: any 2xx with a transaction is paid; a transaction is 
   const refused = await sell(() => Response.json({ error: 'full\n::error::x' }, { status: 409, headers: receipt({ success: true, transaction: TX }) }));
   assert.equal(refused.transaction, TX);
   assert.equal(refused.wrong, 'paid request: 409: "full\\n::error::x"');
+});
+
+// Route prepare: a facilitator that prepares with the real src/sponsor-first.js, and a chain on which `send` lands.
+const address = () => AccountAddress.toBase58(AccountAddress.fromBuffer(randomBytes(32)));
+const signer = () => buildBasicAccountSigner(generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32).toString('hex'));
+const [BUYER, SELLER, SPONSOR, OTHER] = [address(), address(), address(), address()];
+const [buyerSigner, sponsorSigner] = [signer(), signer()];
+const URL_ = 'https://game.example/enter';
+const offer = (over = {}) => ({ scheme: 'exact', network: NET, amount: '10000000', asset: 'CCD', payTo: SELLER, maxTimeoutSeconds: 300, extra: { feePayer: SPONSOR, prepare: PREPARE }, ...over });
+function prepareWorld({ change = (body) => body, after = (p) => p, status = 200 } = {}) {
+  const asked = [], sent = [], landed = new Map();
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    asked.push({ url, body });
+    if (status !== 200) return Response.json({ error: 'fee_credit', message: 'no' }, { status });
+    const b = change(structuredClone(body));
+    return Response.json(after(await preparePayment({ requirements: b.paymentRequirements, sender: b.sender, resource: b.resource, sponsor: b.paymentRequirements.extra.feePayer, sponsorSigner, nonce: 7n })));
+  };
+  const send = async (json) => {
+    const tx = await Transaction.sign(Transaction.signableFromJSON(json), buyerSigner);
+    const hash = randomBytes(32).toString('hex');
+    sent.push(hash);
+    landed.set(hash, { finalized: true, success: true, sender: AccountAddress.toBase58(tx.header.sender), sponsor: SPONSOR, time: Date.now(), transfers: [{ ...transferOf(tx), memo: memoText(Buffer.from(tx.payload.memo.data).toString('hex')) }] });
+    return hash;
+  };
+  return { asked, sent, landed, fetchImpl, send };
+}
+
+test('route prepare: the facilitator prepares, the buyer sends once, and the same payment settles and proves its receipt', async () => {
+  const w = prepareWorld();
+  const p = await payPrepared(offer(), { resource: URL_, payer: BUYER, send: w.send, fetchImpl: w.fetchImpl });
+  assert.deepEqual(w.asked, [{ url: PREPARE, body: { paymentRequirements: offer(), sender: BUYER, resource: URL_ } }]);
+  assert.deepEqual(w.sent, [p.hash]);
+  assert.deepEqual(Object.keys(p.payload.submittedTransaction).sort(), ['hash', 'resource', 'ticket']);
+  const node = { outcome: async (h) => w.landed.get(h) ?? null };
+  const v = await verifySubmitted({ requirements: offer(), payload: p.payload, sponsor: SPONSOR, node });
+  assert.deepEqual([v.isValid, v.payer, v.hash], [true, BUYER, p.hash]);
+  assert.equal(checkReceipt(p.receipt, w.landed.get(p.hash)).valid, true);
+});
+
+test('route prepare in a purchase: one transfer, and the retry sends the very same payment', async () => {
+  const w = prepareWorld();
+  const s = shop({ extra: { feePayer: SPONSOR, prepare: PREPARE } });
+  const deps = { ...s.deps, sign: async (req, resource) => (await payPrepared({ ...req, payTo: SELLER }, { resource, payer: BUYER, send: w.send, fetchImpl: w.fetchImpl })).payload };
+  const sale = await purchase(ENTRY.url, { ...ENTRY, repeat: true }, deps);
+  assert.equal(w.sent.length, 1);
+  assert.equal(w.asked[0].body.resource, URL_);
+  assert.equal(s.calls[1].headers['payment-signature'], s.calls[2].headers['payment-signature']);
+  assert.equal(sale.again.status, 200);
+});
+
+test('route prepare: anything but the payment asked is not signed', async () => {
+  const req = (over) => (b) => ({ ...b, paymentRequirements: { ...b.paymentRequirements, ...over } });
+  for (const [world, ask, why] of [
+    [{ change: req({ amount: '10000001' }) }, offer(), /it moves 10\.000001 CCD, not 10/],
+    [{ change: req({ payTo: OTHER }) }, offer(), /pays another account/],
+    [{ change: (b) => ({ ...b, sender: OTHER }) }, offer(), /sent from another account/],
+    [{ change: req({ extra: { feePayer: OTHER } }) }, offer(), /fee is not on the sponsor/],
+    [{ change: (b) => ({ ...b, resource: 'https://else.example/' }) }, offer(), /memo is not the receipt/],
+    [{ after: (p) => ({ ...p, ticket: 'x'.repeat(32) }) }, offer(), /memo is not the receipt/],
+    [{ after: () => ({}) }, offer(), /not a transaction/],
+    [{ status: 429 }, offer(), /answered 429.*nothing was signed/],
+    [{}, offer({ asset: 'EURR' }), /CCD only/],
+    [{}, offer({ extra: { feePayer: SPONSOR, prepare: 'https://evil.example/prepare' } }), /extra\.prepare is not/],
+    [{}, offer({ extra: { feePayer: SPONSOR } }), /extra\.prepare is not/],
+  ]) {
+    const w = prepareWorld(world);
+    await assert.rejects(payPrepared(ask, { resource: URL_, payer: BUYER, send: w.send, fetchImpl: w.fetchImpl }), why);
+    assert.equal(w.sent.length, 0, String(why));
+  }
 });
