@@ -8,7 +8,7 @@ import http from 'node:http';
 import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing, tooManySignatures, accountKey } from './scheme.js';
 import { page } from './page.js';
 import { siteFile } from './site.js';
-import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
+import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS_HELP, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, askedFacts, buyerRequirementsInfo, factsToTell, notShown, requiredBuyerFacts } from './proof.js';
 import { AGENT_EXTENSION } from './identity.js';
 import { MANDATE_EXTENSION } from './mandate.js';
 import { APPROVAL_EXTENSION, authorizationOf } from './approval.js';
@@ -134,7 +134,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // the agent chooses (its presentation answers a challenge with that ticket in it, and the transaction's memo commits
   // to it), and is checked at /prepare and again when it is settled, so a revocation in between counts.
   // Returns null (none given, none asked) or { refused, result }.
+  // The owner's facts in it are the ones to tell this seller (src/proof.js factsToTell).
   async function mandateCheck(requirements, payer, mandateFile, ticket, exclude = null) {
+    const asked = requiredBuyerFacts(requirements); // null: can't be read, so nothing is told and the payment is refused
+    const forSeller = (r) => (r.facts ? { ...r, facts: asked ? factsToTell(r.facts, asked) : [] } : r);
     const required = requirements?.extra?.mandate === true;
     if (!mandateFile) return required ? { refused: { reason: 'mandate_required', message: `this seller sells only to agents with a mandate from their owner (paymentPayload.extensions["${MANDATE_EXTENSION}"])${approval ? ` or their owner's approval of this payment (extensions["${APPROVAL_EXTENSION}"])` : ''}` }, result: null } : null;
     if (mandateFile.type === APPROVAL_EXTENSION) {
@@ -142,7 +145,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       if (!ticket) return { refused: { reason: 'invalid_payload', message: 'an approved payment goes through /prepare with a ticket of the agent\'s own, the one the approval\'s terms name' }, result: null };
       const result = await approval(mandateFile.approval, { payer, payTo: requirements.payTo, asset: requirements.asset, amount: String(requirements.amount), ref: ticket })
         .catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
-      if (result.status === 'verified') return { refused: null, result };
+      if (result.status === 'verified') return { refused: null, result: forSeller(result) };
       const reason = { not_approved: 'approval_rejected', mismatch: 'approval_terms_mismatch', stale: 'approval_stale' }[result.status] ?? 'approval_invalid';
       return { refused: { reason, message: `the owner's approval does not hold: ${result.reason}` }, result: null };
     }
@@ -157,7 +160,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const total = String(spent + BigInt(requirements.amount));
     const result = await mandate(mandateFile, { payer, payTo: requirements.payTo, asset: requirements.asset, amount: String(requirements.amount), ref: ticket, dayTotal: total })
       .catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
-    if (result.status === 'verified') return { refused: null, result: { ...result, day_total: total } };
+    if (result.status === 'verified') return { refused: null, result: { ...forSeller(result), day_total: total } };
     const reason = { revoked: 'mandate_revoked', expired: 'mandate_expired', over_cap: 'mandate_over_cap' }[result.status] ?? 'mandate_invalid';
     return { refused: { reason, message: `the agent's mandate does not hold: ${result.reason}` }, result };
   }
@@ -177,10 +180,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   async function buyerCheck(requirements, payer, buyerFile, mandated = null, proofCheck = buyerProof) {
     const required = requiredBuyerFacts(requirements);
     if (required && !required.length) return null;
-    if (!required) return { refused: { reason: 'invalid_payment_requirements', message: `extra.buyerProof must list facts: ${FACTS.join(', ')}` }, result: null };
+    if (!required) return { refused: { reason: 'invalid_payment_requirements', message: `extra.buyerProof must list facts: ${FACTS_HELP}` }, result: null };
     // An agent with a verified mandate: its owner proved these facts, for the registry that issued the mandate.
-    if (!buyerFile && mandated?.status === 'verified' && required.every((f) => (mandated.facts || []).includes(f))) {
-      return { refused: null, result: { status: 'verified', via: mandated.via === 'approval' ? 'approval' : 'mandate', account: payer, owner: mandated.owner, facts: mandated.facts, required } };
+    if (!buyerFile && mandated?.status === 'verified' && !notShown(mandated.facts, required).length) {
+      return { refused: null, result: { status: 'verified', via: mandated.via === 'approval' ? 'approval' : 'mandate', account: payer, owner: mandated.owner, facts: factsToTell(mandated.facts, required), required } };
     }
     if (!proofCheck) return { refused: { reason: 'buyer_proof_unsupported', message: 'this facilitator does not check buyer proofs' }, result: null };
     // A check that threw did not finish: like a node that did not answer, that is neither a valid nor an invalid proof.
@@ -558,10 +561,10 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       }
       if (crossBuyerProof && req.method === 'POST' && path === '/buyer-proof/check') {
         const b = await readBody(req);
-        const facts = b?.facts ?? [];
-        if (!Array.isArray(facts) || !facts.every((f) => FACTS.includes(f))) return json(res, 400, { error: `facts: a list of ${FACTS.join(', ')}` }, OPEN);
+        const facts = askedFacts(b?.facts ?? []);
+        if (!facts) return json(res, 400, { error: `facts: a list of ${FACTS_HELP}` }, OPEN);
         if (b?.binding !== undefined && b.binding !== 'payer-key' && b.binding !== 'origin+payer') return json(res, 400, { error: "binding: 'payer-key' (CIS-8: the facts' holder controls the paying address) or 'origin+payer'" }, OPEN);
-        const r = await crossBuyerProof(b?.origin, b?.proof ?? null, b?.payer, [...new Set(facts)].sort(), b?.binding === 'payer-key' ? { needBinding: 'payer-key' } : {}).catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
+        const r = await crossBuyerProof(b?.origin, b?.proof ?? null, b?.payer, facts, b?.binding === 'payer-key' ? { needBinding: 'payer-key' } : {}).catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
         return json(res, 200, { ...r, network }, OPEN);
       }
       if (sponsorFirst && req.method === 'POST' && path === '/prepare') {

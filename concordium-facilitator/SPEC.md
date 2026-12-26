@@ -140,8 +140,29 @@ else about them. It lists the facts in its requirements:
 (`adult`, `eu-residence`, `eu-nationality`, `id-document-valid`, `outside-embargo`; `{ "facts": [...] }` is accepted too.
 `outside-embargo`: neither a national nor a resident of Cuba, Iran or North Korea, the countries under a comprehensive
 US embargo (OFAC), proven with two non-membership statements, `nationality` and `countryOfResidence` not in
-`["CU", "IR", "KP"]`; a longer set still counts. Nothing about the country itself is revealed.) The agent's
-owner makes the proof once in their own wallet (https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer), for
+`["CU", "IR", "KP"]`. Nothing about the country itself is revealed.)
+
+A seller with a list of its own asks for a buyer who lives in one of those countries:
+
+```json
+"extra": { "feePayer": "<this facilitator>", "buyerProof": ["adult", { "residenceIn": ["AT", "CZ", "DE"] }] }
+```
+
+1 to 100 two-letter country codes (ISO 3166-1, so GB and not UK). The wallet proves with one set-membership statement
+about `countryOfResidence`, the country in the owner's verified identity (not where they are at the moment), that it is on
+the list; not which one it is, so a list of one country does reveal it. In answers the fact reads
+`residence-in:AT,CZ,DE` (sorted). A proof for a shorter list shows it too (every country on it is on the asked list), and
+`eu-residence` shows a list with all 27 EU countries on it; the answer still names only the list this seller asked for.
+The buyer sends this proof with every payment (to `/prepare`, and in the payment payload): a remembered proof is
+never used for a list of countries, so where somebody lives is only told to whom they show it. A wallet proves one
+thing about the country of residence, so `residenceIn` can't be asked twice or next to `eu-residence` or
+`outside-embargo`. Anything the facilitator can't read in `extra.buyerProof` (an unknown country, another key next to
+`facts`) is refused with `invalid_payment_requirements`: a requirement is never skipped. `/prepare`, `/verify` and
+`/settle` all check it, `/prepare` before anything is signed. The seller passes the same requirements to `/settle` as in its 402: a buyer
+can send `/prepare` requirements without the list, and `/settle` then refuses that payment.
+
+The agent's owner makes the proof once in their own wallet
+(https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer, with `&residence=AT,CZ,DE` for a list of countries), for
 the challenge `sha256("concordium-x402-buyer-proof:v1|<network>|<account>")`, tied to the account the agent pays from:
 
 ```json

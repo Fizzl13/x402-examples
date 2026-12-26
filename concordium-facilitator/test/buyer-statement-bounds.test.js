@@ -61,11 +61,13 @@ test('strict sets: exactly the 27 EU member states, exactly CU, IR, KP (order an
   const d = at('20261218');
   assert.deepEqual(factsOf([inSet('countryOfResidence', EU)], d, strict), ['eu-residence']);
   assert.deepEqual(factsOf([inSet('nationality', EU.map((c) => c.toLowerCase()).reverse())], d, strict), ['eu-nationality']);
-  assert.deepEqual(factsOf([inSet('countryOfResidence', ['NL'])], d, strict), [], 'a set of one discloses the country');
+  assert.deepEqual(factsOf([inSet('countryOfResidence', ['NL'])], d, strict), ['residence-in:NL'], 'another set is a fact of its own, never the EU one');
   assert.deepEqual(factsOf([inSet('countryOfResidence', ['NL'])], d), ['eu-residence'], 'a seller\'s own proof may narrow');
-  assert.deepEqual(factsOf([inSet('countryOfResidence', [...EU, 'NO'])], d, strict), []);
+  assert.deepEqual(factsOf([inSet('countryOfResidence', [...EU, 'NO'])], d, strict), [`residence-in:${[...EU, 'NO'].sort()}`]);
   assert.deepEqual(factsOf([inSet('countryOfResidence', [...EU.slice(1), 'AT'])], d, strict), ['eu-residence'], 'a duplicate-free reorder');
-  assert.deepEqual(factsOf([inSet('countryOfResidence', [...EU.slice(1), 'NL'])], d, strict), [], 'a duplicate in place of a member');
+  assert.deepEqual(factsOf([inSet('countryOfResidence', [...EU.slice(1), 'NL'])], d, strict), [`residence-in:${EU.slice(1).sort()}`], 'a duplicate in place of a member');
+  assert.deepEqual(factsOf([inSet('nationality', ['NL'])], d, strict), []);
+  assert.deepEqual(factsOf([inSet('countryOfResidence', ['NL', 'EU'])], d, strict), [], 'EU is no country');
   const S = ['CU', 'IR', 'KP'];
   assert.deepEqual(factsOf([notIn('nationality', S), notIn('countryOfResidence', ['kp', 'cu', 'ir'])], d, strict), ['outside-embargo']);
   assert.deepEqual(factsOf([notIn('nationality', [...S, 'RU']), notIn('countryOfResidence', S)], d, strict), [], 'a longer list');
