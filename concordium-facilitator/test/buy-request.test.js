@@ -3,19 +3,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { AccountAddress, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
-import { DEMO, PREPARE, buyRequest, outcomeOf, payPrepared, purchase, shown, whyNotPay } from '../scripts/buy-request.js';
+import { DEMO, MAX_HEADER, PREPARE, buyRequest, outcomeOf, payPrepared, purchase, shown, whyNotPay } from '../scripts/buy-request.js';
 import { checkReceipt } from '../src/receipt.js';
 import { transferOf } from '../src/scheme.js';
 import { memoText, preparePayment, verifySubmitted } from '../src/sponsor-first.js';
 
 test('without inputs: a GET on the demo seller, at most 1 CCD', () => {
-  assert.deepEqual(buyRequest({}), { url: DEMO, init: {}, maxAmount: 1_000_000n, prepare: false });
-  assert.deepEqual(buyRequest({ DEMO_URL: ' ', BUY_BODY: '', MAX_AMOUNT: '' }), buyRequest({}));
+  assert.deepEqual(buyRequest({}), { url: DEMO, init: {}, maxAmount: 1_000_000n, prepare: false, proof: null });
+  assert.deepEqual(buyRequest({ DEMO_URL: ' ', BUY_BODY: '', MAX_AMOUNT: '', BUY_PROOF: ' ' }), buyRequest({}));
 });
 
 test('with a body: a POST with exactly that JSON, and the amount allowed by hand', () => {
   const r = buyRequest({ DEMO_URL: 'https://game.example/enter', BUY_BODY: ' {"tournamentId":"T-1"} ', MAX_AMOUNT: '10000000' });
-  assert.deepEqual(r, { url: 'https://game.example/enter', init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"tournamentId":"T-1"}' }, maxAmount: 10_000_000n, prepare: false });
+  assert.deepEqual(r, { url: 'https://game.example/enter', init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"tournamentId":"T-1"}' }, maxAmount: 10_000_000n, prepare: false, proof: null });
 });
 
 test('inputs that make no sense are refused', () => {
@@ -145,6 +145,59 @@ test('route prepare in a purchase: one transfer, and the retry sends the very sa
   assert.equal(w.asked[0].body.resource, URL_);
   assert.equal(s.calls[1].headers['payment-signature'], s.calls[2].headers['payment-signature']);
   assert.equal(sale.again.status, 200);
+});
+
+test('a buyer proof goes to /prepare and into every payment; without one neither names an extension', async () => {
+  const PROOF = { type: 'concordium-x402-buyer-proof', version: 1, network: 'testnet', account: BUYER, proves: ['adult', 'residence-in:AT,CZ'], presentation: { proof: 'x' } };
+  const { proof } = buyRequest({ BUY_PROOF: ` ${JSON.stringify(PROOF)} ` });
+  assert.deepEqual(proof, PROOF);
+  const extensions = { 'concordium-buyer-proof': PROOF };
+  for (const given of [proof, null]) for (const prepaid of [true, false]) {
+    const w = prepareWorld();
+    const s = shop({ extra: { feePayer: SPONSOR, prepare: PREPARE } });
+    const sign = async (req, resource) => (await payPrepared({ ...req, payTo: SELLER }, { resource, payer: BUYER, proof: given, send: w.send, fetchImpl: w.fetchImpl })).payload;
+    await purchase(ENTRY.url, { ...ENTRY, proof: given, repeat: true }, { ...s.deps, prepaid, sign });
+    assert.deepEqual(w.asked.map((a) => a.body.extensions), [given ? extensions : undefined]);
+    const sent = s.calls.slice(1).map((c) => JSON.parse(Buffer.from(c.headers['payment-signature'], 'base64').toString()).extensions);
+    assert.deepEqual(sent, given ? [extensions, extensions] : [undefined, undefined]);
+  }
+});
+
+test('route prepare: a payment too long for one header is not made; the length is that of the real payment', async () => {
+  const lineOf = (c) => 'payment-signature: '.length + c.headers['payment-signature'].length;
+  const buy = async (pad, prepaid = true) => {
+    const w = prepareWorld();
+    const s = shop({ extra: { feePayer: SPONSOR, prepare: PREPARE } });
+    const proof = { presentation: 'x'.repeat(pad) };
+    const sign = async (req, resource) => (await payPrepared({ ...req, payTo: SELLER }, { resource, payer: BUYER, proof, send: w.send, fetchImpl: w.fetchImpl })).payload;
+    const error = await purchase(ENTRY.url, { ...ENTRY, proof }, { ...s.deps, prepaid, sign }).then(() => null, (e) => e.message);
+    return { error, asked: w.asked.length, sent: w.sent.length, line: s.calls[1] ? lineOf(s.calls[1]) : null };
+  };
+  const { line } = await buy(3000);
+  // Base64 grows by 4 characters for 3 more: the longest that fits, and one step more.
+  const pad = 3000 + Math.floor((MAX_HEADER - line) / 4) * 3;
+  const fits = await buy(pad);
+  assert.deepEqual([fits.error, fits.sent], [null, 1]);
+  assert.ok(fits.line <= MAX_HEADER && fits.line > MAX_HEADER - 4, String(fits.line));
+  const over = await buy(pad + 3);
+  assert.match(over.error, /header of 819[1-4] characters.*nothing was signed/);
+  assert.deepEqual([over.asked, over.sent], [0, 0]);
+  assert.equal((await buy(pad + 3, false)).error, null, 'route sign: nothing moves before the seller answers');
+});
+
+test('a file that is no testnet buyer proof is refused before anything is asked', () => {
+  const good = { type: 'concordium-x402-buyer-proof', network: 'testnet', account: BUYER, presentation: {} };
+  assert.deepEqual(buyRequest({ BUY_PROOF: JSON.stringify(good) }).proof, good);
+  assert.throws(() => buyRequest({ BUY_PROOF: '{' }), /BUY_PROOF is not JSON/);
+  for (const bad of [null, 'text', [], {}, { ...good, type: 'concordium-x402-seller-proof' }, { ...good, account: 7 }, { ...good, presentation: undefined }]) assert.throws(() => buyRequest({ BUY_PROOF: JSON.stringify(bad) }), /not a buyer proof file/);
+  assert.throws(() => buyRequest({ BUY_PROOF: JSON.stringify({ ...good, network: 'mainnet' }) }), /not a proof for Concordium testnet/);
+});
+
+test('route prepare: a refused proof is told in full, and nothing is signed', async () => {
+  const why = `this seller sells only to buyers who prove adult, residence-in:AT,CZ,DE,DK,ES,GB,IE,LU,RO,SE: ${'the proof does not show it '.repeat(6)}THE END`;
+  const send = async () => { throw new Error('sent'); };
+  const fetchImpl = async () => Response.json({ error: 'buyer_proof_invalid', message: why }, { status: 403 });
+  await assert.rejects(payPrepared(offer(), { resource: URL_, payer: BUYER, send, fetchImpl }), (e) => /answered 403: .*buyer_proof_invalid.*THE END.*nothing was signed/.test(e.message) && !e.message.includes('\n'));
 });
 
 test('route prepare: anything but the payment asked is not signed', async () => {

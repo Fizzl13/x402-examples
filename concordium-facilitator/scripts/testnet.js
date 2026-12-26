@@ -11,7 +11,8 @@
 //   node scripts/testnet.js buy    an x402 buyer against one seller (DEMO_URL, default the demo seller): GET, or POST
 //                                  with the JSON in BUY_BODY. Signs nothing above MAX_AMOUNT (default 1 CCD). ROUTE
 //                                  prepare: the facilitator prepares the transfer (/prepare: memo and receipt) and the
-//                                  buyer signs and sends it before it asks the seller again; default sign.
+//                                  buyer signs and sends it before it asks the seller again; default sign. BUY_PROOF:
+//                                  the JSON of a buyer proof for BUYER_ADDRESS, for a seller that asks for one.
 //   node scripts/testnet.js attacks   the attacks a facilitator must refuse, against the deployed one (FACILITATOR_URL,
 //                                  default ccd-facilitator.fizzl.eu): a payment signed with another key, the transfer
 //                                  sent to another account than payTo, less than asked, another asset, an expired one,
@@ -140,7 +141,7 @@ const purchasePrepared = (url, opts) => buyFrom(url, opts, {
   nextNonce: () => node.nextNonce(process.env.BUYER_ADDRESS.trim()),
   sign: async (req, resource) => {
     prepared = await payPrepared(req, {
-      resource, payer: process.env.BUYER_ADDRESS.trim(),
+      resource, payer: process.env.BUYER_ADDRESS.trim(), proof: opts.proof,
       send: async (json) => {
         const hash = await node.send(Transaction.finalize(await Transaction.sign(Transaction.signableFromJSON(json), buildBasicAccountSigner(process.env.BUYER_KEY.trim()))));
         console.log(`     prepared payment sent: https://ccdexplorer.io/testnet/transaction/${hash}`);
@@ -156,9 +157,10 @@ const purchasePrepared = (url, opts) => buyFrom(url, opts, {
 async function buy() {
   const missing = ['BUYER_ADDRESS', 'BUYER_KEY'].filter((k) => !process.env[k]?.trim());
   if (missing.length) return fail(`set ${missing.join(', ')} (repository secrets)`);
-  const { url, init, maxAmount, prepare } = buyRequest(process.env);
+  const { url, init, maxAmount, prepare, proof } = buyRequest(process.env);
+  if (proof && proof.account !== process.env.BUYER_ADDRESS.trim()) return fail(`the buyer proof is for ${shown(proof.account.slice(0, 8))}…, not for the account that pays (${process.env.BUYER_ADDRESS.trim().slice(0, 8)}…): nothing was asked or signed`);
   let sold;
-  try { sold = await (prepare ? purchasePrepared : purchase)(url, { init, maxAmount, repeat: Boolean(init.body) }); } catch (err) {
+  try { sold = await (prepare ? purchasePrepared : purchase)(url, { init, maxAmount, proof, repeat: Boolean(init.body) }); } catch (err) {
     if (prepared) await checkPrepared(null);
     throw err;
   }

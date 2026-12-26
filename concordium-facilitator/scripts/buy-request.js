@@ -8,9 +8,22 @@ import { memoText } from '../src/sponsor-first.js';
 // its run when it is loaded, so this can be tested offline (test/buy-request.test.js).
 export const DEMO = 'https://ccd-facilitator.fizzl.eu/demo/paid';
 export const PREPARE = 'https://ccd-facilitator.fizzl.eu/prepare'; // the only address asked to prepare a payment
+export const MAX_HEADER = 8190; // characters in one header line, name included: what Apache takes by default (nginx: 8 kB)
 export const MAX_AMOUNT = 1_000_000n; // in the asset's smallest unit: 1 CCD
 
-// The seller's address, the request (POST with a JSON body when one is given, else GET) and the most it may cost.
+// The buyer proof file its owner made at x402 Doctor's /concordium-proof.html?role=buyer, as JSON text, or null when none is
+// given. Only its shape is looked at here: the facilitator checks the proof itself, before it prepares or sponsors anything.
+export function buyerProofOf(text) {
+  if (!text?.trim()) return null;
+  let p;
+  try { p = JSON.parse(text); } catch { throw new Error('BUY_PROOF is not JSON'); }
+  if (p?.type !== 'concordium-x402-buyer-proof' || typeof p.account !== 'string' || !p.presentation) throw new Error('BUY_PROOF is not a buyer proof file (made at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer)');
+  if (p.network !== 'testnet') throw new Error('BUY_PROOF is not a proof for Concordium testnet');
+  return p;
+}
+
+// The seller's address, the request (POST with a JSON body when one is given, else GET), the most it may cost and the
+// buyer proof to send along.
 export function buyRequest(env, demo = DEMO) {
   const url = env.DEMO_URL?.trim() || demo;
   if (new URL(url).protocol !== 'https:') throw new Error('the seller\'s address must be https');
@@ -24,7 +37,7 @@ export function buyRequest(env, demo = DEMO) {
   if (!/^[0-9]{1,18}$/.test(max)) throw new Error('MAX_AMOUNT must be a whole number, in the asset\'s smallest unit');
   const route = env.ROUTE?.trim() || 'sign';
   if (!['sign', 'prepare'].includes(route)) throw new Error('ROUTE is sign or prepare');
-  return { url, init: body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body } : {}, maxAmount: BigInt(max), prepare: route === 'prepare' };
+  return { url, init: body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body } : {}, maxAmount: BigInt(max), prepare: route === 'prepare', proof: buyerProofOf(env.BUY_PROOF) };
 }
 
 // Why this option is not paid, or null. Asked before anything is signed.
@@ -55,13 +68,14 @@ const lateExpiry = (transaction) => (Number(Transaction.signableFromJSON(transac
 
 // Route "prepare" (src/sponsor-first.js): the facilitator builds and sponsors the CCD transfer, with the memo that commits
 // to a receipt; the buyer checks that it is exactly the payment asked, signs it and sends it itself (`send` returns the
-// hash once it is final). The money moves before the seller answers. Returns the payment's payload and its receipt.
-export async function payPrepared(req, { resource, payer, send, fetchImpl = fetch }) {
+// hash once it is final). The money moves before the seller answers. A buyer proof goes along here as well as in the
+// payment, so a seller's question (extra.buyerProof) is answered first. Returns the payment's payload and its receipt.
+export async function payPrepared(req, { resource, payer, send, proof = null, fetchImpl = fetch }) {
   if (req.asset !== 'CCD') throw new Error('this buyer pays a prepared payment in CCD only (nothing was signed)');
   if (req.extra?.prepare !== PREPARE) throw new Error(`the 402's extra.prepare is not ${PREPARE} (nothing was signed)`);
-  const r = await fetchImpl(PREPARE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: req, sender: payer, resource }), signal: AbortSignal.timeout(60_000) });
+  const r = await fetchImpl(PREPARE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: req, sender: payer, resource, ...(proof ? { extensions: { [BUYER_PROOF_EXTENSION]: proof } } : {}) }), signal: AbortSignal.timeout(60_000) });
   const p = await r.json().catch(() => ({}));
-  if (r.status !== 200) throw new Error(`/prepare answered ${r.status}: ${shown(p, 300)} (nothing was signed)`);
+  if (r.status !== 200) throw new Error(`/prepare answered ${r.status}: ${shown(p.message ? { error: p.error, message: String(p.message).match(/.{1,110}/g) } : p, 800)} (nothing was signed)`);
   const receipt = receiptOf({ ...req, resource, ticket: p.ticket });
   if (receipt.resource !== resource) throw new Error('the 402 names no resource a receipt can hold (nothing was signed)');
   const wrong = preparedProblem(p.transaction, req, { payer }) ?? receiptProblem(receipt) ?? lateExpiry(p.transaction) ?? (memoOf(p.transaction) === receiptMemo(receipt) ? null : 'its memo is not the receipt of this purchase');
@@ -88,7 +102,14 @@ export async function purchase(url, { proof = null, id = null, repeat = false, i
   const no = whyNotPay(req, maxAmount);
   if (no) throw new Error(no);
   const headerOf = (payload) => Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
-  const header = headerOf(await sign(req, required.resource?.url ?? url));
+  const resource = required.resource?.url ?? url;
+  // Route prepare moves the money first, and a server turns a header line that is too long away before the seller sees it
+  // (a proof for ten countries makes one of about 7,900). So it is measured with a payment of the same length before.
+  if (prepaid) {
+    const line = `payment-signature: ${headerOf({ submittedTransaction: { hash: '0'.repeat(64), ticket: '0'.repeat(32), resource } })}`.length;
+    if (line > MAX_HEADER) throw new Error(`the payment would be a header of ${line} characters, and many servers take at most ${MAX_HEADER} (nothing was signed)`);
+  }
+  const header = headerOf(await sign(req, resource));
   const send = (h = header) => fetchImpl(url, { ...init, headers: { ...init.headers, 'payment-signature': h }, signal: AbortSignal.timeout(150_000) });
   // With an id (/demo/paid-dropped): the first answer is lost on purpose; the same request again, two seconds later or
   // more, must bring it.
@@ -112,7 +133,7 @@ export async function purchase(url, { proof = null, id = null, repeat = false, i
   let resigned = null;
   if (id && paid.status === 200) {
     const before = await nextNonce();
-    const r = await send(headerOf(await sign(req, required.resource?.url ?? url))).then(async (a) => ({ status: a.status, error: (await a.json().catch(() => ({}))).error }), (e) => ({ status: 0, error: `no answer (${e.cause?.code ?? e.message})` }));
+    const r = await send(headerOf(await sign(req, resource))).then(async (a) => ({ status: a.status, error: (await a.json().catch(() => ({}))).error }), (e) => ({ status: 0, error: `no answer (${e.cause?.code ?? e.message})` }));
     await new Promise((resolve) => setTimeout(resolve, waitMs));
     resigned = { ...r, settled: (await nextNonce()) !== before };
   }
