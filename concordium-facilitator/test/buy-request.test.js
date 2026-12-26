@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { AccountAddress, Transaction, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { DEMO, MAX_HEADER, PREPARE, buyRequest, outcomeOf, payPrepared, purchase, shown, whyNotPay } from '../scripts/buy-request.js';
 import { checkReceipt } from '../src/receipt.js';
@@ -185,6 +188,15 @@ test('route prepare: a payment too long for one header is not made; the length i
   assert.equal((await buy(pad + 3, false)).error, null, 'route sign: nothing moves before the seller answers');
 });
 
+test('every script in scripts/ loads, and buy stops at a proof for another account before it asks anything', () => {
+  const dir = fileURLToPath(new URL('../scripts/', import.meta.url));
+  for (const f of readdirSync(dir).filter((x) => /\.m?js$/.test(x))) assert.equal(spawnSync(process.execPath, ['--check', dir + f]).status, 0, f);
+  const proof = { type: 'concordium-x402-buyer-proof', network: 'testnet', account: OTHER, presentation: {} };
+  const run = spawnSync(process.execPath, [`${dir}testnet.js`, 'buy'], { encoding: 'utf8', timeout: 20_000, env: { PATH: process.env.PATH, CONCORDIUM_NODE: '127.0.0.1', DEMO_URL: 'https://127.0.0.1:4321/', BUYER_ADDRESS: BUYER, BUYER_KEY: '00', BUY_PROOF: JSON.stringify(proof) } });
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /the buyer proof is for .*not for the account that pays .*nothing was asked or signed/);
+});
+
 test('a file that is no testnet buyer proof is refused before anything is asked', () => {
   const good = { type: 'concordium-x402-buyer-proof', network: 'testnet', account: BUYER, presentation: {} };
   assert.deepEqual(buyRequest({ BUY_PROOF: JSON.stringify(good) }).proof, good);
@@ -193,11 +205,13 @@ test('a file that is no testnet buyer proof is refused before anything is asked'
   assert.throws(() => buyRequest({ BUY_PROOF: JSON.stringify({ ...good, network: 'mainnet' }) }), /not a proof for Concordium testnet/);
 });
 
-test('route prepare: a refused proof is told in full, and nothing is signed', async () => {
-  const why = `this seller sells only to buyers who prove adult, residence-in:AT,CZ,DE,DK,ES,GB,IE,LU,RO,SE: ${'the proof does not show it '.repeat(6)}THE END`;
+test('route prepare: the reason of a refusal is told, without the query of a link in it, and nothing is signed', async () => {
+  const why = `this seller sells only to buyers who prove adult, residence-in:AT,CZ,DE,DK,ES,GB,IE,LU,RO,SE: ${'the proof does not show it '.repeat(6)}see https://game.example/a/rather/long/way/to/say/it?ticket=SECRET THE END`;
   const send = async () => { throw new Error('sent'); };
   const fetchImpl = async () => Response.json({ error: 'buyer_proof_invalid', message: why }, { status: 403 });
-  await assert.rejects(payPrepared(offer(), { resource: URL_, payer: BUYER, send, fetchImpl }), (e) => /answered 403: .*buyer_proof_invalid.*THE END.*nothing was signed/.test(e.message) && !e.message.includes('\n'));
+  await assert.rejects(payPrepared(offer(), { resource: URL_, payer: BUYER, send, fetchImpl }), (e) => /answered 403: .*buyer_proof_invalid.*THE END.*nothing was signed/.test(e.message) && !e.message.includes('SECRET'));
+  const none = async () => new Response('null', { status: 502 });
+  await assert.rejects(payPrepared(offer(), { resource: URL_, payer: BUYER, send, fetchImpl: none }), /answered 502: null \(nothing was signed\)/);
 });
 
 test('route prepare: anything but the payment asked is not signed', async () => {

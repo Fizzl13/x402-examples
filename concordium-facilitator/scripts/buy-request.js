@@ -75,7 +75,8 @@ export async function payPrepared(req, { resource, payer, send, proof = null, fe
   if (req.extra?.prepare !== PREPARE) throw new Error(`the 402's extra.prepare is not ${PREPARE} (nothing was signed)`);
   const r = await fetchImpl(PREPARE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paymentRequirements: req, sender: payer, resource, ...(proof ? { extensions: { [BUYER_PROOF_EXTENSION]: proof } } : {}) }), signal: AbortSignal.timeout(60_000) });
   const p = await r.json().catch(() => ({}));
-  if (r.status !== 200) throw new Error(`/prepare answered ${r.status}: ${shown(p.message ? { error: p.error, message: String(p.message).match(/.{1,110}/g) } : p, 800)} (nothing was signed)`);
+  // The reason in pieces of a few words: shown() leaves out a long text, and a cut inside a link would show its query.
+  if (r.status !== 200) throw new Error(`/prepare answered ${r.status}: ${shown(p?.message ? { error: p.error, message: String(p.message).match(/\S+(?:\s+\S+){0,7}/g) } : p, 800)} (nothing was signed)`);
   const receipt = receiptOf({ ...req, resource, ticket: p.ticket });
   if (receipt.resource !== resource) throw new Error('the 402 names no resource a receipt can hold (nothing was signed)');
   const wrong = preparedProblem(p.transaction, req, { payer }) ?? receiptProblem(receipt) ?? lateExpiry(p.transaction) ?? (memoOf(p.transaction) === receiptMemo(receipt) ? null : 'its memo is not the receipt of this purchase');
@@ -104,7 +105,7 @@ export async function purchase(url, { proof = null, id = null, repeat = false, i
   const headerOf = (payload) => Buffer.from(JSON.stringify({ x402Version: 2, resource: required.resource, accepted: req, payload, ...(proof || id ? { extensions: { ...(proof ? { [BUYER_PROOF_EXTENSION]: proof } : {}), ...(id ? { 'payment-identifier': { info: { required: true, id } } } : {}) } } : {}) })).toString('base64');
   const resource = required.resource?.url ?? url;
   // Route prepare moves the money first, and a server turns a header line that is too long away before the seller sees it
-  // (a proof for ten countries makes one of about 7,900). So it is measured with a payment of the same length before.
+  // (a proof for ten countries for a seller with a 60-character address makes one of about 7,900). So it is measured with a payment of the same length before.
   if (prepaid) {
     const line = `payment-signature: ${headerOf({ submittedTransaction: { hash: '0'.repeat(64), ticket: '0'.repeat(32), resource } })}`.length;
     if (line > MAX_HEADER) throw new Error(`the payment would be a header of ${line} characters, and many servers take at most ${MAX_HEADER} (nothing was signed)`);
