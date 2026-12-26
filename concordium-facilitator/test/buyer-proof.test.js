@@ -256,7 +256,9 @@ test('/demo/adult-verifier-down does not exist on mainnet', async () => {
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     assert.equal((await fetch(`${base}/demo/adult-verifier-down`)).status, 404);
-    assert.equal((await fetch(`${base}/demo/adult`)).status, 402, 'the normal demo is unaffected');
+    const normal = await fetch(`${base}/demo/adult`);
+    assert.equal(normal.status, 402, 'the normal demo is unaffected');
+    assert.equal((JSON.stringify(await normal.json()).match(/role=buyer&network=mainnet"/g) ?? []).length, 2, 'both places say where to make a mainnet proof');
   } finally { await new Promise((r) => server.close(r)); }
 });
 

@@ -222,7 +222,7 @@ export const buyerChallengeFor = (network, account) => crypto.createHash('sha256
 // own network only.
 export const buyerProofPage = (network) => `https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer${NETWORK_NAME[network] === 'mainnet' ? '&network=mainnet' : ''}`;
 // The same, with the seller's list of countries filled in.
-export const makeProofAt = (required = [], base = buyerProofPage()) => {
+export const makeProofAt = (required, base) => {
   const f = required.find(isResidence);
   return f ? `${base}&residence=${residenceSet(f).join(',')}` : base;
 };

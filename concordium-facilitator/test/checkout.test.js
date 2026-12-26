@@ -291,6 +291,19 @@ test('the till: its page, and /checkout/status says "paid" only once a payment t
   assert.equal((await call(`/checkout/status?id=${id.slice(0, -2)}xx`)).status, 404);
 });
 
+test('the 402 of a pay link says where to make a proof for its own network', async () => {
+  for (const [network, page] of [[TESTNET, 'role=buyer"'], [MAINNET, 'role=buyer&network=mainnet"']]) {
+    const handle = createCheckoutRoutes({ settle: async () => ({}), network, sponsor: SELLER.replace('3HF', '4nk'), node: { accountInfo: async () => ({}) }, secret: SECRET, publicUrl: 'https://pay.example', rate: fixedRate(400_000_000) });
+    const path = `/c/${signCheckout(SECRET, network, normalise({ title: 'Wine', payTo: SELLER, price: '1', facts: ['adult'] }))}`;
+    const res = await new Promise((resolve) => {
+      const r = { writeHead(s) { this.status = s; }, end(b) { this.body = String(b ?? ''); resolve(this); } };
+      handle({ method: 'GET', url: path, headers: { accept: 'application/json', host: 'x' } }, r, path);
+    });
+    assert.equal(res.status, 402);
+    assert.equal(res.body.split(page).length - 1, 2, network);
+  }
+});
+
 test('Fizzl Pay tried with CCD: the page on mainnet, with the sponsor and Fizzl Pay\'s address; none on testnet', async () => {
   const routes = (network) => createCheckoutRoutes({ settle: async () => ({}), network, sponsor: SELLER.replace('3HF', '4nk'), node: { accountInfo: async () => ({}) }, secret: SECRET, walletConnect: '0123456789abcdef0123456789abcdef', rate: fixedRate(400_000_000) });
   const call = (handle, url) => new Promise((resolve) => {
