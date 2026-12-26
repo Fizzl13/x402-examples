@@ -139,7 +139,8 @@ import { buildPayment } from './src/scheme.js';
 const payload = await buildPayment({ requirements, sender, nonce, signer }); // { signedTransaction }; signer: buildBasicAccountSigner(key)
 // PAYMENT-SIGNATURE: base64 of { x402Version: 2, accepted: requirements, payload }
 // A seller that asks for a buyer proof (extra.buyerProof): add extensions: { "concordium-buyer-proof": <the proof file> },
-// made once by the owner at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer for the account the agent pays from.
+// made once by the owner at https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer (on mainnet with
+// &network=mainnet) for the account the agent pays from.
 ```
 
 ## Status

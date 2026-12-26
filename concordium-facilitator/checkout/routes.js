@@ -9,7 +9,7 @@
 // The pay page pays with the sponsor-first flow (POST /prepare, the wallet sends the transaction the sponsor signed)
 // and then asks /c/<id> again with the payment, like any x402 client. Nothing is stored.
 import fs from 'node:fs';
-import { buyerChallengeFor, buyerRequirementsInfo, paymentError, BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION } from '../src/proof.js';
+import { buyerChallengeFor, buyerProofPage, buyerRequirementsInfo, paymentError, BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION } from '../src/proof.js';
 import { authorizationOf } from '../src/approval.js';
 import { sponsoredPayment, WALLET_PROXY } from '../src/history.js';
 import { createRouteLimits, tooMany } from '../src/limits.js';
@@ -139,8 +139,8 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     if (!d.requirements) return send(res, 503, { error: 'no_rate', message: 'the CCD/euro rate could not be read from the chain just now; try again in a minute' });
     const resource = { url: d.url, description: `${d.c.title} (Fizzl Checkout, ${d.price}${d.c.facts.length ? `; buyer proves: ${d.c.facts.map((f) => FACT_WORDS[f]).join(', ')}` : ''})`, mimeType: 'application/json' };
     const extensions = d.c.facts.length ? {
-      [BUYER_REQUIREMENTS_EXTENSION]: { info: buyerRequirementsInfo({ facts: d.c.facts, network, make: 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer' }) },
-      [BUYER_PROOF_EXTENSION]: { info: { facts: d.c.facts, challenge: 'sha256("concordium-x402-buyer-proof:v1|<network>|<the account you pay from>")', make: 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer' } },
+      [BUYER_REQUIREMENTS_EXTENSION]: { info: buyerRequirementsInfo({ facts: d.c.facts, network, make: buyerProofPage(network) }) },
+      [BUYER_PROOF_EXTENSION]: { info: { facts: d.c.facts, challenge: 'sha256("concordium-x402-buyer-proof:v1|<network>|<the account you pay from>")', make: buyerProofPage(network) } },
     } : undefined;
     const required = (error, requirements = d.requirements) => {
       const body = { x402Version: 2, error, resource, accepts: [requirements], ...(extensions ? { extensions } : {}) };

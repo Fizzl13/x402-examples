@@ -162,7 +162,8 @@ thing about the country of residence, so `residenceIn` can't be asked twice or n
 can send `/prepare` requirements without the list, and `/settle` then refuses that payment.
 
 The agent's owner makes the proof once in their own wallet
-(https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer, with `&residence=AT,CZ,DE` for a list of countries), for
+(https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer, with `&network=mainnet` on mainnet and
+`&residence=AT,CZ,DE` for a list of countries), for
 the challenge `sha256("concordium-x402-buyer-proof:v1|<network>|<account>")`, tied to the account the agent pays from:
 
 ```json
@@ -217,7 +218,8 @@ challenge = sha256("concordium-x402-buyer-proof:v2|<concordium network>|<seller 
 
 The origin is the seller's scheme, host and port, lowercased; the payer network is CAIP-2 (`eip155:8453`,
 `solana:…`); EVM addresses are lowercased, others kept as they are. The owner makes it once per seller and address
-(x402 Doctor's `/concordium-proof.html?role=buyer&pay=other`), and the agent sends it with its payments as
+(x402 Doctor's `/concordium-proof.html?role=buyer&pay=other`, with `&network=mainnet` on mainnet), and the agent sends
+it with its payments as
 `paymentPayload.extensions["concordium-buyer-proof"]`:
 
 ```json

@@ -218,8 +218,11 @@ export const VERIFIER_RETRY_AFTER_SECONDS = 30;
 export const FACTS = ['adult', 'eu-residence', 'eu-nationality', 'id-document-valid', 'outside-embargo'];
 export const buyerChallengeFor = (network, account) => crypto.createHash('sha256').update(`concordium-x402-buyer-proof:v1|${network}|${account}`).digest('hex');
 
-// Where a buyer makes its proof, with the seller's list of countries filled in.
-export const makeProofAt = (required = [], base = 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer') => {
+// The page where a buyer makes its proof. It makes a testnet proof unless its link says mainnet, and a proof counts on its
+// own network only.
+export const buyerProofPage = (network) => `https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer${NETWORK_NAME[network] === 'mainnet' ? '&network=mainnet' : ''}`;
+// The same, with the seller's list of countries filled in.
+export const makeProofAt = (required, base) => {
   const f = required.find(isResidence);
   return f ? `${base}&residence=${residenceSet(f).join(',')}` : base;
 };
@@ -312,10 +315,11 @@ const notShownReason = (absent, told, make) => `the proof does not show ${absent
 // allFacts: the facts as proven, for a check that passes them on to factsToTell itself (an owner's mandate or approval).
 export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWithNode(node, NETWORK_NAME[network], vp), now = () => Date.now(), ttlMs = 10 * 60 * 1000, max = 500, memory = null }) {
   const networkName = NETWORK_NAME[network];
+  const makeAt = (required) => makeProofAt(required, buyerProofPage(network));
   const cache = new Map(); // payer|sha256(presentation) -> { at, result }
   return async function buyerProofOf(given, payer, required = [], { allFacts = false } = {}) {
     const out = (r) => ({ ...r, required });
-    const missing = () => out({ status: 'missing', reason: `send a buyer proof (paymentPayload.extensions["${BUYER_PROOF_EXTENSION}"]) made at ${makeProofAt(required)}` });
+    const missing = () => out({ status: 'missing', reason: `send a buyer proof (paymentPayload.extensions["${BUYER_PROOF_EXTENSION}"]) made at ${makeAt(required)}` });
     const kept = !given && memory && !required.some(isResidence) ? memory.get(payer) : null;
     const file = given ?? kept?.file ?? null;
     if (!file) return missing();
@@ -342,7 +346,7 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
     // A refusal goes to the seller as it is: with allFacts it doesn't say what else the proof shows.
     if (absent.length) {
       const told = allFacts ? null : factsToTell(r.facts, required);
-      return out({ status: 'invalid', reason: notShownReason(absent, told, makeProofAt(required)), ...(told ? { facts: told } : {}) });
+      return out({ status: 'invalid', reason: notShownReason(absent, told, makeAt(required)), ...(told ? { facts: told } : {}) });
     }
     const told = allFacts ? r.facts : factsToTell(r.facts, required);
     if (memory && given) {
@@ -482,7 +486,7 @@ export function createCrossNetworkBuyerCheck({ network, origin, node, verify = (
   return async function crossBuyerProofOf(file, payer, required = [], { needBinding = null } = {}) {
     const out = (r) => ({ ...r, required, ...(needBinding ? { needBinding } : {}) });
     if (!payer || !CAIP2.test(String(payer.network)) || !payer.address) return out({ status: 'invalid', reason: 'give the payer: { network (CAIP-2), address }' });
-    if (!file) return out({ status: 'missing', reason: `send a buyer proof (v2, for ${site} and the address you pay from) made at ${makeProofAt(required, 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer&pay=other')}` });
+    if (!file) return out({ status: 'missing', reason: `send a buyer proof (v2, for ${site} and the address you pay from) made at ${makeProofAt(required, `${buyerProofPage(network)}&pay=other`)}` });
     if (typeof file !== 'object' || file.type !== 'concordium-x402-buyer-proof' || file.version !== 2) return out({ status: 'invalid', reason: 'not a concordium-x402-buyer-proof v2 file' });
     if (file.network !== networkName) return out({ status: 'invalid', reason: `the proof is for ${file.network}, not ${networkName}` });
     if (normalOrigin(file.origin) !== site) return out({ status: 'invalid', reason: `the proof is for another seller (${normalOrigin(file.origin) ?? 'none'}), not ${site}` });
@@ -501,7 +505,7 @@ export function createCrossNetworkBuyerCheck({ network, origin, node, verify = (
     if (r.status !== 'verified') return out(r);
     const absent = notShown(r.facts, required);
     const told = factsToTell(r.facts, required);
-    if (absent.length) return out({ status: 'invalid', reason: notShownReason(absent, told, makeProofAt(required, 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer&pay=other')), facts: told });
+    if (absent.length) return out({ status: 'invalid', reason: notShownReason(absent, told, makeProofAt(required, `${buyerProofPage(network)}&pay=other`)), facts: told });
     const b = await bindingOf(file, payer, address, r.credential);
     if (needBinding === 'payer-key' && b.binding !== 'payer-key') return out({ status: 'invalid', reason: `this seller asks a proof bound to the paying address's key (CIS-8): ${b.key?.reason ?? 'the proof names no key: add payer.key, a key bound to your Concordium account in the CIS-8 registry'}`, facts: told, ...b });
     return out({ status: 'verified', payer: { network: payer.network, address }, facts: told, issuer: r.issuer, credential: r.credential, created: r.created ?? file.created ?? null, ...b });

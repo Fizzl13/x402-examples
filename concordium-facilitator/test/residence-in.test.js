@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { AccountAddress, Web3StatementBuilder, buildBasicAccountSigner } from '@concordium/web-sdk';
-import { BUYER_PROOF_EXTENSION, adultBound, askedFacts, buyerChallengeFor, buyerChallengeV2For, createBuyerProofCheck, createCrossNetworkBuyerCheck, createProofMemory, factsToTell, makeProofAt, notShown, requiredBuyerFacts } from '../src/proof.js';
+import { BUYER_PROOF_EXTENSION, adultBound, askedFacts, buyerChallengeFor, buyerChallengeV2For, buyerProofPage, createBuyerProofCheck, createCrossNetworkBuyerCheck, createProofMemory, factsToTell, makeProofAt, notShown, requiredBuyerFacts } from '../src/proof.js';
 import { createApp } from '../src/app.js';
+import { page as overview } from '../src/page.js';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const NOW = Date.parse('2026-12-26T12:00:00Z');
@@ -91,7 +92,29 @@ test('refused: another list, no list, and a file that only claims it', async () 
   assert.equal((await checker()(fileFor(null, { proves: ['adult', FACT] }), buyer.address, ['adult', FACT])).status, 'invalid');
   const none = await checker()(null, buyer.address, ['adult', FACT]);
   assert.equal(none.status, 'missing');
-  assert.ok(none.reason.includes(makeProofAt([FACT])));
+  assert.ok(none.reason.includes(makeProofAt([FACT], buyerProofPage(TESTNET))));
+});
+
+test('the link to the proof page names the network the proof has to be for', async () => {
+  const MAINNET = 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', page = 'https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer';
+  assert.deepEqual([buyerProofPage(TESTNET), buyerProofPage(MAINNET)], [page, `${page}&network=mainnet`], 'the page itself starts on testnet');
+  for (const network of [TESTNET, MAINNET]) {
+    const on = network === MAINNET ? 'mainnet' : 'testnet', at = buyerProofPage(network);
+    const check = createBuyerProofCheck({ network, node, verify, now: () => NOW });
+    const proof = (countries) => fileFor(countries, { network: on, presentation: presentationOf(buyerChallengeFor(on, buyer.address), statementFor(countries)) });
+    const none = await check(null, buyer.address, ['adult', FACT]), wrong = await check(proof(['NL']), buyer.address, ['adult', FACT]);
+    assert.deepEqual([none.status, wrong.status], ['missing', 'invalid']);
+    for (const r of [none, wrong]) assert.ok(r.reason.includes(`${at}&residence=${LIST}`), r.reason);
+    const cross = await createCrossNetworkBuyerCheck({ network, origin: 'https://shop.example', node, verify, now: () => NOW })(null, { network: 'eip155:8453', address: `0x${'1'.repeat(40)}` }, ['adult']);
+    assert.ok(cross.reason.includes(`${at}&pay=other`), cross.reason);
+    const payer = { network: 'eip155:8453', address: `0x${'1'.repeat(40)}` }, origin = 'https://shop.example';
+    const other = { type: 'concordium-x402-buyer-proof', version: 2, network: on, origin, payer, presentation: presentationOf(buyerChallengeV2For(on, origin, payer.network, payer.address), statementFor(['NL'])) };
+    const elsewhere = await createCrossNetworkBuyerCheck({ network, origin, node, verify, now: () => NOW })(other, payer, [FACT]);
+    assert.ok(elsewhere.reason.includes(`does not show`) && elsewhere.reason.includes(`${at}&pay=other&residence=${LIST}`), elsewhere.reason);
+    const html = overview({ network, sponsor: sponsor.address, buyerProof: true }), links = html.match(/https:\/\/x402-doctor\.fizzl\.eu\/concordium-proof\.html[^"]*/g);
+    assert.deepEqual(links.map((l) => /network=mainnet/.test(l)), links.map(() => on === 'mainnet'), links.join(' '));
+    assert.ok(links.includes(at.replace('&', '&amp;')));
+  }
 });
 
 test('a remembered proof never answers for a list of countries, only for the other facts', async () => {
