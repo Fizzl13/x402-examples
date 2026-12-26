@@ -215,7 +215,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // The limit refusals say in words what the reason code says ("daily limit", "cap", "prepay"), so a wallet that reads
   // the message rather than our codes knows a sponsorship cap was hit, not a broken payment (Agent OS v2.4.0's
   // evaluateFacilitatorCapFallback looks for those words; 8 Dec 2026).
-  const FEE_CREDIT_HELP = () => `free daily sponsorship cap reached for this seller: ${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller prepays the fees: send CCD from the payTo account to the sponsor ${sponsor} as a deposit, and each fee is taken from it. GET /fees?payTo= shows the balance and what it must be for the next payment (needed_ccd).`;
+  const FEE_CREDIT_HELP = (reached = true) => `${reached ? 'free daily sponsorship cap reached for this seller: ' : ''}${feeCredit.freePerDay} sponsored payments a day are free for a seller not on this facilitator's list; after that the seller prepays the fees: send CCD from the payTo account to the sponsor ${sponsor} as a deposit, and each fee is taken from it. GET /fees?payTo= shows the balance and what it must be for the next payment (needed_ccd).`;
   const DAILY_LIMIT_HELP = () => `this facilitator's daily limit of ${dailyLimit} sponsored payments (its sponsorship cap) is reached; it resets at 00:00 UTC`;
   const BUYER_LIMIT_HELP = () => `daily limit per buyer reached: this facilitator sponsors at most ${buyerDailyLimit} payments per buyer account a day (its sponsorship cap); it resets at 00:00 UTC`;
   const feeCharged = (payTo) => feeCredit && !listed(payTo);
@@ -463,7 +463,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         if (listed(payTo)) return json(res, 200, { payTo, listed: true, ok: true, note: 'on this facilitator\'s list: sponsored without fee credit' }, OPEN);
         const s = await feeCredit.standing(payTo).catch(() => null);
         if (!s) return json(res, 503, { error: 'the sponsor\'s history could not be read from the chain just now' }, OPEN);
-        return json(res, 200, { ...s, listed: false, sponsor, how: FEE_CREDIT_HELP() }, OPEN);
+        return json(res, 200, { ...s, listed: false, sponsor, how: FEE_CREDIT_HELP(!s.ok) }, OPEN);
       }
       // Can this payTo be paid in each token here (allow and deny lists, paused)? src/payto.js.
       if (payToCheck && req.method === 'GET' && path === '/payto') {

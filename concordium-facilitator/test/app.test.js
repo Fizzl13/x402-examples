@@ -219,7 +219,11 @@ test('fee credit: a seller not on the list is sponsored while it has credit, ref
     assert.equal(agentOsCap(200, st), 'seller-prepaid-fees');
     assert.equal((await s.call('/verify', await body(req(), 3n))).isValid, true, 'a listed seller needs no credit');
     assert.equal((await s.call(`/fees?payTo=${seller.address}`)).listed, true);
-    assert.equal((await s.call(`/fees?payTo=${other.address}`)).ok, false);
+    const short = await s.call(`/fees?payTo=${other.address}`);
+    assert.equal(short.ok, false);
+    assert.match(short.how, /^free daily sponsorship cap reached for this seller: 3 sponsored payments a day are free/);
+    ok = true;
+    assert.match((await s.call(`/fees?payTo=${other.address}`)).how, /^3 sponsored payments a day are free/, 'no "cap reached" while the next payment is sponsored');
     assert.match(await (await fetch(`${s.base}/`)).text(), /Who pays the fees/);
   } finally { await s.close(); }
 });
