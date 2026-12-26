@@ -5,7 +5,7 @@ import { createJudge, judgePage } from './judge.js';
 import { BADGE_CARD_PATH } from './badge-cards.js';
 import fs from 'node:fs';
 import http from 'node:http';
-import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment } from './scheme.js';
+import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing } from './scheme.js';
 import { page } from './page.js';
 import { siteFile } from './site.js';
 import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, buyerRequirementsInfo, requiredBuyerFacts } from './proof.js';
@@ -296,6 +296,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     if (refused) return no(400, refused, refusalMessage(refused) ?? undefined);
     const info = await node.accountInfo(sender);
     if (!info) return no(400, 'invalid_sender', 'the sender account does not exist');
+    const missing = await payToMissing(requirements, node);
+    if (missing) return no(400, 'invalid_payment_requirements', missing);
     const coSign = coSignRule(requirements, requirements.amount, info);
     if (coSign) return no(400, 'invalid_payload', coSign);
     const id = await sellerIdentity(requirements, typeof body?.resource === 'string' ? body.resource : null);

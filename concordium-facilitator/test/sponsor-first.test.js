@@ -421,3 +421,15 @@ test('a token (PLT) payment carries the same readable line as a CCD one, and sti
   const v = await verifySubmitted({ requirements: r, payload: { submittedTransaction: { hash, ticket: p.ticket, resource } }, sponsor: sponsor.address, node, now: NOW });
   assert.equal(v.isValid, true);
 });
+
+test('/prepare refuses a payTo that is no account on this chain and counts nothing for it', async () => {
+  const node = { ...chain(), accountExists: async (a) => a === seller.address };
+  const s = await serve({ node, dailyLimit: 1 });
+  try {
+    const no = await s.call('/prepare', { paymentRequirements: req({ payTo: other.address }), sender: buyer.address });
+    assert.deepEqual([no.status, no.error, no.transaction], [400, 'invalid_payment_requirements', undefined]);
+    assert.match(no.message, /no account on Concordium/);
+    assert.equal((await s.call('/health')).settled_today, 0);
+    assert.equal((await s.call('/prepare', { paymentRequirements: req(), sender: buyer.address })).status, 200, 'the one payment of the day is still there');
+  } finally { await s.close(); }
+});

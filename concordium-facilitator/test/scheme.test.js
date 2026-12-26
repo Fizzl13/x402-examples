@@ -129,3 +129,22 @@ test('settle: a failed transaction on chain is reported, not settled', async () 
   const s = await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: node({ outcome: { success: false, reason: 'AmountTooLarge' } }), now: NOW });
   assert.deepEqual([s.success, s.errorReason, s.detail, s.transaction], [false, 'transaction_failed', 'AmountTooLarge', 'hash1']);
 });
+
+test('a payTo that is no account on this chain: nothing is signed or sent', async () => {
+  for (const asset of ['CCD', 'EURR']) {
+    const r = req({ asset, ...(asset === 'CCD' ? {} : { extra: { feePayer: sponsor.address, decimals: 6 } }) });
+    const payload = await pay(r);
+    const asked = [];
+    const n = { ...node(), accountExists: async (a) => { asked.push(a); return false; } };
+    const s = await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: n, now: NOW });
+    assert.deepEqual([s.success, s.errorReason, s.transaction, n.sent.length], [false, 'invalid_payment_requirements', '', 0]);
+    assert.match(s.detail, /no account on Concordium Testnet/);
+    assert.deepEqual(asked, [seller.address]);
+    // A node that can't be asked is no "it doesn't exist".
+    const down = { ...node(), accountExists: async () => { throw new Error('could not be asked'); } };
+    await assert.rejects(settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: down, now: NOW }), /could not be asked/);
+    assert.equal(down.sent.length, 0);
+    const there = { ...node(), accountExists: async () => true };
+    assert.equal((await settlePayment({ requirements: r, payload, sponsor: sponsor.address, sponsorSigner: sponsor.signer, node: there, now: NOW })).success, true);
+  }
+});

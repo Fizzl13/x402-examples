@@ -53,3 +53,73 @@ test('payments this process sponsored count before the chain shows them', async 
   const s = await c.standing(SELLER);
   assert.deepEqual([s.balance_ccd, s.ok], ['1', false], 'the third took the 6 CCD reserve');
 });
+
+// The wallet proxy as it answers: newest first, at most `limit` a page, `from` leaves out that id and what is newer.
+const paged = (list, asked = []) => async (url) => {
+  const q = new URL(url).searchParams;
+  asked.push(q.get('from'));
+  const from = q.get('from') === null ? Infinity : Number(q.get('from'));
+  const page = [...list].reverse().filter((t) => t.id < from).slice(0, Number(q.get('limit')));
+  return { ok: true, json: async () => ({ limit: Number(q.get('limit')), count: page.length, transactions: page }) };
+};
+const numbered = (list) => list.map((t, i) => ({ ...t, id: 100 + i }));
+
+test('a deposit counts however many payments ago it was made, and a later read asks only for what is new', async () => {
+  // 40 CCD deposited, then 7 payments the day before: 2 free, 5 charged at 5 CCD. A page holds three transactions.
+  const list = numbered([deposit('2026-11-22T07:00:00Z', '40000000'), ...Array.from({ length: 7 }, (_, i) => pay(`2026-11-23T0${i + 1}:00:00Z`))]);
+  const asked = [];
+  let t = T0;
+  const c = createFeeCredit({ network: MAINNET, sponsor: SPONSOR, fetch: paged(list, asked), freePerDay: 2, now: () => t, limit: 3 });
+  const s = await c.standing(SELLER);
+  assert.deepEqual([s.deposited_ccd, s.charged_ccd, s.balance_ccd], ['40', '25', '15']);
+  assert.deepEqual(asked, [null, '105', '102']);
+  // Three more payments and a deposit: more than one page of news, and nothing older is asked for or counted twice.
+  asked.length = 0;
+  list.push(...[pay('2026-11-24T08:00:00Z'), pay('2026-11-24T09:00:00Z'), pay('2026-11-24T10:00:00Z'), deposit('2026-11-24T11:00:00Z', '10000000')].map((x, i) => ({ ...x, id: 108 + i })));
+  t += 61_000;
+  const later = await c.standing(SELLER);
+  assert.deepEqual([later.deposited_ccd, later.charged_ccd, later.balance_ccd, later.free_left_today], ['50', '30', '20', 0]);
+  assert.deepEqual(asked, [null, '109']);
+  // Nothing new: the same standing.
+  t += 61_000;
+  assert.deepEqual(await c.standing(SELLER), later);
+});
+
+test('a history numbered anew is read again from the start', async () => {
+  let list = numbered([deposit('2026-11-22T07:00:00Z', '20000000'), pay('2026-11-23T08:00:00Z')]);
+  let t = T0;
+  const c = createFeeCredit({ network: MAINNET, sponsor: SPONSOR, fetch: (u) => paged(list)(u), freePerDay: 0, now: () => t, limit: 3 });
+  assert.equal((await c.standing(SELLER)).balance_ccd, '15');
+  list = [...list, pay('2026-11-23T09:00:00Z'), pay('2026-11-23T10:00:00Z')].map((x, i) => ({ ...x, id: 7 + i }));
+  t += 61_000;
+  assert.deepEqual([(await c.standing(SELLER)).deposited_ccd, (await c.standing(SELLER)).balance_ccd], ['20', '5']);
+});
+
+test('a history that can not be read to its end is an error, not a smaller balance', async () => {
+  const list = numbered([deposit('2026-11-22T07:00:00Z', '40000000'), ...Array.from({ length: 7 }, (_, i) => pay(`2026-11-23T0${i + 1}:00:00Z`))]);
+  const make = (fetch, over) => createFeeCredit({ network: MAINNET, sponsor: SPONSOR, fetch, freePerDay: 2, now: () => T0, limit: 3, ...over });
+  await assert.rejects(make(paged(list), { maxPages: 2 }).standing(SELLER), /longer than this reads/);
+  // A proxy that ignores `from` gives the same page for ever.
+  await assert.rejects(make(async () => paged(list)('https://x/?limit=3')).standing(SELLER), /can't be paged/);
+  // The second page fails: no answer from the first page alone, and the next try reads it all.
+  let down = true;
+  const c = make(async (u) => (down && u.includes('from=') ? { ok: false, status: 502 } : paged(list)(u)));
+  await assert.rejects(c.standing(SELLER), /502/);
+  down = false;
+  assert.equal((await c.standing(SELLER)).balance_ccd, '15');
+  // A proxy that hands out smaller pages than asked says so in `limit`.
+  const small = make(async (u) => paged(list)(u.replace('limit=5', 'limit=2')), { limit: 5 });
+  assert.equal((await small.standing(SELLER)).deposited_ccd, '40');
+});
+
+test('the balance must cover the fee as it is now, not a fixed 6 CCD', async () => {
+  const at = (amount, fee) => credit([deposit('2026-11-23T07:00:00Z', amount), pay('2026-11-23T08:00:00Z', fee, BUYER)], { freePerDay: 0 }).standing(SELLER);
+  const short = await at('9000000', '10271537');
+  assert.deepEqual([short.needed_ccd, short.ok], ['10.271537', false]);
+  assert.equal((await at('10271537', '10271537')).ok, true);
+  assert.equal((await at('6000000', '3000000')).needed_ccd, '6', 'never less than 6');
+  // Old high fees are forgotten after 20 payments, and a sponsored transaction that is no payment doesn't count.
+  const days = (n, fee) => Array.from({ length: n }, (_, i) => pay(`2026-11-2${1 + Math.floor(i / 10)}T0${i % 10}:00:00Z`, fee, BUYER));
+  const old = await credit([pay('2026-11-20T08:00:00Z', '30000000', BUYER), ...days(20, '8000000'), { blockTime: sec('2026-11-23T08:00:00Z'), sponsor: { sponsor: SPONSOR, cost: '15444016' }, details: { type: 'update', outcome: 'success', events: [] } }]).standing(SELLER);
+  assert.equal(old.needed_ccd, '8');
+});

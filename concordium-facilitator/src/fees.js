@@ -1,13 +1,15 @@
 // Fee credit: who pays the sponsor's fees once a facilitator is open to any seller. Every Concordium transfer this
-// facilitator sponsors costs its sponsor account a fee in CCD (~5 CCD on mainnet). Sellers on the SELLERS list are
-// sponsored as before. Any other seller gets `freePerDay` sponsored payments a UTC day, and after that pays the fees
-// itself, in advance: it sends CCD from its own payTo account to the sponsor account, and each sponsored payment to it
-// beyond the free ones is taken from that deposit. Everything is read from the chain (the sponsor's history on the
+// facilitator sponsors costs its sponsor account a fee in CCD (6 to 10 CCD on mainnet in December 2026: the network sets
+// it in euro, so it moves with the price of CCD). Sellers on the SELLERS list are sponsored as before. Any other seller
+// gets `freePerDay` sponsored payments a UTC day, and after that pays the fees itself, in advance: it sends CCD from its
+// own payTo account to the sponsor account, and each sponsored payment to it beyond the free ones is taken from that
+// deposit. Everything is read from the chain (the sponsor's history on the
 // wallet proxy: deposits in, and the fee of every payment it sponsored), so the balance needs no database of ours,
 // survives restarts, and anyone can check it. GET /fees?payTo= shows it.
 //
 // standing(payTo) -> { payTo, free_per_day, free_left_today, deposited_ccd, charged_ccd, balance_ccd, needed_ccd, ok }
-// ok: a payment to this seller may be sponsored now (a free one left today, or the balance covers one more fee).
+// ok: a payment to this seller may be sponsored now (a free one left today, or the balance covers one more fee:
+// needed_ccd, the highest of the last 20).
 import { WALLET_PROXY } from './history.js';
 
 const MICRO = 1_000_000n;
@@ -42,14 +44,42 @@ function tokenTo(d) {
   return null;
 }
 
-export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, freePerDay = 3, reserveMicro = 6n * MICRO, ttlMs = 60_000, now = () => Date.now(), limit = 1000 } = {}) {
+export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network], fetch = globalThis.fetch, freePerDay = 3, reserveMicro = 6n * MICRO, ttlMs = 60_000, now = () => Date.now(), limit = 1000, maxPages = 50 } = {}) {
   let cached = null, at = 0, pending = null;
+  let newest = null; // the history id of the newest transaction in `cached`: a later read asks only for what came after it
   const local = new Map(); // `${day}|${payTo}` -> payments sponsored by this process today and not yet seen on chain
+  // The sponsor's whole history, page by page: a deposit counts however many payments ago it was made (one page alone
+  // forgets it after `limit` transactions). A history that can't be read to its end is an error, never a short answer.
   async function load() {
-    const res = await fetch(`${url}/v0/accTransactions/${encodeURIComponent(sponsor)}?limit=${limit}&order=descending`, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) throw new Error(`wallet proxy ${res.status}`);
-    const body = await res.json();
-    return (body.transactions || []).map((t) => feeEvent(t, sponsor)).filter(Boolean).reverse(); // oldest first
+    const fresh = []; // newest first
+    let from = null;
+    for (let page = 0; ; page++) {
+      if (page >= maxPages) throw new Error('the sponsor history is longer than this reads');
+      const res = await fetch(`${url}/v0/accTransactions/${encodeURIComponent(sponsor)}?limit=${limit}&order=descending${from === null ? '' : `&from=${from}`}`, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`wallet proxy ${res.status}`);
+      const body = await res.json();
+      const list = body.transactions;
+      if (!Array.isArray(list)) throw new Error('the wallet proxy sent no history');
+      const known = newest === null ? -1 : list.findIndex((t) => t.id <= newest);
+      const end = known >= 0 || list.length < Math.min(limit, Number(body.limit) || limit); // body.limit: the page size it used
+      // The newest transaction read before is not in the history any more (it was numbered anew): read it all again.
+      if (newest !== null && end && list[known]?.id !== newest) { newest = null; return load(); }
+      fresh.push(...(known < 0 ? list : list.slice(0, known)));
+      if (end) break;
+      const last = list[list.length - 1].id;
+      if (!Number.isSafeInteger(last) || (from !== null && last >= from)) throw new Error('the wallet proxy history can\'t be paged');
+      from = last;
+    }
+    const before = newest === null ? [] : cached;
+    if (Number.isSafeInteger(fresh[0]?.id)) newest = fresh[0].id;
+    return [...before, ...fresh.map((t) => feeEvent(t, sponsor)).filter(Boolean).reverse()]; // oldest first
+  }
+  // What one more payment may cost: the network's fee is set in euro, so in CCD it moves with the price. The highest
+  // fee of the last 20 payments, and never less than reserveMicro.
+  function reserveOf(evs) {
+    let max = reserveMicro, seen = 0;
+    for (let i = evs.length - 1; i >= 0 && seen < 20; i--) if (evs[i].kind === 'payment' && evs[i].to) { seen += 1; if (evs[i].fee > max) max = evs[i].fee; }
+    return max;
   }
   async function events() {
     if (cached && now() - at < ttlMs) return cached;
@@ -61,6 +91,7 @@ export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network],
     async standing(payTo) {
       const today = new Date(now()).toISOString().slice(0, 10);
       const evs = await events();
+      const reserve = reserveOf(evs);
       let deposited = 0n, charged = 0n;
       const perDay = new Map();
       for (const e of evs) {
@@ -73,12 +104,12 @@ export function createFeeCredit({ network, sponsor, url = WALLET_PROXY[network],
       }
       const todayCount = (perDay.get(today) ?? 0) + (local.get(`${today}|${payTo}`) ?? 0);
       const extraToday = Math.max(0, todayCount - Math.max(freePerDay, perDay.get(today) ?? 0));
-      const balance = deposited - charged - BigInt(extraToday) * reserveMicro; // not yet on chain: count the reserve
+      const balance = deposited - charged - BigInt(extraToday) * reserve; // not yet on chain: count the reserve
       const freeLeft = Math.max(0, freePerDay - todayCount);
       return {
         payTo, free_per_day: freePerDay, free_left_today: freeLeft,
-        deposited_ccd: ccd(deposited), charged_ccd: ccd(charged), balance_ccd: ccd(balance), needed_ccd: ccd(reserveMicro),
-        ok: freeLeft > 0 || balance >= reserveMicro,
+        deposited_ccd: ccd(deposited), charged_ccd: ccd(charged), balance_ccd: ccd(balance), needed_ccd: ccd(reserve),
+        ok: freeLeft > 0 || balance >= reserve,
       };
     },
     // Count a payment this process sponsored, until the chain read shows it.
