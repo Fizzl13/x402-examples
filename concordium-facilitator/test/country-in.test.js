@@ -7,6 +7,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { AccountAddress, Web3StatementBuilder, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { BUYER_PROOF_EXTENSION, adultBound, buyerChallengeFor, buyerChallengeV2For, buyerProofPage, createBuyerProofCheck, createCrossNetworkBuyerCheck, createProofMemory, factsOf, factsToTell, makeProofAt, notShown, requiredBuyerFacts } from '../src/proof.js';
 import { createApp } from '../src/app.js';
+import { buildPayment } from '../src/scheme.js';
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const NOW = Date.parse('2026-12-27T12:00:00Z');
@@ -131,9 +132,9 @@ test('the page to make it, a remembered proof, and a buyer on another network', 
   assert.equal((await cross(file({ idDocIssuer: ['NL'] }), payer, ['adult', FACT])).status, 'invalid');
 });
 
-test('the app: /prepare signs, and /verify passes, only with one of the three; /verify checks it again', async () => {
-  let signed = 0;
-  const n = { ...node, accountInfo: async (a) => (a === buyer.address ? buyer.info : a === seller.address ? seller.info : null), nextNonce: async () => 1n, balance: async () => 10n ** 9n, token: async () => null, send: async () => { throw new Error('nothing may be sent here'); } };
+test('the app: /prepare signs, and /verify passes, only with one of the three; /verify and /settle check it again', async () => {
+  let signed = 0, sent = 0;
+  const n = { ...node, accountInfo: async (a) => (a === buyer.address ? buyer.info : a === seller.address ? seller.info : null), nextNonce: async () => 1n, balance: async () => 10n ** 9n, token: async () => null, send: async () => { sent++; return 'hash1'; }, waitFinal: async () => ({ success: true }) };
   const sponsorSigner = { ...sponsor.signer, sign: async (...a) => { signed++; return sponsor.signer.sign(...a); } };
   const server = createApp({ network: TESTNET, sponsor: sponsor.address, sponsorSigner, node: n, log: { info() {}, error() {} }, buyerProof: checker(), sponsorFirst: true });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -148,12 +149,23 @@ test('the app: /prepare signs, and /verify passes, only with one of the three; /
     assert.equal(signed, 0, 'nothing signed for any of them');
     for (const attribute of BY) assert.equal((await prepare(['adult', RULE], { [attribute]: LIST })).status, 200, attribute);
     assert.equal(signed, 3);
-    // A buyer that prepared without the seller's rule: the seller's own requirements still stop it.
-    const { transaction } = JSON.parse((await prepare(['adult'], { nationality: ['NL'] })).text);
-    const paymentPayload = { x402Version: 2, accepted: terms(['adult', RULE]), payload: { transaction }, extensions: { [BUYER_PROOF_EXTENSION]: fileFor({ nationality: ['NL'] }) } };
-    for (const path of ['/verify', '/settle']) {
-      const r = await post(path, { x402Version: 2, paymentPayload, paymentRequirements: terms(['adult', RULE]) });
-      assert.doesNotMatch(r.text, /"(isValid|success)":true/, `${path} ${r.text}`);
+    // The seller's own requirements stop it again when the payment itself comes in, signed and otherwise valid.
+    const pay = async (path, buyerProof, sets) => {
+      const requirements = terms(buyerProof);
+      const payload = await buildPayment({ requirements, sender: buyer.address, nonce: 1n, signer: buyer.signer });
+      return JSON.parse((await post(path, { x402Version: 2, paymentPayload: { x402Version: 2, accepted: requirements, payload, ...(sets ? { extensions: { [BUYER_PROOF_EXTENSION]: fileFor(sets) } } : {}) }, paymentRequirements: requirements })).text);
+    };
+    for (const [path, reason] of [['/verify', 'invalidReason'], ['/settle', 'errorReason']]) {
+      assert.equal((await pay(path, ['adult', RULE]))[reason], 'buyer_proof_required', path);
+      assert.equal((await pay(path, ['adult', RULE], { nationality: ['NL'] }))[reason], 'buyer_proof_invalid', path);
+      assert.equal((await pay(path, ['adult', { residenceIn: LIST }], { nationality: LIST }))[reason], 'buyer_proof_invalid', path);
+      assert.equal((await pay(path, ['adult', { countryIn: LIST }], { nationality: LIST }))[reason], 'invalid_payment_requirements', path);
     }
+    assert.deepEqual([signed, sent], [3, 0], 'nothing signed or sent for any of them');
+    const good = await pay('/verify', ['adult', RULE], { nationality: LIST });
+    assert.equal(good.isValid, true, JSON.stringify(good));
+    assert.deepEqual(good.extensions[BUYER_PROOF_EXTENSION].facts, ['adult', FACT, `nationality-in:${LIST}`]);
+    const settled = await pay('/settle', ['adult', RULE], { nationality: LIST });
+    assert.deepEqual([settled.success, sent], [true, 1], JSON.stringify(settled));
   } finally { await new Promise((r) => server.close(r)); }
 });
