@@ -17,7 +17,7 @@ The free tools read Fizzl's public data. The paid tools return an x402 proposal:
 
 ## Build and check
 
-Node.js 24 and pnpm 11.11.0 (the PayBox starter's toolchain, release 1.0.3):
+Node.js 24 and pnpm 11.11.0 (the PayBox starter's toolchain, release 1.0.5):
 
 ```sh
 pnpm install --frozen-lockfile
