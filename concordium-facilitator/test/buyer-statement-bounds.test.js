@@ -66,7 +66,7 @@ test('strict sets: exactly the 27 EU member states, exactly CU, IR, KP (order an
   assert.deepEqual(factsOf([inSet('countryOfResidence', [...EU, 'NO'])], d, strict), [`residence-in:${[...EU, 'NO'].sort()}`]);
   assert.deepEqual(factsOf([inSet('countryOfResidence', [...EU.slice(1), 'AT'])], d, strict), ['eu-residence'], 'a duplicate-free reorder');
   assert.deepEqual(factsOf([inSet('countryOfResidence', [...EU.slice(1), 'NL'])], d, strict), [`residence-in:${EU.slice(1).sort()}`], 'a duplicate in place of a member');
-  assert.deepEqual(factsOf([inSet('nationality', ['NL'])], d, strict), []);
+  assert.deepEqual(factsOf([inSet('nationality', ['NL'])], d, strict), ['nationality-in:NL'], 'nor is another set of nationalities the EU one');
   assert.deepEqual(factsOf([inSet('countryOfResidence', ['NL', 'EU'])], d, strict), [], 'EU is no country');
   const S = ['CU', 'IR', 'KP'];
   assert.deepEqual(factsOf([notIn('nationality', S), notIn('countryOfResidence', ['kp', 'cu', 'ir'])], d, strict), ['outside-embargo']);
