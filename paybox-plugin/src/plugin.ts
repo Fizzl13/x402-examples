@@ -25,9 +25,9 @@ const httpsUrl = z.url().max(2048).refine((u) => u.startsWith("https://"), "Use 
 
 // What PayBox gives the agent with these tools: which tool first, and when to stop (at most 1,000 characters).
 const INSTRUCTIONS = [
-  "Before paying an x402 endpoint: x402_trust_record (free), then x402_preflight. On no_go, don't pay; on caution, show the reasons and ask the user.",
-  "Before signing: check_transaction or check_solana_transaction. Before a token: check_token. Before an unknown address: screen_address. On red, don't sign; on orange, ask the user.",
-  "To get an answer: pick_api (free) shows the API and price; buy_answer buys it.",
+  "Before paying someone else's x402 endpoint: x402_trust_record (free), then x402_preflight. On no_go, don't pay; on caution, show the reasons and ask the user.",
+  "Before signing: check_transaction or check_solana_transaction. Before a token: check_token. Before an unknown address: screen_address. On red, don't sign, buy or send; on orange, ask the user.",
+  "To get an answer: pick_api (free) shows a likely API and that seller's own price; buy_answer costs $0.02 all in and may use another seller.",
   "Titles with a price only propose a payment. First confirm amount, USDC, chain (Base or Solana), wallet and recipient (Fizzl) with the user.",
   "Then poll the PayBox request; pending is not paid. If the outcome is unknown or the service fails, read that request first and never propose the same payment again without asking.",
   "A green or go verdict is a check, not a guarantee.",
@@ -42,9 +42,9 @@ async function getJson(url: string, timeoutMs = 6000): Promise<Record<string, un
   const res = await fetch(url, { headers: { accept: "application/json", "user-agent": `fizzl-paybox-plugin/${VERSION}` }, signal: AbortSignal.timeout(timeoutMs) });
   const text = await res.text();
   let body: Record<string, unknown>;
-  try { body = JSON.parse(text); } catch { body = { error: text.slice(0, 200) }; }
-  // 404 is an answer here (an endpoint not in the index yet), not a failure.
-  if (!res.ok && res.status !== 404) throw new Error(`${new URL(url).host} answered ${res.status}`);
+  try { body = JSON.parse(text); } catch { throw new Error(`${new URL(url).host} did not answer with JSON (${res.status})`); }
+  // Fizzl's own 404 (an endpoint not in the index yet, no pick) has an error in words and is an answer; a host's 404 is not.
+  if (!res.ok && !(res.status === 404 && typeof body?.error === "string")) throw new Error(`${new URL(url).host} answered ${res.status}`);
   return body;
 }
 
@@ -55,8 +55,13 @@ function failed(what: string, err: unknown, next: string) {
 }
 
 function paid(chain: keyof typeof RAIL, url: string, maxAmount: string, body?: Record<string, string | number>) {
-  const proposal = proposeX402({ chain: RAIL[chain], url, maxAmount, ...(body ? { method: "POST" as const, body } : {}) });
-  const text = `Proposed, not paid: at most ${maxAmount} atomic USDC ($${Number(maxAmount) / 1e6}) on ${chain === "base" ? "Base" : "Solana"} to ${new URL(url).host}, no fee on top from Fizzl. PayBox asks for approval; the answer comes with that PayBox request, so poll it and don't call this tool again for the same request.`;
+  let proposal: ReturnType<typeof proposeX402>;
+  try { proposal = proposeX402({ chain: RAIL[chain], url, maxAmount, ...(body ? { method: "POST" as const, body } : {}) }); } catch {
+    const why = url.length > 2048 ? "the address to check is too long (PayBox takes at most 2,048 characters, encoded)" : "PayBox's format does not allow this request";
+    return { isError: true as const, content: [{ type: "text" as const, text: `No proposal was made and nothing was paid: ${why}. Check the input; don't pay or sign unchecked without asking the user.` }] };
+  }
+  const host = new URL(url).host;
+  const text = `Proposed, not paid: at most ${maxAmount} atomic USDC ($${Number(maxAmount) / 1e6}) on ${chain === "base" ? "Base" : "Solana"} to ${host}${host === new URL(BUY).host ? ", all in: it includes what Fizzl pays the seller and Fizzl's margin" : ", Fizzl's own price with no fee on top"}. PayBox asks for approval; the answer comes with that PayBox request, so poll it and don't call this tool again for the same request.`;
   return { ...proposal, content: [{ type: "text" as const, text }] };
 }
 
@@ -83,6 +88,9 @@ function createServer() {
         return failed("Reading the Trust Index", err, "Try again once, or use x402_preflight for a live check ($0.001).");
       }
       const found = !record.error;
+      if (found && typeof record.days_checked !== "number") {
+        return failed("Reading the Trust Index", "an answer without a record", "Try again once, or use x402_preflight for a live check ($0.001).");
+      }
       const text = found
         ? `${url}: payable on ${record.days_payable} of ${record.days_checked} days checked, latest verdict ${verdictOf(record.last)}.`
         : `${url} is not in the Trust Index yet; x402_preflight checks it live.`;
@@ -191,10 +199,10 @@ function createServer() {
     async ({ need }) => {
       let pick: Record<string, unknown>;
       try { pick = await getJson(`${BUY}/v1/pick?${new URLSearchParams({ need })}`, 7000); } catch (err) {
-        return failed("Finding an API", err, "Try again once with a shorter, more concrete need; otherwise tell the user that no API was found.");
+        return failed("Finding an API", err, "Try again once; if it fails again, tell the user that Fizzl Buy can't be reached right now, not that no API exists.");
       }
       const best = (pick.pick ?? null) as Record<string, unknown> | null;
-      const text = best?.url ? `Pick: ${best.url}${best.price_usd != null ? ` ($${best.price_usd} a call)` : ""}` : "No pick for that need right now.";
+      const text = best?.url ? `Pick: ${best.url}${best.price_usd != null ? ` (the seller's price: $${best.price_usd} a call; buy_answer is $0.02 all in)` : ""}` : "No pick for that need right now.";
       return { content: [{ type: "text", text }], structuredContent: { pick } };
     },
   );
