@@ -161,6 +161,25 @@ thing about the country of residence, so `residenceIn` can't be asked twice or n
 `/settle` all check it, `/prepare` before anything is signed. The seller passes the same requirements to `/settle` as in its 402: a buyer
 can send `/prepare` requirements without the list, and `/settle` then refuses that payment.
 
+Not everyone can prove where they live. In a Concordium identity `nationality` is mandatory, `countryOfResidence` and
+`idDocIssuer` (the country that issued the identity document) are optional
+([ID attributes](https://docs.concordium.com/en/mainnet/technical-reference/id-attributes-reference.html)): when an identity
+has no country of residence, its wallet can only refuse. A seller that accepts another tie to its countries says which:
+
+```json
+"buyerProof": ["adult", { "countryIn": ["AT", "CZ", "DE"], "by": ["countryOfResidence", "nationality", "idDocIssuer"] }]
+```
+
+`by` names one or more of those three and is required; a set-membership proof about any one of them is enough. **This is a
+weaker rule than `residenceIn`**: with `nationality` in `by`, a national of a listed country who lives anywhere else passes, and
+nothing in the proof tells. A seller that must sell to residents only keeps `residenceIn`, which nothing but a proof about
+`countryOfResidence` shows. In answers the rule reads `country-in:AT,CZ,DE;by=countryOfResidence,nationality,idDocIssuer`,
+followed by what showed it, over the list the seller asked for: `residence-in:`, `nationality-in:` or `document-issuer-in:`.
+The page takes it as `&country=AT,CZ,DE&by=countryOfResidence,nationality,idDocIssuer`. The other rules above hold for
+`countryIn` too: two-letter codes, never from a remembered proof, checked by all three endpoints, once per seller. It may
+stand next to other facts as long as `by` holds an attribute none of them is about. `idDocIssuer` can hold a region
+(ISO 3166-2, `DE-BY`), which is on no list of countries.
+
 The agent's owner makes the proof once in their own wallet
 (https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer, with `&network=mainnet` on mainnet and
 `&residence=AT,CZ,DE` for a list of countries), for

@@ -48,36 +48,65 @@ const COUNTRIES = new Set((
 // Inside this facilitator, and in its answers, it is one fact in one spelling: "residence-in:AT,CZ" (sorted, no doubles).
 const RESIDENCE_IN = 'residence-in:';
 const MAX_COUNTRIES = 100;
-const residenceFact = (list) => {
+// The codes of a list, sorted and without doubles, or null when it is no list of 1 to MAX_COUNTRIES countries.
+const countryCodes = (list) => {
   if (!Array.isArray(list) || !list.length || list.length > MAX_COUNTRIES || !list.every((c) => typeof c === 'string' && /^[A-Za-z]{2}$/.test(c))) return null;
   const codes = [...new Set(list.map((c) => c.toUpperCase()))].sort();
-  return codes.every((c) => COUNTRIES.has(c)) ? `${RESIDENCE_IN}${codes.join(',')}` : null;
+  return codes.every((c) => COUNTRIES.has(c)) ? codes : null;
 };
+const residenceFact = (list) => { const codes = countryCodes(list); return codes && `${RESIDENCE_IN}${codes.join(',')}`; };
 const isResidence = (f) => String(f).startsWith(RESIDENCE_IN);
-const residenceSet = (f) => (isResidence(f) ? f.slice(RESIDENCE_IN.length).split(',') : f === 'eu-residence' ? [...EU] : null);
+// countryOfResidence is optional in a Concordium identity (nationality is mandatory, idDocIssuer optional), so not
+// everyone can prove where they live. A seller that also accepts another tie to its countries names which ones:
+//   { countryIn: ["AT", "CZ"], by: ["countryOfResidence", "nationality", "idDocIssuer"] }
+// Shown by a proof about any one of them. It says less than residenceIn: with nationality in `by`, a national of one of
+// the countries who lives elsewhere passes, and nothing in the proof tells. So `by` is always the seller's own choice,
+// and residenceIn keeps its meaning. One spelling here: "country-in:AT,CZ;by=countryOfResidence,nationality".
+const COUNTRY_IN = 'country-in:';
+const COUNTRY_BY = ['countryOfResidence', 'nationality', 'idDocIssuer'];
+const countryFact = (list, by) => {
+  const codes = countryCodes(list);
+  if (!codes || !Array.isArray(by) || !by.length || !by.every((a) => COUNTRY_BY.includes(a))) return null;
+  return `${COUNTRY_IN}${codes.join(',')};by=${COUNTRY_BY.filter((a) => by.includes(a)).join(',')}`;
+};
+const isCountry = (f) => String(f).startsWith(COUNTRY_IN);
+const countryParts = (f) => { const [list, by = '', ...rest] = String(f).slice(COUNTRY_IN.length).split(';by='); return { codes: list.split(','), by: rest.length ? [] : by.split(',') }; };
+// What a proof shows about each of the three: "residence-in:", "nationality-in:" or "document-issuer-in:" and its list.
+const SHOWN_AS = { countryOfResidence: RESIDENCE_IN, nationality: 'nationality-in:', idDocIssuer: 'document-issuer-in:' };
+const EU_FACT = Object.assign(Object.create(null), { countryOfResidence: 'eu-residence', nationality: 'eu-nationality' });
+// The list a fact proves about `attribute`, or null when it says nothing about it.
+const provenSet = (f, attribute) => (String(f).startsWith(SHOWN_AS[attribute]) ? String(f).slice(SHOWN_AS[attribute].length).split(',') : f === EU_FACT[attribute] ? [...EU] : null);
+const shows = (facts, attribute, codes) => { const allowed = new Set(codes); return (facts || []).some((g) => provenSet(g, attribute)?.every((c) => allowed.has(c))); };
+// A fact that names countries: told only to a seller that asked for it, and never answered from a remembered proof.
+const isList = (f) => isCountry(f) || Object.values(SHOWN_AS).some((p) => String(f).startsWith(p));
 // The asked facts that proven facts don't show. Living in one of a list is also shown by a proof for a shorter list
 // (every country on it is on the asked one), such as the EU for a list with all of the EU on it.
 export function notShown(facts, required) {
   return required.filter((f) => {
     if ((facts || []).includes(f)) return false;
-    if (!isResidence(f)) return true;
-    const allowed = new Set(residenceSet(f));
-    return !(facts || []).some((g) => residenceSet(g)?.every((c) => allowed.has(c)));
+    if (isResidence(f)) return !shows(facts, 'countryOfResidence', provenSet(f, 'countryOfResidence'));
+    if (isCountry(f)) { const { codes, by } = countryParts(f); return !by.some((a) => shows(facts, a, codes)); }
+    return true;
   });
 }
 // The facts to tell the seller: a proven list of countries only as the list this seller asked for. A shorter one (made
 // for another seller), or "lives in the EU" to a seller with a longer list, would say more about where the buyer lives
-// than was asked.
+// than was asked. For countryIn also what showed it, over the seller's own list: "nationality-in:AT,CZ".
 export const factsToTell = (facts, required) => {
-  const asked = required.filter(isResidence);
-  return [...new Set([...(facts || []).filter((f) => !isResidence(f) && !(asked.length && f === 'eu-residence')), ...asked.filter((f) => !notShown(facts, [f]).length)])].sort();
+  const asked = required.filter((f) => isList(f) && !notShown(facts, [f]).length);
+  const via = asked.filter(isCountry).flatMap((f) => { const { codes, by } = countryParts(f); return by.filter((a) => shows(facts, a, codes)).map((a) => `${SHOWN_AS[a]}${codes.join(',')}`); });
+  // "In the EU" about something this seller asks a list about, unless it asked for that too.
+  const about = new Set(required.flatMap((f) => (isResidence(f) ? ['countryOfResidence'] : isCountry(f) ? countryParts(f).by : [])));
+  const hidden = new Set([...about].map((a) => EU_FACT[a]).filter((f) => f && !required.includes(f)));
+  return [...new Set([...(facts || []).filter((f) => !isList(f) && !hidden.has(f)), ...asked, ...via])].sort();
 };
 const sameSet = (set, want) => Array.isArray(set) && set.length === want.length && want.every((c) => set.map((x) => String(x).toUpperCase()).includes(c));
 // The facts a set of verified account-credential statements establishes, as of `now` (its UTC day D).
 // strict (buyer proofs, x402#4767 concordium-buyer-proof "Facts"): the parameters are fixed so a statement reveals
 // nothing beyond its fact: dob in [18000101, U) with A(D - 31 days) <= U <= A(D); idDocExpiresAt in [L, 99991231) with
 // D <= L <= D + 31 days; the residence/nationality set exactly the 27 EU member states; the embargo sets exactly CU, IR, KP.
-// Any other set of residence countries is the fact "residence-in:<that set>", for a seller with a list of its own.
+// Any other set of countries is a fact of its own, for a seller with its own list: "residence-in:<that set>",
+// "nationality-in:<that set>" or "document-issuer-in:<that set>".
 // Not strict (a seller's own proof, served for its badge for as long as it holds): any older dob bound, any subset of
 // the EU, any set that covers the embargo list.
 export function factsOf(statements, now = Date.now(), { strict = false } = {}) {
@@ -90,11 +119,10 @@ export function factsOf(statements, now = Date.now(), { strict = false } = {}) {
   for (const s of statements || []) {
     if (s?.type === 'AttributeInRange' && s.attributeTag === 'dob' && isDate(s.upper) && String(s.upper) <= maxUpper
       && (!strict || (String(s.lower) === '18000101' && String(s.upper) >= minUpper))) facts.add('adult');
-    if (s?.type === 'AttributeInSet' && Array.isArray(s.set) && s.set.length
+    if (s?.type === 'AttributeInSet' && EU_FACT[s.attributeTag] && Array.isArray(s.set) && s.set.length
       && (strict ? sameSet(s.set, [...EU]) : s.set.every((c) => EU.has(String(c).toUpperCase())))) {
-      if (s.attributeTag === 'countryOfResidence') facts.add('eu-residence');
-      if (s.attributeTag === 'nationality') facts.add('eu-nationality');
-    } else if (strict && s?.type === 'AttributeInSet' && s.attributeTag === 'countryOfResidence' && residenceFact(s.set)) facts.add(residenceFact(s.set));
+      facts.add(EU_FACT[s.attributeTag]);
+    } else if (strict && s?.type === 'AttributeInSet' && COUNTRY_BY.includes(s.attributeTag) && countryCodes(s.set)) facts.add(`${SHOWN_AS[s.attributeTag]}${countryCodes(s.set).join(',')}`);
     // The document was valid on the day the proof was made (its lower bound); still valid today if that is today or later.
     if (s?.type === 'AttributeInRange' && s.attributeTag === 'idDocExpiresAt' && isDate(s.lower) && String(s.lower) >= day
       && (!strict || (String(s.upper) === '99991231' && String(s.lower) <= maxLower))) facts.add('id-document-valid');
@@ -221,24 +249,35 @@ export const buyerChallengeFor = (network, account) => crypto.createHash('sha256
 // The page where a buyer makes its proof. It makes a testnet proof unless its link says mainnet, and a proof counts on its
 // own network only.
 export const buyerProofPage = (network) => `https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer${NETWORK_NAME[network] === 'mainnet' ? '&network=mainnet' : ''}`;
-// The same, with the seller's list of countries filled in.
+// The same, with the seller's lists of countries filled in.
 export const makeProofAt = (required, base) => {
-  const f = required.find(isResidence);
-  return f ? `${base}&residence=${residenceSet(f).join(',')}` : base;
+  const f = required.find(isResidence), g = required.find(isCountry);
+  const { codes, by } = g ? countryParts(g) : {};
+  return `${base}${f ? `&residence=${provenSet(f, 'countryOfResidence').join(',')}` : ''}${g ? `&country=${codes.join(',')}&by=${by.join(',')}` : ''}`;
 };
-export const FACTS_HELP = `${FACTS.join(', ')}, or { "residenceIn": ["AT", "CZ"] } with 1 to ${MAX_COUNTRIES} two-letter country codes (ISO 3166-1: GB, not UK), once, and not next to eu-residence or outside-embargo (a wallet proves one thing about the country of residence)`;
+export const FACTS_HELP = `${FACTS.join(', ')}, or { "residenceIn": ["AT", "CZ"] } with 1 to ${MAX_COUNTRIES} two-letter country codes (ISO 3166-1: GB, not UK), once, and not next to eu-residence or outside-embargo (a wallet proves one thing about the country of residence), or { "countryIn": ["AT", "CZ"], "by": ["countryOfResidence", "nationality", "idDocIssuer"] }, once, with in "by" what may show it (one or more of these three, and at least one that no other fact here is about)`;
+// What the other facts take: a wallet proves one thing about each attribute.
+const TAKES = { 'eu-residence': ['countryOfResidence'], 'eu-nationality': ['nationality'], 'outside-embargo': ['countryOfResidence', 'nationality'] };
 // A list of asked facts in this facilitator's own spelling (sorted, no doubles), or null when one of them is unknown or
 // they can't be proven together.
 export function askedFacts(list) {
   if (!Array.isArray(list)) return null;
   const facts = list.map((f) => {
-    if (typeof f === 'string') return FACTS.includes(f) ? f : isResidence(f) ? residenceFact(residenceSet(f)) : null;
-    return f && typeof f === 'object' && !Array.isArray(f) && Object.keys(f).join() === 'residenceIn' ? residenceFact(f.residenceIn) : null;
+    if (typeof f === 'string') {
+      if (isCountry(f)) { const { codes, by } = countryParts(f); return countryFact(codes, by); }
+      return FACTS.includes(f) ? f : isResidence(f) ? residenceFact(provenSet(f, 'countryOfResidence')) : null;
+    }
+    if (!f || typeof f !== 'object' || Array.isArray(f)) return null;
+    const keys = Object.keys(f).sort().join();
+    return keys === 'residenceIn' ? residenceFact(f.residenceIn) : keys === 'by,countryIn' ? countryFact(f.countryIn, f.by) : null;
   });
   if (facts.includes(null)) return null;
   const asked = [...new Set(facts)].sort();
-  const lists = asked.filter(isResidence).length;
-  return lists > 1 || (lists && (asked.includes('eu-residence') || asked.includes('outside-embargo'))) ? null : asked;
+  const lists = asked.filter(isResidence).length, countries = asked.filter(isCountry);
+  if (lists > 1 || (lists && (asked.includes('eu-residence') || asked.includes('outside-embargo')))) return null;
+  const taken = new Set(asked.flatMap((f) => (isResidence(f) ? ['countryOfResidence'] : TAKES[f] ?? [])));
+  if (countries.length > 1 || countries.some((f) => countryParts(f).by.every((a) => taken.has(a)))) return null;
+  return asked;
 }
 
 // The facts a seller's requirements ask the buyer to prove: [] when none, null when extra.buyerProof is malformed. An
@@ -304,7 +343,7 @@ export function createProofMemory({ path = null, days = 30, max = 5000, now = ()
   };
 }
 
-const notShownReason = (absent, told, make) => `the proof does not show ${absent.join(', ')}${told ? ` (it shows ${told.join(', ') || 'nothing asked'})` : ''}${absent.some(isResidence) ? `; make one for this list at ${make}` : ''}`;
+const notShownReason = (absent, told, make) => `the proof does not show ${absent.join(', ')}${told ? ` (it shows ${told.join(', ') || 'nothing asked'})` : ''}${absent.some(isList) ? `; make one for this list at ${make}` : ''}`;
 
 // buyerProofOf(file, payer, required) -> { status: 'verified', account, facts, issuer, credential, created } or
 // { status: 'missing' | 'invalid' | 'unavailable', reason }, with `required`. Verified answers are kept for ttlMs (the same file from the
@@ -320,7 +359,7 @@ export function createBuyerProofCheck({ network, node, verify = (vp) => verifyWi
   return async function buyerProofOf(given, payer, required = [], { allFacts = false } = {}) {
     const out = (r) => ({ ...r, required });
     const missing = () => out({ status: 'missing', reason: `send a buyer proof (paymentPayload.extensions["${BUYER_PROOF_EXTENSION}"]) made at ${makeAt(required)}` });
-    const kept = !given && memory && !required.some(isResidence) ? memory.get(payer) : null;
+    const kept = !given && memory && !required.some(isList) ? memory.get(payer) : null;
     const file = given ?? kept?.file ?? null;
     if (!file) return missing();
     if (kept && notShown(Array.isArray(kept.file.proves) ? kept.file.proves.map(String) : [], required).length) return missing(); // asks more than it proved
