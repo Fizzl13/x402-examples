@@ -600,7 +600,7 @@ test("the whole exam over MCP: howto, start with the operator's signature, tasks
 });
 
 test("security: a made-up X-Forwarded-For entry doesn't dodge the per-address limits; headers; live streams capped", async () => {
-  const { trustProxyHops, SECURITY_HEADERS } = await import("../src/exam/server.js");
+  const { trustProxyHops, SECURITY_HEADERS, HOME_CSP } = await import("../src/exam/server.js");
   assert.equal(trustProxyHops(undefined), 3);
   assert.equal(trustProxyHops(""), 3);
   assert.equal(trustProxyHops("1"), 1);
@@ -621,7 +621,14 @@ test("security: a made-up X-Forwarded-For entry doesn't dodge the per-address li
   assert.equal((await startWith({ "x-forwarded-for": "198.51.100.1, 203.0.113.8, 10.0.0.1, 10.0.0.2" })).status, 201);
 
   const home = await fetch(`${origin}/`);
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) assert.equal(home.headers.get(k), v, k);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) assert.equal(home.headers.get(k), k === "content-security-policy" ? HOME_CSP : v, k);
+  // The explainer video: a still from this server, nothing from YouTube in the page, and only the home page may frame it.
+  const homePage = await home.text();
+  assert.match(homePage, /data-yt="[\w-]{11}"/);
+  assert.doesNotMatch(homePage, /<iframe/);
+  assert.match(HOME_CSP, /frame-src https:\/\/www\.youtube-nocookie\.com https:\/\/verify\.walletconnect\.org/);
+  assert.equal((await fetch(`${origin}/img/explainer.webp`)).headers.get("content-type"), "image/webp");
+  assert.doesNotMatch((await fetch(`${origin}/find`)).headers.get("content-security-policy"), /youtube/);
   assert.match(home.headers.get("content-security-policy"), /frame-ancestors 'none'/);
 
   // Live streams: at most LIMITS.streamsPerIp open from one address; closing one frees its place.

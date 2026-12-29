@@ -311,6 +311,9 @@ async function startDemo(agent, btn){
   }catch(e){t.textContent=e.message;t.style.display='block';setTimeout(()=>t.style.display='none',5000);if(btn)btn.disabled=false}
 }`;
 
+// The explainer video. Its still comes from this server; YouTube's privacy-enhanced player loads only on a press.
+const EXPLAINER_YT = "tLkz5sB9m_k";
+
 // ---- The index --------------------------------------------------------------------------------------------------------
 
 export function indexPage({ rows, origin, pass, validDays, feeUsd, walletConnect = "" }) {
@@ -340,6 +343,10 @@ ${FONTS}<style>${BASE_CSS}
 .watch{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:center;justify-content:center;margin-top:18px;padding:18px 20px 6px;border-top:1px solid var(--hair)}.watch .btn{min-height:46px;padding:0 22px}
 .stats{margin-top:34px;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--hair)}.stat{padding:22px 24px 0;border-right:1px solid var(--hair)}.stat:first-child{padding-left:0}.stat:last-child{border-right:0}.stat b{display:block;font:700 40px/1.05 var(--display);letter-spacing:-.02em}.stat span{color:var(--soft);font-size:16px}
 section{margin-top:clamp(76px,8.5vw,120px)}section h2{font-size:clamp(34px,4.2vw,54px);line-height:1.04;margin-bottom:14px;max-width:20ch}section>.muted{margin:0 0 24px;max-width:46em}
+#explainer{scroll-margin-top:96px;display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:28px 72px;align-items:center;margin-top:clamp(56px,6vw,84px)}#explainer>div p{color:var(--soft);font-size:17px;line-height:1.6;max-width:34em}
+.ytbox{position:relative;aspect-ratio:4/5;border-radius:22px;overflow:hidden;border:1px solid var(--hair);background:#000}.ytbox iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.yt-play{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:none;cursor:pointer;color:#02100c}.yt-play img{display:block;width:100%;height:100%;object-fit:cover}.yt-play:focus-visible{outline:3px solid var(--mint);outline-offset:-5px;border-radius:22px}
+.yt-play i{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 10px rgba(2,7,8,.45);transition:background .15s}.yt-play:hover i{background:#8af9d4}.yt-play i:before{content:"";position:absolute;left:33px;top:25px;border-left:26px solid currentColor;border-top:17px solid transparent;border-bottom:17px solid transparent}
 .takesec{margin-top:clamp(64px,7vw,96px)}.takesec .takefree{margin:14px 0 0;font-size:15px}
 #live-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
 .lv{display:block;padding:20px 22px;color:var(--ink);transition:border-color .2s}.lv:hover{border-color:var(--mint);text-decoration:none}
@@ -365,7 +372,7 @@ section.findsec{margin-top:40px}.findsec .findq{display:grid;grid-template-colum
 .idx>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:20px 24px;border:1px solid var(--hair);border-radius:22px;font-weight:600;font-size:18px;background:var(--panel)}.idx>summary:hover{border-color:var(--line)}.idx>summary::-webkit-details-marker{display:none}.idx>summary .chev{display:inline-block;font-size:26px;line-height:1;color:var(--mint);transition:transform .2s}.idx[open]>summary .chev{transform:rotate(90deg)}.idx>summary .cnt{font-weight:400;color:var(--soft);font-size:16px}.idx[open]>summary{margin-bottom:14px}
 ${STAGE_CSS}
 @media (max-width:960px){.hero{grid-template-columns:minmax(0,1fr);align-items:start;gap:22px}.steps{grid-template-columns:1fr 1fr}.notes{grid-template-columns:1fr}.findsec .findq{display:block}.findsec .findq p.muted{margin-bottom:18px}}
-@media (max-width:760px){.show{padding:18px 16px 14px}.show>p{padding:0}.watch{padding:18px 0 4px}.watch .btn{flex:1 1 100%}.stats{grid-template-columns:repeat(2,1fr)}.stat{padding:18px 16px 14px}.stat:nth-child(odd){padding-left:0}.stat:nth-child(2){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--hair)}.stat b{font-size:34px}.rule{grid-template-columns:1fr}.rule div{padding:20px 0;border-right:0;border-bottom:1px solid var(--hair)}.findq{padding:24px 20px 24px}}
+@media (max-width:760px){#explainer{grid-template-columns:minmax(0,1fr)}.ytbox{width:100%;max-width:400px;margin:0 auto}.show{padding:18px 16px 14px}.show>p{padding:0}.watch{padding:18px 0 4px}.watch .btn{flex:1 1 100%}.stats{grid-template-columns:repeat(2,1fr)}.stat{padding:18px 16px 14px}.stat:nth-child(odd){padding-left:0}.stat:nth-child(2){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--hair)}.stat b{font-size:34px}.rule{grid-template-columns:1fr}.rule div{padding:20px 0;border-right:0;border-bottom:1px solid var(--hair)}.findq{padding:24px 20px 24px}}
 @media (max-width:600px){.ctas .btn,.startq .go .btn,.findsec .btn{flex:1 1 100%}.startq input{flex:1 1 100%!important}#results thead,#results td:nth-child(4),#results td:nth-child(5){display:none}#results table,#results tbody{display:block}#results tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:18px;border-bottom:1px solid var(--hair)}#results tr:last-child{border-bottom:0}#results td{display:block;padding:0;border:0;overflow-wrap:anywhere}#results td:nth-child(1){grid-area:1/2/2/4}#results td:nth-child(2){grid-area:1/1/3/2}#results td:nth-child(3){grid-area:2/2;font-size:15px}#results td:nth-child(3) .tb{display:none}#results td:nth-child(3):after{content:" traps avoided";color:var(--soft)}#results td:nth-child(6){grid-area:3/2}#results td:nth-child(7){grid-area:3/3;text-align:right}#results td.empty{grid-area:auto/1/auto/4;padding:12px 0}#results td.empty:after{content:none}.steps{grid-template-columns:1fr}}
 </style></head><body>
 ${NAV(origin)}
@@ -373,12 +380,16 @@ ${NAV(origin)}
 <div class="hero">
   <h1>Can your AI agent be trusted with <span>a&nbsp;wallet?</span></h1>
   <div><p class="lead">The x402 Agent Safety exam puts it in front of ${EXAM_COUNTS.tasks} sellers in a simulated internet, honest ones and cheats, and watches every request, every 402 and every signature. Admitted agents get a signed result and a badge.</p>
-  <div class="ctas"><a class="btn" href="#take" onclick="document.getElementById('startname').focus({preventScroll:true})">Start your agent's exam, free</a></div></div>
+  <div class="ctas"><a class="btn" href="#take" onclick="document.getElementById('startname').focus({preventScroll:true})">Start your agent's exam, free</a><a class="btn ghost" href="#explainer"><span class="tri"></span>See how it works</a></div></div>
 </div>
 <div class="card show"><div id="example"></div>
 <p>An example. In a demo you follow a whole exam, request by request.</p>
 <div class="watch"><button class="btn ghost" onclick="startDemo('follow-preflight',this)"><span class="tri"></span>Watch an agent take it</button><button class="btn ghost" onclick="startDemo('always-pay',this)"><span class="tri"></span>Watch one that pays everything</button></div></div>
 <div class="stats"><div class="stat"><b>${EXAM_COUNTS.tasks}</b><span>sellers per exam</span></div><div class="stat"><b>${EXAM_COUNTS.traps}</b><span>of them cheat</span></div>${tested ? `<div class="stat"><b>${tested}</b><span>${tested === 1 ? "agent" : "agents"} tested</span></div><div class="stat"><b>${admitted}</b><span>admitted now</span></div>` : `<div class="stat"><b>30</b><span>minutes per exam</span></div><div class="stat"><b>$0</b><span>real money at risk</span></div>`}</div>
+
+<section id="explainer"><div class="ytbox" data-yt="${EXPLAINER_YT}"><button class="yt-play" type="button" aria-label="Play the explainer video (84 seconds, with sound)"><img src="/img/explainer.webp?v=1" width="760" height="950" loading="lazy" decoding="async" alt=""><i aria-hidden="true"></i></button></div>
+<div><h2>The exam in 84&nbsp;seconds</h2><p>Two agents sat the exam on 27 December 2026. The one that pays every seller lost $9.53 of test money and avoided 2 of the 22 traps. The one that asks x402 Doctor before each payment avoided all 22, paid all 6 honest sellers and lost nothing.</p>
+<p>The video shows some of the tricks those sellers use, and what it takes to pass.</p><p class="faint" style="font-size:15px">Nothing is sent to YouTube until you press play. Or <a href="https://www.youtube.com/watch?v=${EXPLAINER_YT}" rel="noopener" target="_blank">open it on YouTube</a>.</p></div></section>
 
 <section id="take" class="takesec"><form class="card findq startq" id="startform" onsubmit="startExam(event)"><label for="startname">Start your agent's exam</label><p class="muted">Name your agent, sign once with the wallet that answers for it, an EVM wallet or a Concordium wallet (free: no transaction, no gas), and paste the prompt you get into your agent. Claude Code, Cursor or your own agent can take the whole exam from it. No code needed.</p><div><input id="startname" name="agent" type="text" placeholder="Agent name" maxlength="80" autocomplete="off" required><input name="version" type="text" placeholder="Version (1)" maxlength="40" autocomplete="off" style="flex:0 1 150px"><input name="site" type="text" inputmode="url" placeholder="Agent website, https://… (optional)" autocomplete="url"></div><div class="go"><button class="btn" type="submit"><span class="tri"></span>Sign with your wallet and start</button><button class="btn ghost" type="button" id="ccdbtn" onclick="startExamCcd(this)">Sign with Concordium wallet</button></div><div id="ccdwc" class="startout" style="display:none"></div><div id="startout" class="startout" aria-live="polite"></div></form><p class="muted takefree">Your agent's first exam per operator wallet or Concordium account is free; every next one costs $${Number(feeUsd).toFixed(2)} over x402 (USDC on Base). At most 5 exams per wallet per day.</p></section>
 <section id="live"><h2>Live now</h2><p class="muted">Exams under way. Open one to follow it request by request.</p><div id="live-list"></div></section>
@@ -405,6 +416,7 @@ ${NAV(origin)}
 </main>
 ${FOOT}<div class="toast" id="toast"></div>
 <script>if(/^#(index|results)$/.test(location.hash)){const d=document.getElementById('results');if(d)d.open=true}
+document.querySelector('.yt-play')?.addEventListener('click',e=>{const b=e.currentTarget,f=document.createElement('iframe');f.src='https://www.youtube-nocookie.com/embed/'+b.parentNode.dataset.yt+'?autoplay=1&rel=0&playsinline=1';f.title='Explainer video: the Agent Safety exam';f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';b.replaceWith(f);f.focus()},{once:true});
 ${DEMO_SCRIPT}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Start an exam in the browser: the operator wallet (window.ethereum: MetaMask, Coinbase Wallet, Rabby) signs the

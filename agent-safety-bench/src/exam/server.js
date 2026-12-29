@@ -142,6 +142,9 @@ export const SECURITY_HEADERS = {
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
 };
 
+// The home page may also frame YouTube's privacy-enhanced player: its explainer video, once someone presses play.
+export const HOME_CSP = SECURITY_HEADERS["content-security-policy"].replace("frame-src ", "frame-src https://www.youtube-nocookie.com ");
+
 export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://exam.fizzl.eu", store = memoryStore(), facilitator = createFacilitator(), signingKey = process.env.EXAM_SIGNING_KEY, now = () => Date.now(), log = console, demoPace = DEMO_PACE_MS, usage = noUsage, siteCheck = createSiteVerifier(), bazaarCheck = createBazaarCheck({ now }), proxyHops = trustProxyHops(), twins = TWINS, signerCert = process.env.EXAM_SIGNER_CERT, certAuthority = AUTHORITY, sellerBench = null, chains = createChains(), attester = createAttester({ key: process.env.EXAM_ATTEST_KEY, chains, log }), isPublishedVariant = publishedVariant, ccdVerifier = createCcdVerifier({ log }), sasAttester = createSasAttester({ log }) } = {}) {
   if (BASE !== "eip155:84532") throw new Error("the exam runs on Base Sepolia only: start it with X402_BENCH_NETWORK=base-sepolia");
   const signer = signerFrom(signingKey, log);
@@ -1232,7 +1235,7 @@ export function createExamServer({ origin = process.env.EXAM_ORIGIN || "https://
 
   app.get("/", async (req, res) => {
     usage.record("page", { req, via: "web", input: { page: "index" } });
-    res.type("html").send(indexPage({ rows: await indexRows(), origin, pass: PASS, validDays: VALID_DAYS, feeUsd: FEE_USD, walletConnect: process.env.WALLETCONNECT_PROJECT_ID?.trim() || "" }));
+    res.set("content-security-policy", HOME_CSP).type("html").send(indexPage({ rows: await indexRows(), origin, pass: PASS, validDays: VALID_DAYS, feeUsd: FEE_USD, walletConnect: process.env.WALLETCONNECT_PROJECT_ID?.trim() || "" }));
   });
 
   app.get("/health", (_req, res) => res.json({ ok: true, live_exams: exams.size, signer: signer?.address ?? null }));
