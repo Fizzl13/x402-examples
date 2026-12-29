@@ -626,6 +626,7 @@ test("security: a made-up X-Forwarded-For entry doesn't dodge the per-address li
   const homePage = await home.text();
   assert.match(homePage, /data-yt="[\w-]{11}"/);
   assert.doesNotMatch(homePage, /<iframe/);
+  assert.match(homePage, /querySelector\('\.yt-play'\)\?\.addEventListener\('click'[^\n]*f\.src='https:\/\/www\.youtube-nocookie\.com\/embed\//); // the host the header allows
   assert.match(HOME_CSP, /frame-src https:\/\/www\.youtube-nocookie\.com https:\/\/verify\.walletconnect\.org/);
   assert.equal((await fetch(`${origin}/img/explainer.webp`)).headers.get("content-type"), "image/webp");
   assert.doesNotMatch((await fetch(`${origin}/find`)).headers.get("content-security-policy"), /youtube/);
