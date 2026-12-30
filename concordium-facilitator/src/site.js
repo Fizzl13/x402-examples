@@ -43,7 +43,7 @@ const NET = { testnet: 'Testnet', mainnet: 'Mainnet' };
 export const chip = (net, text = NET[net]) => (NET[net] ? `<span class="chain chain-${net}">${esc(text)}</span>` : '');
 
 // fizzl.eu's menu as a slim bar, the same links and order as on Fizzl's other sites.
-const FIZZL = [['Home', 'https://fizzl.eu/'], ['Tools', 'https://fizzl.eu/#tools'], ['Wallet', 'https://wallet.fizzl.eu/'], ['Concordium', 'https://fizzl.eu/concordium/'], ['Safety exam', 'https://exam.fizzl.eu/'], ['AI', 'https://ai.fizzl.eu/'], ['Lab', 'https://lab.fizzl.eu/'], ['Atlas', 'https://atlas.fizzl.eu/'], ['Research', 'https://fizzl.eu/research/'], ['Projects', 'https://projects.fizzl.eu/'], ['Brain', 'https://fizzl.eu/brain/'], ['CV', 'https://cv.fizzl.eu/'], ['Contact', 'https://fizzl.eu/#contact']];
+const FIZZL = [['Home', 'https://fizzl.eu/'], ['Tools', 'https://fizzl.eu/#tools'], ['Wallet', 'https://wallet.fizzl.eu/'], ['Concordium', 'https://fizzl.eu/concordium/'], ['Safety exam', 'https://exam.fizzl.eu/'], ['AI', 'https://ai.fizzl.eu/'], ['Lab', 'https://lab.fizzl.eu/'], ['Trust City', 'https://x402-doctor.fizzl.eu/trust/city'], ['Research', 'https://fizzl.eu/research/'], ['Projects', 'https://projects.fizzl.eu/'], ['Brain', 'https://fizzl.eu/brain/'], ['CV', 'https://cv.fizzl.eu/'], ['Contact', 'https://fizzl.eu/#contact']];
 
 const mandateUrl = (site) => `/mandate${site.net === 'mainnet' ? '?net=mainnet' : ''}`;
 const menu = (site) => [
