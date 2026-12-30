@@ -738,6 +738,14 @@ footer { font-size: 14px; line-height: 1.9; }
   },
   {
    "@type": "Question",
+   "name": "Can my agent pay on X Layer?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Not with this wallet. For X Layer there is a separate one, the Fizzl Agent Vault: a contract that holds USD₮0, pays only sellers that passed daily tests, and lets out the rest only with your post-quantum key. You can also link a wallet with AFUEL to it, for free checks before your agent pays. It is new and no outside firm has audited it, so use small amounts: https://x402-doctor.fizzl.eu/vault"
+   }
+  },
+  {
+   "@type": "Question",
    "name": "What does it cost?",
    "acceptedAnswer": {
     "@type": "Answer",
@@ -867,6 +875,7 @@ footer { font-size: 14px; line-height: 1.9; }
         <button class="button" type="submit">Log in</button>
         <div class="err" id="loginErr"></div>
       </form>
+      <p class="note signin-foot">Does your agent pay on X Layer? That is a separate wallet: <a href="https://x402-doctor.fizzl.eu/vault#wallets">the Agent Vault</a>.</p>
       <p class="note signin-foot">New here? <a href="#film">Watch the film</a> · <a href="#how">How it works</a> · <a href="/demo">Try the demo</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
     </div>
     <div class="film" id="film">
@@ -930,6 +939,7 @@ footer { font-size: 14px; line-height: 1.9; }
       <details><summary>Does Fizzl hold my keys or my money?</summary><p>No. The agent signs with its own key, which stays on your computer (in your MCP configuration or a key file), and the wallet server only says yes or no. Your limits are checked by the wallet program on your computer, not on the blockchain: an agent that can read your files could read the key and pay without them. So use a separate wallet for the agent with only what it may spend.</p></details>
       <details><summary>Can I approve with a signature from my own wallet instead of a tap?</summary><p>Yes, when you run the wallet yourself: with the npm package presign-guard-wallet (0.20 or later) or the MCP server with your own limits and AC2_OWNER, approvals above your limit are signed in AC2 Wallet on your phone over AC2, the Algorand Foundation's protocol for agents to ask their owner. The agent checks that the signature comes from your account, and the signed approval is kept with the payment as proof. The hosted wallet here asks in the app, on Telegram or on this dashboard.</p></details>
       <details><summary>Which payments can the agent make?</summary><p>x402 APIs in USDC on Base, and with the MCP server also on Solana, Algorand and the XRP Ledger (RLUSD), MPP APIs on Tempo, and USDC transfers. presign-guard checks every signature first, so known drainers and sanctioned addresses are never signed.</p></details>
+      <details><summary>Can my agent pay on X Layer?</summary><p>Not with this wallet. For X Layer there is a separate one, the Fizzl Agent Vault: a contract that holds USD₮0, pays only sellers that passed daily tests, and lets out the rest only with your post-quantum key. You can also link a wallet with AFUEL to it, for free checks before your agent pays. It is new and no outside firm has audited it, so use small amounts: https://x402-doctor.fizzl.eu/vault</p></details>
       <details><summary>What does it cost?</summary><p>Free for one agent. Pro is $5 a month for unlimited agents, paid in stablecoins on Base, Algorand or the XRP Ledger.</p></details>
       <details><summary>Can I see what my agent bought?</summary><p>Yes. Every purchase gets a receipt: what was bought, from whom, for how much, why, and whether the answer was delivered. Per-agent mandates cap what each agent may buy.</p></details>
       <details><summary>How does the agent find paid APIs?</summary><p>The tool find_services searches a catalog of paid x402 services, with prices per network and x402 Doctor's payable record for each seller. The same search is open without a key at https://wallet.fizzl.eu/api/public/services/search?q=bitcoin%20signal.</p></details>
