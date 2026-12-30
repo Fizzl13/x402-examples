@@ -6,12 +6,16 @@
 (function () {
   try {
     if (navigator.doNotTrack === "1" || window.doNotTrack === "1" || navigator.globalPrivacyControl) return;
-    if (/(?:^|;\s*)fizzl_count=no(?:;|$)/.test(document.cookie)) return; // this browser turned counting off (/count-off)
+    if (/(?:^|;\s*)fizzl_count=no(?:;|$)/.test(document.cookie)) { // this browser turned counting off (/count-off)
+      // Browsers drop a cookie sooner than asked (after 400 days, or a week without a visit), so every visit renews the "no".
+      document.cookie = "fizzl_count=no; max-age=157680000; path=/; SameSite=Lax; Secure; domain=.fizzl.eu";
+      return;
+    }
     var END = "https://wallet.fizzl.eu/api/public/usage/site";
     var TARGETS = /^(wallet|ichimoku-signal|presign-guard|x402-doctor|plaintext)\.fizzl\.eu$/;
     var send = function (o) {
       var body = JSON.stringify(o);
-      if (!(navigator.sendBeacon && navigator.sendBeacon(END, body))) fetch(END, { method: "POST", body: body, keepalive: true, mode: "cors" }).catch(function () {});
+      fetch(END, { method: "POST", body: body, keepalive: true, credentials: "omit" }).catch(function () {}); // no cookies along
     };
     // The site whose link brought you here, by name only (e.g. x.com), never the page you were on.
     var from; try { from = document.referrer ? new URL(document.referrer).hostname : ""; } catch (x) { from = ""; }
