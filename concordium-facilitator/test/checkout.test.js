@@ -206,7 +206,17 @@ test('a link whose node does not answer: 503 with Retry-After and no new 402; th
   assert.equal(down.status, 503);
   assert.equal(down.headers['retry-after'], '30');
   assert.equal(down.headers['payment-required'], undefined);
+  assert.equal(down.headers['access-control-allow-origin'], '*', 'a page on another site can read it too');
+  assert.match(down.headers['access-control-expose-headers'], /retry-after/);
   assert.deepEqual(JSON.parse(down.body), { x402Version: 2, error: 'node_unavailable', message: 'try again with the same payment' });
+  // The other reasons that say nothing about the payment.
+  for (const errorReason of ['buyer_proof_verifier_unavailable', 'mandate_unchecked', 'fee_credit_not_read']) {
+    s = { ...s, errorReason };
+    const r = await pay();
+    assert.deepEqual([r.status, JSON.parse(r.body).error], [503, errorReason]);
+  }
+  s = { ...s, errorReason: 'insufficient_funds' };
+  assert.equal((await pay()).status, 402, 'a refusal is still a 402');
   s = { success: true, network: TESTNET, transaction: 'ab'.repeat(32), payer: BUYER };
   assert.equal((await pay()).status, 200);
 });
@@ -216,7 +226,8 @@ test('the pay page keeps asking on node_unavailable and keeps the buyer\'s proof
   const html = fs.readFileSync(new URL('../checkout/page.html', import.meta.url), 'utf8');
   const go = new RegExp(/if \(!r\.ok && !\/(.+?)\/i\.test\(last\)\) break;/.exec(html)[1], 'i');
   assert.ok(go.test('node_unavailable') && go.test('invalid_payload: the transaction is not finalized yet'));
-  assert.ok(!go.test('invalid_exact_amount_mismatch'));
+  for (const r of ['buyer_proof_verifier_unavailable', 'mandate_unchecked', 'fee_credit_not_read']) assert.ok(go.test(r), r);
+  assert.ok(!go.test('invalid_exact_amount_mismatch') && !go.test('mandate_unsupported'));
   assert.match(html, /if \(reuse && !\/unavailable\/\.test\(e\?\.body\?\.error/);
 });
 

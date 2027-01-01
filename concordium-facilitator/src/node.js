@@ -3,21 +3,12 @@ import { AccountAddress, CredentialRegistrationId, TransactionHash, TransactionK
 import { ConcordiumGRPCNodeClient, credentials } from '@concordium/web-sdk/nodejs';
 import { Cbor, CborAccountAddress, Token, TokenAmount, TokenId } from '@concordium/web-sdk/plt';
 import { memoText } from './sponsor-first.js';
+import { isNotFound, isTransient, noAnswer, notAnswered, unavailableError } from './no-answer.js';
+export { isNotFound, isTransient, notAnswered };
 
 // A node (or the proxy in front of it) that is briefly unavailable answers gRPC UNAVAILABLE, e.g. "Received HTTP
 // status code 502" (the daily testnet check failed that way on 9 Nov 2026). Reads and the wait for finalization are
 // asked once more after a short pause; sending a transaction never is, so nothing is submitted twice.
-// The SDK's errors carry the gRPC status by name ('UNAVAILABLE'), older ones by number (14).
-export function isTransient(err) {
-  const text = String(err?.message ?? err ?? '');
-  return err?.code === 14 || err?.code === 'UNAVAILABLE' || /UNAVAILABLE|No connection established|Received HTTP status code 50[234]|ECONNRESET|socket hang up/i.test(text);
-}
-// The node's answer for an account (or block) it doesn't know.
-export function isNotFound(err) { return err?.code === 'NOT_FOUND' || err?.code === 5; }
-// The node gave no answer: briefly unavailable, or not in time. That says nothing about what was asked.
-export function notAnswered(err) {
-  return err?.unavailable === true || isTransient(err) || err?.code === 4 || err?.code === 'DEADLINE_EXCEEDED' || /deadline exceeded|timed? ?out|ETIMEDOUT/i.test(String(err?.message ?? err ?? ''));
-}
 export async function retryTransient(fn, { pauseMs = 1500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   try {
     return await fn();
@@ -50,8 +41,7 @@ export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000,
   // A read whose caller must know "the node could not be asked" from a real answer: it throws with err.unavailable.
   const asked = async (fn) => {
     try { return await again(fn); } catch (err) {
-      if (!notAnswered(err)) throw err;
-      throw Object.assign(new Error(`the Concordium node could not be asked: ${err?.message ?? err}`), { unavailable: true });
+      throw noAnswer(err) ? unavailableError(err) : err;
     }
   };
   const addr = (a) => AccountAddress.fromBase58(a);
@@ -70,7 +60,7 @@ export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000,
       try { account = addr(a); } catch { return null; }
       try { return await again(() => grpc.getAccountInfo(account)); } catch (err) {
         if (isNotFound(err)) return null;
-        throw Object.assign(new Error(`the Concordium node could not be asked: ${err?.message ?? err}`), { unavailable: true });
+        throw unavailableError(err);
       }
     },
     // The same question as true or false.
@@ -92,7 +82,7 @@ export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000,
       try {
         const t = await tokenOf(id);
         return { decimals: t.info.state.decimals, paused: Boolean(t.moduleState?.paused) };
-      } catch (err) { if (notAnswered(err)) throw err; return null; }
+      } catch (err) { if (err?.unavailable) throw err; return null; }
     },
     async checkTransfer(id, from, to, amount, decimals) {
       try {
@@ -100,7 +90,7 @@ export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000,
         await Token.validateTransfer(t, addr(from), [{ amount: TokenAmount.create(BigInt(amount), decimals), recipient: CborAccountAddress.fromAccountAddress(addr(to)) }]);
         return null;
       } catch (err) {
-        if (notAnswered(err)) throw Object.assign(new Error(`the Concordium node could not be asked: ${err?.message ?? err}`), { unavailable: true });
+        if (noAnswer(err)) throw unavailableError(err);
         return err?.message || 'refused';
       }
     },

@@ -493,15 +493,17 @@
       if (!/^[0-9a-f]{64}$/.test(hash)) throw new Stop("The wallet did not return a transaction hash.");
       log(`Sent: ${short(hash)}. Waiting for the chain…`);
       const payment = { x402Version: 2, accepted: requirements, payload: { submittedTransaction: { hash, ticket: p.ticket, resource: C.url } }, extensions };
+      const keep = `Keep this receipt, the seller can check it: ${JSON.stringify({ receipt: p.receipt, tx: hash })}`;
       let done = null, last = "";
       for (let i = 0; i < 8 && !done; i++) {
         if (i) await sleep(4000);
         const r = await fetch(C.url, { headers: { accept: "application/json", "payment-signature": header(payment) } });
         const j = await r.json().catch(() => ({}));
         if (r.ok && j.paid) done = j; else last = j.error || `HTTP ${r.status}`;
-        if (!r.ok && !/final|not found|pending|not_found|unknown|node_unavailable/i.test(last)) break;
+        if (!r.ok && !/final|not found|pending|not_found|unknown|unavailable|unchecked|not_read/i.test(last)) break;
       }
-      if (!done) throw new Stop(`Not confirmed: ${last}. Keep the receipt below; the seller can check it.`);
+      if (!done && /unavailable|unchecked|not_read/.test(last)) throw new Stop("Not confirmed yet: the Concordium chain could not be read. Your payment was sent, so don't pay again. " + keep);
+      if (!done) throw new Stop(`Not confirmed: ${last}. ${keep}`);
       $("bDone").hidden = false;
       $("bDoneText").textContent = `${done.amount ?? `${done.amount_ccd} CCD`} for ${done.title}${done.buyer?.proved ? `, with your proof: ${C.facts.map((f) => f.words).join(", ")}` : ""}.`;
       $("bTx").href = done.explorer;

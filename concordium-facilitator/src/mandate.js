@@ -21,6 +21,7 @@
 //
 // createMandateCheck verifies all of that, read-only, against our own node. presentMandate is the agent's side.
 import crypto from 'node:crypto';
+import { noAnswer, notAnswered } from './no-answer.js';
 
 export const REGISTRY_MODULE = '9630530e200d01cbf15890eb322e513755df1ba88bc5efac1cbead8002d24857';
 export const REGISTRY_CONTRACT = 'credential_registry';
@@ -156,7 +157,7 @@ const moduleSchemas = new Map();
 export async function issuerWithNode(node, index, subindex, account) {
   const sdk = await import('@concordium/web-sdk');
   if (!moduleSchemas.has(node)) moduleSchemas.set(node, node.grpc.getModuleSource(sdk.ModuleReference.fromHexString(REGISTRY_MODULE)).then((src) => sdk.getEmbeddedModuleSchema(src)));
-  const schema = await moduleSchemas.get(node);
+  const schema = await moduleSchemas.get(node).catch((err) => { moduleSchemas.delete(node); throw err; }); // a failed read is not kept
   const param = { credential_info: { holder_id: crypto.randomBytes(32).toString('hex'), holder_revocable: true, valid_from: new Date().toISOString(), valid_until: { None: [] }, metadata_url: { url: 'https://fizzl.eu/', hash: { None: [] } } }, auxiliary_data: [] };
   const r = await node.grpc.invokeContract({
     contract: sdk.ContractAddress.create(BigInt(index), BigInt(subindex)),
@@ -178,7 +179,8 @@ export async function registryWithNode(node, index, subindex) {
 
 // The seller's (or facilitator's) check of an agent's mandate for one payment. Read-only.
 // mandateOf(file, { payer, payTo, asset, amount, ref, dayTotal }) →
-//   { status: 'verified', owner, registry, holder, exam, facts } or { status: 'invalid' | 'revoked' | 'expired' | 'over_cap', reason }
+//   { status: 'verified', owner, registry, holder, exam, facts } or { status: 'invalid' | 'revoked' | 'expired' | 'over_cap' | 'unavailable', reason }
+//   (unavailable: the Concordium node did not answer, so nothing is known about the mandate)
 //   (over_cap: the presentation does not prove a limit that covers this payment or today's total with it).
 // `dayTotal` is what this check itself counts for the payer today (this payment included): the agent's proof must
 // cover at least that.
@@ -187,6 +189,7 @@ export function createMandateCheck({ network, node, verify = (vp) => verifyManda
   if (!networkName) throw new Error(`unknown network ${network}`);
   return async function mandateOf(file, { payer, payTo, asset, amount, ref, dayTotal = amount }) {
     const bad = (reason, status = 'invalid') => ({ status, reason });
+    const unread = (what, err) => (noAnswer(err) ? bad(`${what} could not be read: the Concordium node did not answer`, 'unavailable') : bad(`${what} could not be read`));
     if (file?.type !== MANDATE_EXTENSION || file.version !== 1) return bad('not an agent mandate');
     if (file.network !== network) return bad('the mandate is for another network');
     const vp = file.presentation;
@@ -203,12 +206,15 @@ export function createMandateCheck({ network, node, verify = (vp) => verifyManda
 
     // The registry: Concordium's standard credential registry, made by the owner.
     let reg;
-    try { reg = await registry(index, subindex); } catch { return bad(`registry <${index},${subindex}> could not be read`); }
+    try { reg = await registry(index, subindex); } catch (err) { return unread(`registry <${index},${subindex}>`, err); }
     if (reg.module !== REGISTRY_MODULE || reg.name !== `init_${REGISTRY_CONTRACT}`) return bad("the mandate's registry is not Concordium's standard credential registry");
 
     // The proofs, and the credential's status in the registry now (the kill switch).
     let out;
-    try { out = await verify(vp); } catch (err) { return bad(`the mandate's proof does not verify (${String(err?.message || err).slice(0, 120)})`); }
+    try { out = await verify(vp); } catch (err) {
+      if (notAnswered(err)) return bad('the mandate could not be checked: the Concordium node did not answer', 'unavailable');
+      return bad(`the mandate's proof does not verify (${String(err?.message || err).slice(0, 120)})`);
+    }
     if (out.status === 'revoked') return bad('the owner revoked this mandate', 'revoked');
     if (out.status === 'expired') return bad('this mandate has expired', 'expired');
     if (out.status !== 'active') return bad(`the mandate is ${out.status}`);
@@ -234,11 +240,12 @@ export function createMandateCheck({ network, node, verify = (vp) => verifyManda
     // or the issuer the sponsor made it for: the contract itself says so).
     const owner = String(file.ownerProof?.account ?? reg.owner);
     if (owner !== reg.owner) {
-      const issues = await isIssuer(index, subindex, owner).catch(() => null);
-      if (issues === null) return bad(`registry <${index},${subindex}>'s issuer could not be read`);
+      let issues;
+      try { issues = await isIssuer(index, subindex, owner); } catch (err) { return unread(`registry <${index},${subindex}>'s issuer`, err); }
       if (!issues) return bad("the owner's proof is not for this registry's issuer");
     }
     const who = await ownerProof(file.ownerProof, owner, ['adult'], { allFacts: true }).catch((err) => ({ status: 'invalid', reason: err.message }));
+    if (who?.status === 'unavailable') return bad(`the owner's proof: ${who.reason}`, 'unavailable');
     if (who?.status !== 'verified') return bad(`no valid proof that the mandate's owner is an adult (${who?.reason ?? 'none given'})`);
 
     let examResult = null;

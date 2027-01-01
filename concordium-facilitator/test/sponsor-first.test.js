@@ -490,7 +490,7 @@ test('/prepare: buyers at the same moment can not pass the day limit, and a refu
 });
 
 const silent = async () => { throw Object.assign(new Error('the Concordium node could not be asked: 14 UNAVAILABLE'), { unavailable: true }); };
-for (const ask of ['accountInfo', 'accountExists', 'token', 'checkTransfer', 'nextNonce']) {
+for (const ask of ['accountInfo', 'accountExists', 'token', 'checkTransfer', 'balance', 'nextNonce']) {
   test(`/prepare when the node doesn't answer ${ask}: 503 with Retry-After, nothing signed, and it works afterwards`, async () => {
     const node = { ...chain(), accountExists: async () => true };
     const answers = node[ask];

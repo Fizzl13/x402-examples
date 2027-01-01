@@ -20,6 +20,7 @@
 import crypto from 'node:crypto';
 import { AccountAddress, verifyAccountSignature, verifyMessageSignature } from '@concordium/web-sdk';
 import { MANDATE_EXTENSION } from './mandate.js';
+import { noAnswer } from './no-answer.js';
 
 export const APPROVAL_EXTENSION = 'agent-os-decision-receipt';
 // What an agent shows for paying on its own, from a payment's extensions: its owner's mandate, or else its owner's
@@ -76,7 +77,7 @@ function signatureMap(receipt) {
 // The facilitator's check of an approval for one payment. Read-only.
 // check(file, { payer, payTo, asset, amount, ref }) ->
 //   { status: 'verified', owner, facts, decided_at, request_id }
-//   or { status: 'invalid' | 'mismatch' | 'not_approved' | 'stale', reason }.
+//   or { status: 'invalid' | 'mismatch' | 'not_approved' | 'stale' | 'unavailable' (the node did not answer), reason }.
 export function createApprovalCheck({ network, node, ownerProof, now = () => Date.now(), maxAgeMs = APPROVAL_MAX_AGE_MS }) {
   return async function check(file, { payer, payTo, asset, amount, ref }) {
     const bad = (reason, status = 'invalid') => ({ status, reason });
@@ -98,13 +99,15 @@ export function createApprovalCheck({ network, node, ownerProof, now = () => Dat
     if (now() - at > maxAgeMs) return bad(`the approval is older than ${Math.round(maxAgeMs / 60000)} minutes`, 'stale');
     const sig = signatureMap(receipt);
     if (!sig) return bad('no account signature (signature: JSON of { credentialIndex: { keyIndex: hex } })');
-    const info = await node.accountInfo(owner).catch(() => null);
+    let info = null;
+    try { info = await node.accountInfo(owner); } catch (err) { if (noAnswer(err)) return bad("the owner's account could not be read: the Concordium node did not answer", 'unavailable'); }
     if (!info) return bad("the owner's account could not be read");
     const bytes = receiptBytes(p);
     let ok = false;
     try { ok = (await verifyAccountSignature(bytes, sig, info)) || (await verifyMessageSignature(bytes, sig, info)); } catch { ok = false; }
     if (!ok) return bad("the signature does not verify against the owner account's keys");
     const who = await ownerProof(file.ownerProof, owner, ['adult'], { allFacts: true }).catch((err) => ({ status: 'invalid', reason: err.message }));
+    if (who?.status === 'unavailable') return bad(`the owner's proof: ${who.reason}`, 'unavailable');
     if (who?.status !== 'verified') return bad(`no valid proof that the approving owner is an adult (${who?.reason ?? 'none given'})`);
     return { status: 'verified', via: 'approval', owner, facts: who.facts, decided_at: p.decided_at, request_id: p.request_id };
   };

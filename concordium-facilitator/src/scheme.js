@@ -148,15 +148,18 @@ export function transferOf(tx) {
 //   balance(address, asset) -> bigint in the asset's smallest unit (CCD: at disposal), or null if unknown
 //   token(asset) -> { decimals, paused? } for a PLT, or null if it doesn't exist
 //   checkTransfer(asset, from, to, amount, decimals) -> null, or why the token refuses it (allow/deny list, paused)
-// A node that could not be asked is node_unavailable: nothing was signed or sent, and the payment may be good.
+// A node that could not be asked is node_unavailable: this request signed and sent nothing, and the payment may be good.
 export const NODE_UNAVAILABLE = 'node_unavailable';
+// Reasons that say nothing about the payment: something it is checked against could not be read. A seller answers them with
+// 503 and Retry-After, not with a 402, which asks for another payment.
+export const TRY_AGAIN = new Set([NODE_UNAVAILABLE, 'buyer_proof_verifier_unavailable', 'mandate_unchecked', 'fee_credit_not_read']);
 export async function verifyPayment(args) {
   try { return await checkPayment(args); } catch (err) {
     if (!err?.unavailable) throw err;
     return bad(NODE_UNAVAILABLE, NODE_UNAVAILABLE_HELP);
   }
 }
-export const NODE_UNAVAILABLE_HELP = 'the Concordium node did not answer just now; nothing was signed or sent: try again with the same payment in a minute';
+export const NODE_UNAVAILABLE_HELP = "the Concordium node did not answer just now, so this request signed and sent nothing: send this same payment again in a minute, not a new one (an earlier request may have sent it)";
 async function checkPayment({ requirements: req, payload, sponsor, node, now = Date.now() }) {
   const r = checkRequirements(req, sponsor);
   if (r) return bad(r);

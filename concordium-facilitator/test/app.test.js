@@ -304,7 +304,7 @@ for (const ask of ['accountInfo', 'accountExists', 'nextNonce', 'balance']) {
       const v = await s.call('/verify', b);
       assert.equal(v.isValid, false);
       assert.equal(v.invalidReason, 'node_unavailable');
-      assert.match(v.invalidMessage, /nothing was signed or sent/);
+      assert.match(v.invalidMessage, /this request signed and sent nothing: send this same payment again in a minute, not a new one/);
       const first = await s.call('/settle', b);
       assert.deepEqual([first.success, first.errorReason, first.transaction], [false, 'node_unavailable', '']);
       assert.equal(node.sent.length, 0);

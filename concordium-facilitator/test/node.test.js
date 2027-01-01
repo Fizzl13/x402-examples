@@ -78,6 +78,11 @@ test('a question the node did not answer is a throw with err.unavailable; null o
   await assert.rejects(all('UNAVAILABLE').nextNonce(A), (e) => e.unavailable === true);
   await assert.rejects(all('UNAVAILABLE').token('USDR'), (e) => e.unavailable === true);
   assert.equal(await all('NOT_FOUND').token('USDR'), null);
+  // A node that is busy or breaks inside did not answer either: one meaning for every question.
+  for (const code of ['INTERNAL', 'RESOURCE_EXHAUSTED', 'CANCELLED', 13]) {
+    const n = all(code);
+    for (const ask of [() => n.token('USDR'), () => n.nextNonce(A), () => n.checkTransfer('USDR', A, A, '1', 6), () => grpcs(code).balance(A, 'CCD')]) await assert.rejects(ask(), (e) => e.unavailable === true, String(code));
+  }
 });
 
 test('a channel that keeps failing is replaced (at most once a minute), and the next call uses the new one', async () => {
