@@ -61,7 +61,28 @@ test('accountExists: true, false only when the node says NOT_FOUND, and a throw 
   assert.equal(await missing.accountExists(A), false);
   const down = createNode(fakeChannels(() => { throw Object.assign(new Error('No connection established'), { code: 'UNAVAILABLE' }); }));
   await assert.rejects(down.accountExists(A), (e) => e.unavailable === true && /could not be asked/.test(e.message));
-  assert.equal(await down.accountInfo(A), null); // the old answer for callers that only want the info
+});
+
+test('a question the node did not answer is a throw with err.unavailable; null only for what it does not know', async () => {
+  const grpcs = (code, message = 'x') => createNode(fakeChannels(() => { throw Object.assign(new Error(message), { code }); }));
+  assert.equal(await grpcs('NOT_FOUND').accountInfo(A), null);
+  assert.equal(await createNode(fakeChannels(() => ({}))).accountInfo('no address'), null);
+  for (const code of ['UNAVAILABLE', 'DEADLINE_EXCEEDED', 4, 14]) {
+    for (const ask of ['accountInfo', 'balance']) await assert.rejects(grpcs(code)[ask](A, 'CCD'), (e) => e.unavailable === true, `${ask} ${code}`);
+  }
+  // The next nonce and a token go through other calls of the client.
+  const all = (code) => {
+    const fail = async () => { throw Object.assign(new Error('x'), { code }); };
+    return createNode({ connect: () => ({ client: { _transport: { close() {} } }, getNextAccountNonce: fail, getTokenInfo: fail }) });
+  };
+  await assert.rejects(all('UNAVAILABLE').nextNonce(A), (e) => e.unavailable === true);
+  await assert.rejects(all('UNAVAILABLE').token('USDR'), (e) => e.unavailable === true);
+  assert.equal(await all('NOT_FOUND').token('USDR'), null);
+  // A node that is busy or breaks inside did not answer either: one meaning for every question.
+  for (const code of ['INTERNAL', 'RESOURCE_EXHAUSTED', 'CANCELLED', 13]) {
+    const n = all(code);
+    for (const ask of [() => n.token('USDR'), () => n.nextNonce(A), () => n.checkTransfer('USDR', A, A, '1', 6), () => grpcs(code).balance(A, 'CCD')]) await assert.rejects(ask(), (e) => e.unavailable === true, String(code));
+  }
 });
 
 test('a channel that keeps failing is replaced (at most once a minute), and the next call uses the new one', async () => {

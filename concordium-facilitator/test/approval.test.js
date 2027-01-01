@@ -182,3 +182,27 @@ test('without an approval check the facilitator says so', async () => {
     assert.deepEqual([p.status, p.error], [403, 'approval_unsupported']);
   } finally { await s.close(); }
 });
+
+test('a node that does not answer says nothing about the approval: unavailable, and the payment it approved works afterwards', async () => {
+  let down = false;
+  const node = { accountInfo: async (a) => { if (down) throw Object.assign(new Error('down'), { unavailable: true }); return infos.get(a) ?? null; } };
+  const look = createApprovalCheck({ network: MAINNET, node, ownerProof, now: () => NOW });
+  const w = world();
+  const s = await serve(w, { approval: look });
+  try {
+    const r = req({ mandate: true });
+    const ticket = ticketNew();
+    const file = await approve({ ticket });
+    const p = await s.call('/prepare', { paymentRequirements: r, sender: agent.address, ticket, extensions: { [APPROVAL_EXTENSION]: file } });
+    assert.equal(p.status, 200, JSON.stringify(p));
+    const payment = x402(r, { submittedTransaction: { hash: await w.node.walletSends(p.transaction), ticket } }, { [APPROVAL_EXTENSION]: file });
+    down = true;
+    const st = await s.call('/settle', payment);
+    assert.deepEqual([st.success, st.errorReason, st.reasonCode], [false, 'node_unavailable', undefined], 'not approval_invalid: the money is on chain');
+    down = false;
+    assert.equal((await s.call('/settle', payment)).success, true);
+  } finally { await s.close(); }
+  const silentProof = createApprovalCheck({ network: MAINNET, node, ownerProof: async () => ({ status: 'unavailable', reason: 'the node did not answer' }), now: () => NOW });
+  const t = ticketNew();
+  assert.equal((await silentProof(await approve({ ticket: t }), pay(t))).status, 'unavailable');
+});

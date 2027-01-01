@@ -9,6 +9,7 @@ import { initSync, newKey, signCredential } from '../mandate/mandate_issuer.js';
 import {
   REGISTRY_MODULE, REGISTRY_CONTRACT, createMandateCheck, initParameter, mandateChallenge, presentMandate,
   registerParameter, revokeParameter, credentialSchema,
+  issuerWithNode,
 } from '../src/mandate.js';
 
 initSync({ module: readFileSync(new URL('../mandate/mandate_issuer_bg.wasm', import.meta.url)) });
@@ -151,4 +152,24 @@ test('the JSON parameters serialize with the registry schema; register and revok
   const rev = sdk.serializeUpdateContractParameters(name, sdk.EntrypointName.fromString('revokeCredentialIssuer'), revokeParameter({ holderId }), schema);
   const stdRev = cis4.serializeCIS4RevokeCredentialIssuerParam({ credHolderPubKey: holderId, reason: 'Revoked by the owner', additionalData: '' });
   assert.equal(Buffer.from(sdk.Parameter.toBuffer(rev)).toString('hex'), Buffer.from(stdRev).toString('hex'));
+});
+
+test('a node that does not answer says nothing about the mandate: unavailable, not invalid', async () => {
+  const { mandate, issuer } = issue();
+  const file = await presentMandate({ mandate, payTo: PAY_TO, amount: '16000000', ref: pay.ref, global });
+  const down = async () => { throw Object.assign(new Error('No connection established'), { code: 'UNAVAILABLE' }); };
+  const other = async () => { throw new Error('no such contract'); };
+  const look = async (over) => (await createMandateCheck({ network: NET, node: null, ...chain(issuer.public), ...over })(file, pay)).status;
+  const stranger = async () => ({ module: REGISTRY_MODULE, name: `init_${REGISTRY_CONTRACT}`, owner: PAY_TO });
+  assert.deepEqual([await look({ registry: down }), await look({ registry: other })], ['unavailable', 'invalid']);
+  assert.deepEqual([await look({ verify: down }), await look({ verify: other })], ['unavailable', 'invalid']);
+  assert.deepEqual([await look({ registry: stranger, isIssuer: down }), await look({ registry: stranger, isIssuer: other })], ['unavailable', 'invalid']);
+  assert.equal(await look({ ownerProof: async () => ({ status: 'unavailable', reason: 'the node did not answer' }) }), 'unavailable');
+});
+
+test('a contract module that could not be read once is read again', async () => {
+  let asked = 0;
+  const node = { grpc: { getModuleSource: async () => { asked++; throw Object.assign(new Error('down'), { code: 'UNAVAILABLE' }); } } };
+  for (let i = 0; i < 2; i++) await assert.rejects(issuerWithNode(node, 1, 0, OWNER), /down/);
+  assert.equal(asked, 2);
 });

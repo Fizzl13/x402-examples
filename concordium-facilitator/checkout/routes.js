@@ -9,7 +9,8 @@
 // The pay page pays with the sponsor-first flow (POST /prepare, the wallet sends the transaction the sponsor signed)
 // and then asks /c/<id> again with the payment, like any x402 client. Nothing is stored.
 import fs from 'node:fs';
-import { buyerChallengeFor, buyerProofPage, buyerRequirementsInfo, paymentError, BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION } from '../src/proof.js';
+import { buyerChallengeFor, buyerProofPage, buyerRequirementsInfo, paymentError, BUYER_PROOF_EXTENSION, BUYER_REQUIREMENTS_EXTENSION, VERIFIER_RETRY_AFTER_SECONDS } from '../src/proof.js';
+import { TRY_AGAIN } from '../src/scheme.js';
 import { authorizationOf } from '../src/approval.js';
 import { sponsoredPayment, WALLET_PROXY } from '../src/history.js';
 import { createRouteLimits, tooMany } from '../src/limits.js';
@@ -136,7 +137,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
       res.writeHead(200, HTML_HEADERS);
       return res.end(page('buyer', { id, url: d.url, title: d.c.title, price: d.c.token ? d.price : d.c.ccd ? `${ccdText(d.c.ccd)} CCD` : eurText(d.c.eur), priceNote: d.c.token || d.c.ccd ? '' : d.amounts.length ? `${ccdText(d.amounts[0])} CCD at today's rate` : '', ccd: d.amounts[0] ?? null, payTo: d.c.to, ...(d.c.token ? { token: d.c.token } : {}), facts: d.c.facts.map((f) => ({ fact: f, words: FACT_WORDS[f] })), requirements: d.requirements, rememberDays }));
     }
-    if (!d.requirements) return send(res, 503, { error: 'no_rate', message: 'the CCD/euro rate could not be read from the chain just now; try again in a minute' });
+    if (!d.requirements) return send(res, 503, { error: 'no_rate', message: 'the CCD/euro rate could not be read from the chain just now; try again in a minute' }, { 'access-control-allow-origin': '*' });
     const resource = { url: d.url, description: `${d.c.title} (Fizzl Checkout, ${d.price}${d.c.facts.length ? `; buyer proves: ${d.c.facts.map((f) => FACT_WORDS[f]).join(', ')}` : ''})`, mimeType: 'application/json' };
     const extensions = d.c.facts.length ? {
       [BUYER_REQUIREMENTS_EXTENSION]: { info: buyerRequirementsInfo({ facts: d.c.facts, network, make: buyerProofPage(network) }) },
@@ -154,6 +155,8 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
     const amount = d.amounts.includes(String(p?.accepted?.amount)) ? String(p.accepted.amount) : d.amounts[0];
     const requirements = requirementsFor(d.c, { network, sponsor, prepareUrl: `${base(req)}/prepare`, amount });
     const s = await settle(requirements, p?.payload, d.url, p?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, null, authorizationOf(p?.extensions));
+    // Something could not be read: not a 402, which would ask the buyer for another payment. The same one can be sent again.
+    if (!s.success && TRY_AGAIN.has(s.errorReason)) return send(res, 503, { x402Version: 2, error: s.errorReason, message: s.errorMessage }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS), 'access-control-allow-origin': '*', 'access-control-expose-headers': 'retry-after' });
     if (!s.success) return required(paymentError(s), requirements);
     const paidText = d.c.token ? tokenText(amount, d.decimals, d.c.token) : `${ccdText(amount)} CCD`;
     notePaid(id, { time: new Date(now()).toISOString(), tx: s.transaction, ...(d.c.token ? { amount: paidText, token: d.c.token } : { amount_ccd: ccdText(amount) }), from: s.payer ?? null });
@@ -229,7 +232,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
       }
       return send(res, 404, { error: 'not found' });
     } catch (err) {
-      if (err instanceof CheckoutError) return send(res, err.status, { error: err.status === 404 ? 'not_found' : err.status === 503 ? 'node_unavailable' : 'invalid_request', message: err.message }, err.status === 503 ? { 'retry-after': '60' } : {});
+      if (err instanceof CheckoutError) return send(res, err.status, { error: err.status === 404 ? 'not_found' : err.status === 503 ? 'node_unavailable' : 'invalid_request', message: err.message }, { 'access-control-allow-origin': '*', ...(err.status === 503 ? { 'retry-after': '60', 'access-control-expose-headers': 'retry-after' } : {}) });
       console.error('[checkout]', err?.message || err);
       return send(res, 500, { error: 'checkout error' });
     }

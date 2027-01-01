@@ -156,7 +156,8 @@ export function createProcurer({ mandate = null, payer: payerArg = null, network
     let res;
     for (let i = 0; i < retries; i++) {
       res = await ask({ 'payment-signature': payment });
-      if (res.status !== 402) break;
+      // The money is on its way: a 402 (not final yet) or a server that can't tell just now gets the same payment again.
+      if (![402, 502, 503, 504].includes(res.status)) break;
       await sleep(pauseMs);
     }
     const text = await res.text();

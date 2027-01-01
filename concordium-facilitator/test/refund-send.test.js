@@ -280,3 +280,18 @@ test('at most REFUND_PER_DAY refunds a day', async () => {
     assert.equal(node.sent.length, 1);
   } finally { await app.close(); }
 });
+
+test('the node does not answer: nothing sent back, and no advice to pay again; the refund works afterwards', async () => {
+  const node = chain();
+  const app = await serve(node);
+  try {
+    const p = node.pay(req());
+    const { outcome } = node;
+    node.outcome = async () => { throw new Error('14 UNAVAILABLE: no connection'); };
+    const out = await app.call('/refund/send', askFor(req(), p));
+    assert.deepEqual([out.status, out.body.refunded, out.body.payment_tx, node.sent.length], [503, false, p.hash, 0]);
+    assert.doesNotMatch(out.body.error, /same payment|second time/, 'Fizzl Buy shows this to the buyer next to its refund');
+    node.outcome = outcome;
+    assert.equal((await app.call('/refund/send', askFor(req(), p))).body.refunded, true);
+  } finally { await app.close(); }
+});

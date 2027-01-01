@@ -488,3 +488,45 @@ test('/prepare: buyers at the same moment can not pass the day limit, and a refu
     assert.deepEqual([taken, (await s.call('/health')).settled_today], [2, 2]);
   } finally { await s.close(); }
 });
+
+const silent = async () => { throw Object.assign(new Error('the Concordium node could not be asked: 14 UNAVAILABLE'), { unavailable: true }); };
+for (const ask of ['accountInfo', 'accountExists', 'token', 'checkTransfer', 'balance', 'nextNonce']) {
+  test(`/prepare when the node doesn't answer ${ask}: 503 with Retry-After, nothing signed, and it works afterwards`, async () => {
+    const node = { ...chain(), accountExists: async () => true };
+    const answers = node[ask];
+    node[ask] = silent;
+    const s = await serve({ node, sellers: [seller.address], dailyLimit: 1 });
+    const ready = { paymentRequirements: req(), sender: buyer.address };
+    try {
+      const res = await fetch(`${s.base}/prepare`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ready) });
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get('retry-after'), '30');
+      const j = await res.json();
+      assert.equal(j.error, 'node_unavailable');
+      assert.equal(j.transaction, undefined);
+      node[ask] = answers;
+      assert.equal((await s.call('/prepare', ready)).status, 200, 'the day limit of one is still free');
+    } finally { await s.close(); }
+  });
+}
+
+test('a payment that is on chain while the node is silent: try the same one again, and it is taken once', async () => {
+  const node = chain();
+  const s = await serve({ node, sellers: [seller.address] });
+  try {
+    const r = req();
+    const p = (await s.call('/prepare', { paymentRequirements: r, sender: buyer.address }));
+    const { hash } = await node.walletSends(p.transaction);
+    const b = x402(r, { submittedTransaction: { hash, ticket: p.ticket } });
+    const { outcome } = node;
+    node.outcome = async () => { throw new Error('14 UNAVAILABLE: no connection'); };
+    for (const path of ['/verify', '/settle']) {
+      const json = await s.call(path, b);
+      assert.equal(json.invalidReason ?? json.errorReason, 'node_unavailable');
+      assert.match(json.invalidMessage ?? json.errorMessage, /don't pay a second time/);
+    }
+    node.outcome = outcome;
+    assert.equal((await s.call('/settle', b)).success, true);
+    assert.equal((await s.call('/settle', b)).success, false);
+  } finally { await s.close(); }
+});

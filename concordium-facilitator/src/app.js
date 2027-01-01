@@ -5,7 +5,7 @@ import { createJudge, judgePage } from './judge.js';
 import { BADGE_CARD_PATH } from './badge-cards.js';
 import fs from 'node:fs';
 import http from 'node:http';
-import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing, tooManySignatures, accountKey } from './scheme.js';
+import { NETWORKS, NODE_UNAVAILABLE, TRY_AGAIN, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing, tooManySignatures, accountKey } from './scheme.js';
 import { page } from './page.js';
 import { siteFile } from './site.js';
 import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS_HELP, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, askedFacts, buyerProofPage, buyerRequirementsInfo, factsToTell, notShown, requiredBuyerFacts } from './proof.js';
@@ -135,6 +135,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   // to it), and is checked at /prepare and again when it is settled, so a revocation in between counts.
   // Returns null (none given, none asked) or { refused, result }.
   // The owner's facts in it are the ones to tell this seller (src/proof.js factsToTell).
+  const unread = (result) => ({ refused: { reason: NODE_UNAVAILABLE, message: `${result.reason}. Send the same request again in a minute; if your wallet already sent the payment, don't pay a second time` }, result: null });
   async function mandateCheck(requirements, payer, mandateFile, ticket, exclude = null) {
     const asked = requiredBuyerFacts(requirements); // null: can't be read, so nothing is told and the payment is refused
     const forSeller = (r) => (r.facts ? { ...r, facts: asked ? factsToTell(r.facts, asked) : [] } : r);
@@ -146,6 +147,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
       const result = await approval(mandateFile.approval, { payer, payTo: requirements.payTo, asset: requirements.asset, amount: String(requirements.amount), ref: ticket })
         .catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
       if (result.status === 'verified') return { refused: null, result: forSeller(result) };
+      if (result.status === 'unavailable') return unread(result);
       const reason = { not_approved: 'approval_rejected', mismatch: 'approval_terms_mismatch', stale: 'approval_stale' }[result.status] ?? 'approval_invalid';
       return { refused: { reason, message: `the owner's approval does not hold: ${result.reason}` }, result: null };
     }
@@ -161,6 +163,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const result = await mandate(mandateFile, { payer, payTo: requirements.payTo, asset: requirements.asset, amount: String(requirements.amount), ref: ticket, dayTotal: total })
       .catch((err) => ({ status: 'invalid', reason: `could not be checked (${err?.message || err})` }));
     if (result.status === 'verified') return { refused: null, result: { ...forSeller(result), day_total: total } };
+    if (result.status === 'unavailable') return unread(result);
     const reason = { revoked: 'mandate_revoked', expired: 'mandate_expired', over_cap: 'mandate_over_cap' }[result.status] ?? 'mandate_invalid';
     return { refused: { reason, message: `the agent's mandate does not hold: ${result.reason}` }, result };
   }
@@ -346,6 +349,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     for (const [k, t] of approvalsUsed) if (now() - t > 30 * 60 * 1000) approvalsUsed.delete(k);
     if (approvalKey(mandateFile) && approvalsUsed.has(approvalKey(mandateFile))) return no(400, 'invalid_payload', 'that approval was used before: the owner approves each payment once');
     const m = await mandateCheck(requirements, sender, mandateFile, ticket);
+    if (m?.refused?.reason === NODE_UNAVAILABLE) return { status: 503, headers: { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) }, body: { error: NODE_UNAVAILABLE, message: m.refused.message } };
     if (m?.refused) return { status: 403, body: withMandate({ error: m.refused.reason, message: m.refused.message }, m) };
     const buyer = await buyerCheck(requirements, sender, body?.extensions?.[BUYER_PROOF_EXTENSION] ?? null, m?.result);
     if (buyer?.refused) {
@@ -355,7 +359,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
     const ccd = String(requirements.asset).toUpperCase() === 'CCD';
     const token = ccd ? null : await node.token(requirements.asset);
     if (!ccd && !token) return no(400, 'invalid_exact_asset_mismatch', 'no such token');
-    const balance = await node.balance(sender, ccd ? 'CCD' : requirements.asset).catch(() => null);
+    const balance = await node.balance(sender, ccd ? 'CCD' : requirements.asset).catch((err) => { if (err?.unavailable) throw err; return null; });
     if (balance !== null && balance < BigInt(requirements.amount)) return no(400, 'insufficient_funds');
     if (!ccd && node.checkTransfer) {
       const r = await node.checkTransfer(requirements.asset, sender, requirements.payTo, BigInt(requirements.amount), token.decimals);
@@ -568,7 +572,12 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         return json(res, 200, { ...r, network }, OPEN);
       }
       if (sponsorFirst && req.method === 'POST' && path === '/prepare') {
-        const out = await prepare(await readBody(req));
+        // The node didn't answer one of its questions: nothing was signed, and the same request can work in a minute.
+        const out = await prepare(await readBody(req)).catch((err) => {
+          if (!err?.unavailable) throw err;
+          log.warn?.(`[prepare] ${err.message}`);
+          return { status: 503, headers: { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) }, body: { error: NODE_UNAVAILABLE, message: 'the Concordium node did not answer just now; nothing was signed: try again in a minute' } };
+        });
         return json(res, out.status, out.body, out.headers);
       }
       if (req.method === 'POST' && (path === '/verify' || path === '/settle')) {
@@ -662,6 +671,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           res.writeHead(402, { 'content-type': 'application/json', 'payment-required': Buffer.from(JSON.stringify(body)).toString('base64'), 'cache-control': 'no-store' });
           return res.end(JSON.stringify(body));
         };
+        // Something could not be read (TRY_AGAIN, src/scheme.js): not a 402, which would ask the buyer for another payment.
+        const tryAgain = (s) => json(res, 503, { x402Version: 2, error: s.errorReason, ...(s.errorMessage ? { message: s.errorMessage } : {}) }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) });
         const header = req.headers['payment-signature'] || req.headers['x-payment'];
         if (!header) return required('payment required');
         let paymentPayload;
@@ -675,10 +686,11 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           const paid = submitted ? [submitted.hash, submitted.ticket] : paymentKey(paymentPayload?.payload);
           const { conflict, answer, drop } = await droppedAnswers.take(id, paid, async () => {
             const s = await settleOne(requirements, paymentPayload?.payload, resource.url);
-            if (!s.success) return { status: 402, error: paymentError(s) };
+            if (!s.success) return TRY_AGAIN.has(s.errorReason) ? { status: 503, unsure: true, s } : { status: 402, error: paymentError(s) };
             return { status: 200, receipt: Buffer.from(JSON.stringify(s)).toString('base64'), body: JSON.stringify({ paid: true, recovered: true, message: 'Paid on Concordium. The first answer to this payment was dropped on purpose; this is that answer, and nothing was settled again.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null }) };
           });
           if (conflict) return json(res, 409, { error: 'payment_identifier_conflict', message: 'this payment-identifier already belongs to another payment. For the answer to that purchase, send that same payment again (do not sign a new one); for another purchase, use a new id. This request settled nothing.' + (submitted ? ' The transaction you sent is on chain already: send it with a new id within 3 minutes of its landing, or it can no longer pay for anything here.' : ' Its payment can still be sent with a new id, as long as it has not expired and its nonce is still the next one.') });
+          if (answer.status === 503) return tryAgain(answer.s);
           if (answer.status !== 200) return required(answer.error);
           if (drop) { log.info?.('[demo] paid-dropped: settled, connection dropped on purpose'); return req.socket.destroy(); }
           res.writeHead(200, { 'content-type': 'application/json', 'payment-response': answer.receipt, 'cache-control': 'no-store' });
@@ -691,6 +703,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           if (s.errorMessage) log.warn?.(`[facilitator] ${s.errorReason}: ${s.errorMessage}`);
           return json(res, 503, { x402Version: 2, error: s.errorReason }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) });
         }
+        if (TRY_AGAIN.has(s.errorReason)) return tryAgain(s);
         if (!s.success) return required(paymentError(s));
         res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(s)).toString('base64'), 'cache-control': 'no-store' });
         return res.end(JSON.stringify({ paid: true, message: adult ? 'Paid on Concordium by a buyer who proved an adult stands behind the paying account; this facilitator sponsored the fee.' : 'Paid on Concordium: the buyer signed, this facilitator sponsored the fee.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null, ...(adult ? { buyer: s.extensions?.[BUYER_PROOF_EXTENSION] ?? null } : {}), ...(s.extensions?.[MANDATE_EXTENSION] ? { mandate: s.extensions[MANDATE_EXTENSION] } : {}) }));

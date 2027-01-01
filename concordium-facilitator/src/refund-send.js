@@ -21,6 +21,7 @@
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry, buildBasicAccountSigner } from '@concordium/web-sdk';
 import { submittedOf, verifySubmitted } from './sponsor-first.js';
+import { NODE_UNAVAILABLE } from './scheme.js';
 import { receiptOf, refundMemo } from './receipt.js';
 import { cborText, refundLine } from './memo-line.js';
 
@@ -86,6 +87,8 @@ export function createRefunder({ config, network, sponsor, sponsorSigner, node, 
     const v = await verifySubmitted({ requirements, payload, sponsor, node, now: now(), used: (h) => used.has(h), notBefore: notBefore + OVERLAP_MS, resource });
     // Other requests may have got here while this one was looking at the chain: for this payment, or the day's last.
     if (refunded.has(s.hash)) return again(refunded.get(s.hash));
+    // verifySubmitted's words are for a buyer who pays; here the payment is to be sent back.
+    if (v.invalidReason === NODE_UNAVAILABLE) return { status: 503, body: { refunded: false, error: 'the Concordium node did not answer just now, so nothing was sent back', payment_tx: s.hash } };
     if (!v.isValid) return { status: 409, body: { refunded: false, error: v.detail || v.invalidReason, payment_tx: s.hash } };
     if (used.has(s.hash)) return { status: 409, body: { refunded: false, error: 'this transaction already paid for a request', payment_tx: s.hash } };
     if (countToday() >= config.perDay) return tooMany();

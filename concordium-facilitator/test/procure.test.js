@@ -212,3 +212,16 @@ test('the receipt names the resource the 402 gave, so a seller that settles with
     assert.equal(s.seen[0].payload.submittedTransaction.resource, '/signal', 'and the receipt\'s resource');
   } finally { await s.close(); }
 });
+
+test('the chain cannot be read for a moment after the agent paid (503): the same payment is sent again, and delivered', async () => {
+  const w = world();
+  const s = await stand(w);
+  let paid = 0, sends = 0;
+  const fetchImpl = async (url, o = {}) => (o.headers?.['payment-signature'] && paid++ === 0
+    ? new Response(JSON.stringify({ x402Version: 2, error: 'node_unavailable' }), { status: 503, headers: { 'retry-after': '30' } })
+    : fetch(url, o));
+  try {
+    const out = await procurer(w, s, { fetchImpl, send: (tx) => { sends++; return w.send(tx); } }).buy({ url: `${s.shopBase}/signal` });
+    assert.deepEqual([out.status, out.http, paid, sends], ['delivered', 200, 2, 1], JSON.stringify(out).slice(0, 800));
+  } finally { await s.close(); }
+});

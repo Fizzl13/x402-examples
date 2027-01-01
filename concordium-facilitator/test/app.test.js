@@ -290,3 +290,50 @@ test('payments at the same moment can not pass the day limit, the buyer limit or
     assert.deepEqual([left, (await s.call('/health')).settled_today], [0, 1]);
   } finally { await s.close(); }
 });
+
+// What node.js throws when the node gives no answer.
+const down = async () => { throw Object.assign(new Error('the Concordium node could not be asked: 14 UNAVAILABLE'), { unavailable: true }); };
+for (const ask of ['accountInfo', 'accountExists', 'nextNonce', 'balance']) {
+  test(`a node that doesn't answer ${ask}: node_unavailable, nothing sent, and the same payment works afterwards`, async () => {
+    const node = stand({ accountExists: async () => true });
+    const answers = node[ask];
+    node[ask] = down;
+    const s = await serve({ node, dailyLimit: 1 });
+    try {
+      const b = await body(req());
+      const v = await s.call('/verify', b);
+      assert.equal(v.isValid, false);
+      assert.equal(v.invalidReason, 'node_unavailable');
+      assert.match(v.invalidMessage, /this request signed and sent nothing: send this same payment again in a minute\. If an earlier request with it got no answer, it may have paid/);
+      const first = await s.call('/settle', b);
+      assert.deepEqual([first.success, first.errorReason, first.transaction], [false, 'node_unavailable', '']);
+      assert.equal(node.sent.length, 0);
+      assert.equal((await s.call('/health')).settled_today, 0, 'no place of the day is used');
+      node[ask] = answers;
+      assert.equal((await s.call('/settle', b)).success, true);
+      assert.equal(node.sent.length, 1);
+    } finally { await s.close(); }
+  });
+}
+
+test('another error of the node is not called node_unavailable', async () => {
+  const s = await serve({ node: stand({ nextNonce: async () => { throw new Error('something else'); } }) });
+  try { assert.deepEqual(await s.call('/verify', await body(req())), { error: 'facilitator error' }); } finally { await s.close(); }
+});
+
+test('/demo/paid answers 503 with Retry-After when the node is silent, not a 402 for a second payment', async () => {
+  const node = stand({ accountInfo: down });
+  const s = await serve({ node, demo: { payTo: seller.address } });
+  try {
+    const offer = await (await fetch(`${s.base}/demo/paid`)).json();
+    const r = offer.accepts[0];
+    const { paymentPayload } = await body(r);
+    const pay = () => fetch(`${s.base}/demo/paid`, { headers: { 'payment-signature': Buffer.from(JSON.stringify(paymentPayload)).toString('base64') } });
+    const res = await pay();
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('retry-after'), '30');
+    assert.equal((await res.json()).error, 'node_unavailable');
+    node.accountInfo = async () => buyer.info;
+    assert.equal((await pay()).status, 200);
+  } finally { await s.close(); }
+});

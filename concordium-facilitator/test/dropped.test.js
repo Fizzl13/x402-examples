@@ -245,3 +245,19 @@ test('the kept answers: forgotten after a while, at most max, and a settle that 
   assert.equal((await d.take('id5', { a: 7 }, ok)).answer.status, 200, 'a refusal is not kept, and frees the id');
   assert.equal(paymentIdOf({ extensions: { 'payment-identifier': { info: { id: ['x'.repeat(20)] } } } }), null);
 });
+
+test('the chain cannot be read: 503, and the id stays with that payment', async () => {
+  const s = await serve();
+  try {
+    const payload = await signed(s);
+    const { accountInfo } = s.node;
+    s.node.accountInfo = async () => { throw Object.assign(new Error('down'), { unavailable: true }); };
+    const down = await s.pay(payload);
+    assert.deepEqual([down.status, down.headers.get('retry-after'), (await down.json()).error], [503, '30', 'node_unavailable']);
+    s.node.accountInfo = accountInfo;
+    const other = await buildPayment({ requirements: (await s.required()).accepts[0], sender: buyer.address, nonce: 1n, signer: buyer.signer, now: Date.now() + 3000 });
+    assert.equal((await s.pay(other)).status, 409, 'a newly signed payment could be a second one');
+    await assert.rejects(s.pay(payload), /fetch failed/, 'the same one settles (and loses its answer, as this route does)');
+    assert.equal(s.sent.length, 1);
+  } finally { await s.close(); }
+});

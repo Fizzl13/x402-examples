@@ -224,3 +224,27 @@ test('/demo/adult sells to an agent with its owner\'s mandate, and answers whose
     assert.deepEqual([body.paid, body.transaction, body.mandate.status, body.mandate.owner], [true, hash, 'verified', owner.address]);
   } finally { await new Promise((r) => server.close(r)); }
 });
+
+test('the chain cannot be read: /prepare 503, and a payment already sent is not called a bad mandate', async () => {
+  const w = world();
+  let down = true;
+  const s = await serve(w, { mandate: async (...a) => (down ? { status: 'unavailable', reason: 'the registry could not be read' } : w.mandate(...a)) });
+  try {
+    const r = req({ mandate: true });
+    const ticket = ticketNew();
+    const file = await present(ticket);
+    const ready = { paymentRequirements: r, sender: agent.address, ticket, extensions: { [MANDATE_EXTENSION]: file } };
+    const no = await s.call('/prepare', ready);
+    assert.deepEqual([no.status, no.error, no.transaction], [503, 'node_unavailable', undefined]);
+    down = false;
+    const p = await s.call('/prepare', ready);
+    assert.equal(p.status, 200, 'the ticket was not used up');
+    const payload = { submittedTransaction: { hash: await w.node.walletSends(p.transaction), ticket } };
+    down = true;
+    const st = await s.call('/settle', x402(r, payload, { [MANDATE_EXTENSION]: file }));
+    assert.deepEqual([st.success, st.errorReason, st.reasonCode], [false, 'node_unavailable', undefined]);
+    assert.match(st.errorMessage, /don't pay a second time/);
+    down = false;
+    assert.equal((await s.call('/settle', x402(r, payload, { [MANDATE_EXTENSION]: file }))).success, true);
+  } finally { await s.close(); }
+});

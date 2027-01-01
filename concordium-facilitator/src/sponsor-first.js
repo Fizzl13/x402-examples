@@ -24,7 +24,7 @@ import {
   AccountAddress, CcdAmount, DataBlob, SequenceNumber, Transaction, TransactionExpiry,
 } from '@concordium/web-sdk';
 import { CborAccountAddress, CborMemo, TokenAmount, TokenId, createTokenUpdatePayload } from '@concordium/web-sdk/plt';
-import { checkRequirements, coSignRule, feePayerOf, signersOf, sameAccount } from './scheme.js';
+import { NODE_UNAVAILABLE, checkRequirements, coSignRule, feePayerOf, signersOf, sameAccount } from './scheme.js';
 import { receiptOf, receiptMemo } from './receipt.js';
 import { cborText, memoToken, paymentLine, plainCborText } from './memo-line.js';
 
@@ -105,7 +105,7 @@ export async function verifySubmitted({ requirements: req, payload, sponsor, nod
   if (!s || !/^[0-9a-f]{64}$/.test(s.hash) || s.ticket.length < 16 || s.ticket.length > 128) return bad('invalid_payload', 'submittedTransaction needs the transaction hash and the ticket /prepare gave');
   if (used(s.hash)) return bad('invalid_payload', 'this transaction already paid for a request');
   let o;
-  try { o = await node.outcome(s.hash); } catch (err) { return bad('invalid_payload', `the transaction could not be read (${err?.message || err})`); }
+  try { o = await node.outcome(s.hash); } catch (err) { return bad(NODE_UNAVAILABLE, `the transaction could not be read (${err?.message || err}): it may well have paid, so send this same payment again in a minute and don't pay a second time`); }
   if (!o) return bad('invalid_payload', 'the chain does not know this transaction (yet)');
   if (!o.finalized) return bad('invalid_payload', 'the transaction is not finalized yet');
   if (!o.success) return bad('invalid_payload', 'the transaction was rejected on chain');
@@ -121,9 +121,10 @@ export async function verifySubmitted({ requirements: req, payload, sponsor, nod
   if (!(o.time > now - FRESH_SECONDS * 1000)) return bad('invalid_payload', 'the transaction is too old to pay for a new request');
   if (!(o.time >= notBefore)) return bad('invalid_payload', 'the transaction landed before this facilitator started, so it may already have paid for a request');
   // Co-signed (extra.coSignAbove): the sender's account threshold, read now (the chain demanded that many signatures).
-  const info = typeof node.accountInfo === 'function' ? await node.accountInfo(o.sender).catch(() => null) : null;
+  let down = false;
+  const info = typeof node.accountInfo === 'function' ? await node.accountInfo(o.sender).catch((err) => { down = Boolean(err?.unavailable); return null; }) : null;
   if (req.extra?.coSignAbove !== undefined) {
-    if (!info) return bad('invalid_payload', 'the sender account could not be read to check its signatures');
+    if (!info) return bad(down ? NODE_UNAVAILABLE : 'invalid_payload', `the sender account could not be read to check its signatures${down ? ": the payment is on chain, so send this same one again in a minute and don't pay a second time" : ''}`);
     const coSign = coSignRule(req, t.amount, info);
     if (coSign) return bad('invalid_payload', coSign);
   }

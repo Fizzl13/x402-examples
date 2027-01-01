@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { keccak_256 } from '@noble/hashes/sha3';
 import bs58 from 'bs58';
-import { isTransient, retryTransient } from './node.js';
+import { notAnswered, retryTransient } from './node.js';
 
 export const PROOF_PATH = '/.well-known/concordium-proof.json';
 const NETWORK_NAME = { 'ccd:9dd9ca4d19e9393877d2c44b70f89acb': 'mainnet', 'ccd:4221332d34e1694168c2a0c0b3fd0f27': 'testnet' };
@@ -156,8 +156,7 @@ const credIdsOf = (info) => Object.values(info?.accountCredentials || {})
 // { status: 'unavailable', reason } when the node did not answer.
 // The node didn't answer (a gRPC deadline, a timeout, a dropped connection): the proof was not checked, so it is
 // neither valid nor invalid. Reported as 'unavailable' (and never cached), so nobody reads it as a bad proof; it still
-// counts as not verified wherever a verified proof is required.
-const notAnswered = (err) => isTransient(err) || err?.code === 4 || err?.code === 'DEADLINE_EXCEEDED' || /deadline exceeded|timed? ?out|ETIMEDOUT/i.test(String(err?.message ?? err ?? ''));
+// counts as not verified wherever a verified proof is required. (notAnswered: src/node.js.)
 const unavailable = (what, err) => ({ status: 'unavailable', reason: `${what} could not be checked right now: the Concordium node did not answer (${String(err?.message || err).slice(0, 120)}); it is checked again on the next request` });
 
 async function checkPresentation({ vp, challenge, account, node, verify, now, whose, strict = false }) {

@@ -40,7 +40,8 @@ export function paymentIdOf(paymentPayload) {
 //
 // An id belongs to a payment while that is settling, once it settled, and also when settling it threw: the transaction
 // may have been sent all the same (the node went quiet), so another payment could be a second one. The same payment may
-// try again then. A payment that is refused frees the id.
+// try again then. The same goes for an answer marked `unsure` (the chain could not be read). A payment that is refused frees
+// the id.
 //
 // drop: this request must lose its answer. That is the request that settled the payment, and any that comes within dropMs
 // after it: some HTTP clients and proxies silently send a GET again when the connection closes without an answer, and
@@ -69,6 +70,7 @@ export function createDroppedAnswers({ keepMs = 60 * 60 * 1000, dropMs = 2000, m
       running.set(id, { payment, work });
       try {
         const answer = await work;
+        if (answer.unsure) put(unsure, id, { payment, until: now() + keepMs });
         if (answer.status !== 200) return { answer, drop: false };
         unsure.delete(id);
         put(kept, id, { payment, answer, until: now() + keepMs, dropUntil: now() + dropMs });
