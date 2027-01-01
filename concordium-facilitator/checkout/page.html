@@ -470,7 +470,7 @@
           }
         }
         if (e) {
-        if (reuse) {
+        if (reuse && !/unavailable/.test(e?.body?.error || "")) { // the node was silent: that says nothing about the proof
           store.set(`fizzl-checkout:${NET}:proof:${w.account}`, null);
           throw Object.assign(new Stop(`Your kept proof was not accepted this time (${e.message}). Tap Pay again to make a fresh one.`), { body: e.body });
         }
@@ -499,7 +499,7 @@
         const r = await fetch(C.url, { headers: { accept: "application/json", "payment-signature": header(payment) } });
         const j = await r.json().catch(() => ({}));
         if (r.ok && j.paid) done = j; else last = j.error || `HTTP ${r.status}`;
-        if (!r.ok && !/final|not found|pending|not_found|unknown/i.test(last)) break;
+        if (!r.ok && !/final|not found|pending|not_found|unknown|node_unavailable/i.test(last)) break;
       }
       if (!done) throw new Stop(`Not confirmed: ${last}. Keep the receipt below; the seller can check it.`);
       $("bDone").hidden = false;

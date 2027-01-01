@@ -148,7 +148,16 @@ export function transferOf(tx) {
 //   balance(address, asset) -> bigint in the asset's smallest unit (CCD: at disposal), or null if unknown
 //   token(asset) -> { decimals, paused? } for a PLT, or null if it doesn't exist
 //   checkTransfer(asset, from, to, amount, decimals) -> null, or why the token refuses it (allow/deny list, paused)
-export async function verifyPayment({ requirements: req, payload, sponsor, node, now = Date.now() }) {
+// A node that could not be asked is node_unavailable: nothing was signed or sent, and the payment may be good.
+export const NODE_UNAVAILABLE = 'node_unavailable';
+export async function verifyPayment(args) {
+  try { return await checkPayment(args); } catch (err) {
+    if (!err?.unavailable) throw err;
+    return bad(NODE_UNAVAILABLE, NODE_UNAVAILABLE_HELP);
+  }
+}
+export const NODE_UNAVAILABLE_HELP = 'the Concordium node did not answer just now; nothing was signed or sent: try again with the same payment in a minute';
+async function checkPayment({ requirements: req, payload, sponsor, node, now = Date.now() }) {
   const r = checkRequirements(req, sponsor);
   if (r) return bad(r);
   let tx;

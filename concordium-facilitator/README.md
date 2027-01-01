@@ -45,6 +45,12 @@ more energy than the transfer needs (so the sponsor never pays for more); the ba
 and the allow/deny lists let it through. `/settle` checks the same again, then sponsors and submits; a transaction is
 never submitted twice (its nonce is used), and a failed transfer on chain is reported as failed.
 
+When the Concordium node does not answer one of these questions, the reason is `node_unavailable`, not a refusal of the
+payment: nothing was signed or sent by this facilitator, no place of the day is used, and the same payment (or the same
+`/prepare`) can be sent again in a minute. `/prepare`, the demo seller and a Checkout link answer it with `503` and
+`Retry-After`; `/verify` and `/settle` name it in `invalidReason` and `errorReason`. A transaction the buyer's wallet
+already sent may have paid: send that same payment again, don't pay a second time.
+
 Limits against abuse of the sponsor's CCD: `SELLERS` (only these payTo accounts are sponsored), `DAILY_LIMIT` and `BUYER_DAILY_LIMIT` (per paying account, so one buyer can't use up the day for everyone).
 
 ## Run

@@ -5,7 +5,7 @@ import { createJudge, judgePage } from './judge.js';
 import { BADGE_CARD_PATH } from './badge-cards.js';
 import fs from 'node:fs';
 import http from 'node:http';
-import { NETWORKS, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing, tooManySignatures, accountKey } from './scheme.js';
+import { NETWORKS, NODE_UNAVAILABLE, checkRequirements, coSignRule, paymentKey, settlePayment, signaturesNeeded, verifyPayment, payToMissing, tooManySignatures, accountKey } from './scheme.js';
 import { page } from './page.js';
 import { siteFile } from './site.js';
 import { BUYER_PROOF_EXTENSION, BUYER_PROOF_VERIFIER_UNAVAILABLE, paymentError, BUYER_REQUIREMENTS_EXTENSION, FACTS_HELP, VERIFIER_RETRY_AFTER_SECONDS, PROOF_PATH, askedFacts, buyerProofPage, buyerRequirementsInfo, factsToTell, notShown, requiredBuyerFacts } from './proof.js';
@@ -568,7 +568,12 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
         return json(res, 200, { ...r, network }, OPEN);
       }
       if (sponsorFirst && req.method === 'POST' && path === '/prepare') {
-        const out = await prepare(await readBody(req));
+        // The node didn't answer one of its questions: nothing was signed, and the same request can work in a minute.
+        const out = await prepare(await readBody(req)).catch((err) => {
+          if (!err?.unavailable) throw err;
+          log.warn?.(`[prepare] ${err.message}`);
+          return { status: 503, headers: { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) }, body: { error: NODE_UNAVAILABLE, message: 'the Concordium node did not answer just now; nothing was signed: try again in a minute' } };
+        });
         return json(res, out.status, out.body, out.headers);
       }
       if (req.method === 'POST' && (path === '/verify' || path === '/settle')) {
@@ -662,6 +667,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           res.writeHead(402, { 'content-type': 'application/json', 'payment-required': Buffer.from(JSON.stringify(body)).toString('base64'), 'cache-control': 'no-store' });
           return res.end(JSON.stringify(body));
         };
+        // The node didn't answer: not a 402, which would ask the buyer for another payment.
+        const nodeDown = (message) => json(res, 503, { x402Version: 2, error: NODE_UNAVAILABLE, ...(message ? { message } : {}) }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) });
         const header = req.headers['payment-signature'] || req.headers['x-payment'];
         if (!header) return required('payment required');
         let paymentPayload;
@@ -675,10 +682,11 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           const paid = submitted ? [submitted.hash, submitted.ticket] : paymentKey(paymentPayload?.payload);
           const { conflict, answer, drop } = await droppedAnswers.take(id, paid, async () => {
             const s = await settleOne(requirements, paymentPayload?.payload, resource.url);
-            if (!s.success) return { status: 402, error: paymentError(s) };
+            if (!s.success) return { status: s.errorReason === NODE_UNAVAILABLE ? 503 : 402, error: paymentError(s), message: s.errorMessage };
             return { status: 200, receipt: Buffer.from(JSON.stringify(s)).toString('base64'), body: JSON.stringify({ paid: true, recovered: true, message: 'Paid on Concordium. The first answer to this payment was dropped on purpose; this is that answer, and nothing was settled again.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null }) };
           });
           if (conflict) return json(res, 409, { error: 'payment_identifier_conflict', message: 'this payment-identifier already belongs to another payment. For the answer to that purchase, send that same payment again (do not sign a new one); for another purchase, use a new id. This request settled nothing.' + (submitted ? ' The transaction you sent is on chain already: send it with a new id within 3 minutes of its landing, or it can no longer pay for anything here.' : ' Its payment can still be sent with a new id, as long as it has not expired and its nonce is still the next one.') });
+          if (answer.status === 503) return nodeDown(answer.message);
           if (answer.status !== 200) return required(answer.error);
           if (drop) { log.info?.('[demo] paid-dropped: settled, connection dropped on purpose'); return req.socket.destroy(); }
           res.writeHead(200, { 'content-type': 'application/json', 'payment-response': answer.receipt, 'cache-control': 'no-store' });
@@ -691,6 +699,7 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
           if (s.errorMessage) log.warn?.(`[facilitator] ${s.errorReason}: ${s.errorMessage}`);
           return json(res, 503, { x402Version: 2, error: s.errorReason }, { 'retry-after': String(VERIFIER_RETRY_AFTER_SECONDS) });
         }
+        if (s.errorReason === NODE_UNAVAILABLE) return nodeDown(s.errorMessage);
         if (!s.success) return required(paymentError(s));
         res.writeHead(200, { 'content-type': 'application/json', 'payment-response': Buffer.from(JSON.stringify(s)).toString('base64'), 'cache-control': 'no-store' });
         return res.end(JSON.stringify({ paid: true, message: adult ? 'Paid on Concordium by a buyer who proved an adult stands behind the paying account; this facilitator sponsored the fee.' : 'Paid on Concordium: the buyer signed, this facilitator sponsored the fee.', transaction: s.transaction, payer: s.payer, identity: s.extensions?.['concordium-identity'] ?? null, ...(adult ? { buyer: s.extensions?.[BUYER_PROOF_EXTENSION] ?? null } : {}), ...(s.extensions?.[MANDATE_EXTENSION] ? { mandate: s.extensions[MANDATE_EXTENSION] } : {}) }));

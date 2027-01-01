@@ -14,6 +14,10 @@ export function isTransient(err) {
 }
 // The node's answer for an account (or block) it doesn't know.
 export function isNotFound(err) { return err?.code === 'NOT_FOUND' || err?.code === 5; }
+// The node gave no answer: briefly unavailable, or not in time. That says nothing about what was asked.
+export function notAnswered(err) {
+  return err?.unavailable === true || isTransient(err) || err?.code === 4 || err?.code === 'DEADLINE_EXCEEDED' || /deadline exceeded|timed? ?out|ETIMEDOUT/i.test(String(err?.message ?? err ?? ''));
+}
 export async function retryTransient(fn, { pauseMs = 1500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   try {
     return await fn();
@@ -43,47 +47,62 @@ export function createNode({ host = 'grpc.testnet.concordium.com', port = 20000,
   const again = async (fn) => {
     try { return await retryTransient(fn); } catch (err) { if (isTransient(err)) renew(); throw err; }
   };
+  // A read whose caller must know "the node could not be asked" from a real answer: it throws with err.unavailable.
+  const asked = async (fn) => {
+    try { return await again(fn); } catch (err) {
+      if (!notAnswered(err)) throw err;
+      throw Object.assign(new Error(`the Concordium node could not be asked: ${err?.message ?? err}`), { unavailable: true });
+    }
+  };
   const addr = (a) => AccountAddress.fromBase58(a);
   const tokens = new Map(); // id -> Token (its module state is refreshed by validateTransfer)
   async function tokenOf(id) {
-    if (!tokens.has(id)) tokens.set(id, await again(() => Token.fromId(grpc, TokenId.fromString(id))));
+    if (!tokens.has(id)) tokens.set(id, await asked(() => Token.fromId(grpc, TokenId.fromString(id))));
     return tokens.get(id);
   }
   return {
     get grpc() { return grpc; },
     identityProviders() { return grpc.getIdentityProviders(); },
-    async accountInfo(a) { try { return await again(() => grpc.getAccountInfo(addr(a))); } catch { return null; } },
-    // true, false (the node doesn't know the account), or a throw: the node could not be asked (err.unavailable).
-    async accountExists(a) {
-      try { return Boolean(await again(() => grpc.getAccountInfo(addr(a)))); } catch (err) {
-        if (isNotFound(err)) return false;
+    // The account's info, null (the node doesn't know the account, or it is no address), or a throw: the node could not
+    // be asked (err.unavailable).
+    async accountInfo(a) {
+      let account;
+      try { account = addr(a); } catch { return null; }
+      try { return await again(() => grpc.getAccountInfo(account)); } catch (err) {
+        if (isNotFound(err)) return null;
         throw Object.assign(new Error(`the Concordium node could not be asked: ${err?.message ?? err}`), { unavailable: true });
       }
     },
+    // The same question as true or false.
+    async accountExists(a) { return Boolean(await this.accountInfo(a)); },
     // The account a credential belongs to (its base58 address), or null: a credential registration id is also an
     // account identifier on the node.
     async accountOfCredential(credId) {
       try { return AccountAddress.toBase58((await again(() => grpc.getAccountInfo(CredentialRegistrationId.fromHexString(String(credId))))).accountAddress); } catch { return null; }
     },
-    async nextNonce(a) { return (await again(() => grpc.getNextAccountNonce(addr(a)))).nonce.value; },
+    async nextNonce(a) { return (await asked(() => grpc.getNextAccountNonce(addr(a)))).nonce.value; },
     async balance(a, asset) {
-      const info = await again(() => grpc.getAccountInfo(addr(a)));
+      const info = await asked(() => grpc.getAccountInfo(addr(a)));
       if (asset === 'CCD') return BigInt(info.accountAvailableBalance.microCcdAmount);
       const t = info.accountTokens.find((x) => x.id.value === asset);
       return t ? BigInt(t.state.balance.value) : 0n;
     },
+    // A token's decimals and whether it is paused, null (no such token), or a throw (err.unavailable).
     async token(id) {
       try {
         const t = await tokenOf(id);
         return { decimals: t.info.state.decimals, paused: Boolean(t.moduleState?.paused) };
-      } catch { return null; }
+      } catch (err) { if (notAnswered(err)) throw err; return null; }
     },
     async checkTransfer(id, from, to, amount, decimals) {
       try {
         const t = await tokenOf(id);
         await Token.validateTransfer(t, addr(from), [{ amount: TokenAmount.create(BigInt(amount), decimals), recipient: CborAccountAddress.fromAccountAddress(addr(to)) }]);
         return null;
-      } catch (err) { return err?.message || 'refused'; }
+      } catch (err) {
+        if (notAnswered(err)) throw Object.assign(new Error(`the Concordium node could not be asked: ${err?.message ?? err}`), { unavailable: true });
+        return err?.message || 'refused';
+      }
     },
     // For GET /payto (src/payto.js): the tokens on this network, each one's list settings, and an account's place on them.
     async tokenList() {

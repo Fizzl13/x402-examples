@@ -98,7 +98,7 @@ export function createApprovalCheck({ network, node, ownerProof, now = () => Dat
     if (now() - at > maxAgeMs) return bad(`the approval is older than ${Math.round(maxAgeMs / 60000)} minutes`, 'stale');
     const sig = signatureMap(receipt);
     if (!sig) return bad('no account signature (signature: JSON of { credentialIndex: { keyIndex: hex } })');
-    const info = await node.accountInfo(owner);
+    const info = await node.accountInfo(owner).catch(() => null);
     if (!info) return bad("the owner's account could not be read");
     const bytes = receiptBytes(p);
     let ok = false;
