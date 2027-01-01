@@ -404,7 +404,7 @@
   let warnedFor = null;
   async function pay() {
     $("log").innerHTML = ""; $("payBtn").disabled = true;
-    let w = null;
+    let w = null, sent = false;
     try {
       const fresh = await fetch(C.url, { headers: { accept: "application/json" } });
       const quote = await fresh.json().catch(() => ({}));
@@ -490,10 +490,11 @@
       log(w.phone ? `Now the payment: tap "Open the Concordium app to pay ${amount}" and approve it in the app. The fee is paid by Fizzl.` : "Approve the payment in your wallet. The fee is paid by Fizzl.", "warn");
       const tx = window.ConcordiumSdk.Transaction.signableFromJSON(p.transaction);
       const hash = await w.send(tx, `pay ${amount}`);
+      sent = true;
       if (!/^[0-9a-f]{64}$/.test(hash)) throw new Stop("The wallet did not return a transaction hash.");
       log(`Sent: ${short(hash)}. Waiting for the chain…`);
       const payment = { x402Version: 2, accepted: requirements, payload: { submittedTransaction: { hash, ticket: p.ticket, resource: C.url } }, extensions };
-      const keep = `Keep this receipt, the seller can check it: ${JSON.stringify({ receipt: p.receipt, tx: hash })}`;
+      const keep = `Keep this receipt and show it only to the seller, who can check it: ${JSON.stringify({ receipt: p.receipt, tx: hash })}`;
       let done = null, last = "";
       for (let i = 0; i < 8 && !done; i++) {
         if (i) await sleep(4000);
@@ -517,7 +518,7 @@
       const said = err instanceof Stop ? err.message : `Something went wrong: ${err?.message || err}`;
       const what = C.token || "CCD";
       log(/^insufficient_funds$/.test(said) ? `${(w?.accounts || []).length > 1 ? "None of the accounts connected to this page holds" : "This account doesn't hold"} enough ${what} for this payment (${C.price}). Nothing was paid. In your wallet, select the account that holds the ${what}; if the wallet says it isn't connected to this page, tap Connect there. Then tap Pay again.` : said, "bad");
-      $("payBtn").disabled = false;
+      $("payBtn").disabled = sent; // after the wallet sent the money, another tap would pay a second time
       if (err?.switchTo) $("payBtn").textContent = `Connect ${short(err.switchTo)} and pay`;
     } finally { w?.close?.(); }
   }

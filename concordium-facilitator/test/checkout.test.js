@@ -228,6 +228,8 @@ test('the pay page keeps asking on node_unavailable and keeps the buyer\'s proof
   assert.ok(go.test('node_unavailable') && go.test('invalid_payload: the transaction is not finalized yet'));
   for (const r of ['buyer_proof_verifier_unavailable', 'mandate_unchecked', 'fee_credit_not_read']) assert.ok(go.test(r), r);
   assert.ok(!go.test('invalid_exact_amount_mismatch') && !go.test('mandate_unsupported'));
+  assert.match(html, /const hash = await w\.send\([^\n]+\n\s+sent = true;/);
+  assert.match(html, /\$\("payBtn"\)\.disabled = sent;/, 'no second payment with one more tap');
   assert.match(html, /if \(reuse && !\/unavailable\/\.test\(e\?\.body\?\.error/);
 });
 

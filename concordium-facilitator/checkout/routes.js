@@ -137,7 +137,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
       res.writeHead(200, HTML_HEADERS);
       return res.end(page('buyer', { id, url: d.url, title: d.c.title, price: d.c.token ? d.price : d.c.ccd ? `${ccdText(d.c.ccd)} CCD` : eurText(d.c.eur), priceNote: d.c.token || d.c.ccd ? '' : d.amounts.length ? `${ccdText(d.amounts[0])} CCD at today's rate` : '', ccd: d.amounts[0] ?? null, payTo: d.c.to, ...(d.c.token ? { token: d.c.token } : {}), facts: d.c.facts.map((f) => ({ fact: f, words: FACT_WORDS[f] })), requirements: d.requirements, rememberDays }));
     }
-    if (!d.requirements) return send(res, 503, { error: 'no_rate', message: 'the CCD/euro rate could not be read from the chain just now; try again in a minute' });
+    if (!d.requirements) return send(res, 503, { error: 'no_rate', message: 'the CCD/euro rate could not be read from the chain just now; try again in a minute' }, { 'access-control-allow-origin': '*' });
     const resource = { url: d.url, description: `${d.c.title} (Fizzl Checkout, ${d.price}${d.c.facts.length ? `; buyer proves: ${d.c.facts.map((f) => FACT_WORDS[f]).join(', ')}` : ''})`, mimeType: 'application/json' };
     const extensions = d.c.facts.length ? {
       [BUYER_REQUIREMENTS_EXTENSION]: { info: buyerRequirementsInfo({ facts: d.c.facts, network, make: buyerProofPage(network) }) },
@@ -232,7 +232,7 @@ export function createCheckoutRoutes({ settle, network, sponsor, node, secret, p
       }
       return send(res, 404, { error: 'not found' });
     } catch (err) {
-      if (err instanceof CheckoutError) return send(res, err.status, { error: err.status === 404 ? 'not_found' : err.status === 503 ? 'node_unavailable' : 'invalid_request', message: err.message }, err.status === 503 ? { 'retry-after': '60' } : {});
+      if (err instanceof CheckoutError) return send(res, err.status, { error: err.status === 404 ? 'not_found' : err.status === 503 ? 'node_unavailable' : 'invalid_request', message: err.message }, { 'access-control-allow-origin': '*', ...(err.status === 503 ? { 'retry-after': '60', 'access-control-expose-headers': 'retry-after' } : {}) });
       console.error('[checkout]', err?.message || err);
       return send(res, 500, { error: 'checkout error' });
     }

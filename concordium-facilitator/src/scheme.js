@@ -159,7 +159,7 @@ export async function verifyPayment(args) {
     return bad(NODE_UNAVAILABLE, NODE_UNAVAILABLE_HELP);
   }
 }
-export const NODE_UNAVAILABLE_HELP = "the Concordium node did not answer just now, so this request signed and sent nothing: send this same payment again in a minute, not a new one (an earlier request may have sent it)";
+export const NODE_UNAVAILABLE_HELP = "the Concordium node did not answer just now, so this request signed and sent nothing: send this same payment again in a minute. If an earlier request with it got no answer, it may have paid: look on the chain before you sign a new one";
 async function checkPayment({ requirements: req, payload, sponsor, node, now = Date.now() }) {
   const r = checkRequirements(req, sponsor);
   if (r) return bad(r);
