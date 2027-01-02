@@ -3042,6 +3042,7 @@ test("who called: browsers, also an in-app browser on iPhone (LinkedIn, X), a bo
   assert.equal(agentOf("Mozilla/5.0 (iPad; CPU OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/11.12"), "browser");
   assert.equal(agentOf("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 (compatible; Googlebot/2.1)"), "Googlebot/2.1", "a bot stays a bot");
   assert.equal(agentOf("Mozilla/5.0"), "Mozilla/5.0", "a bare user agent is not a browser");
+  assert.equal(agentOf(`node ${"x ".repeat(300)}latebot/1.0`), "node", "only the first 500 characters are searched");
   assert.equal(agentOf("presign-guard-wallet/0.6.0 node"), "presign-guard-wallet/0.6.0");
   assert.equal(agentOf(""), "none");
 });

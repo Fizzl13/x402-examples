@@ -18,7 +18,7 @@ const clean = (o) => (o && typeof o === "object" ? Object.fromEntries(Object.ent
 
 // Who called, in a word: "browser", a bot's name, or the first product token ("presign-guard-wallet/0.6.0").
 export function agentOf(userAgent) {
-  const ua = String(userAgent ?? "").trim();
+  const ua = String(userAgent ?? "").slice(0, 500).trim(); // the search below takes the square of its length
   if (!ua) return "none";
   const bot = /([A-Za-z0-9._-]*(?:bot|crawler|spider|scan|monitor)[A-Za-z0-9._-]*)(?:\/[\w.-]+)?/i.exec(ua);
   if (bot) return bot[0].slice(0, 60);

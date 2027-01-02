@@ -1142,3 +1142,8 @@ test("pages: the stage on the home and live page uses pictures the server has, a
   }
   assert.equal((await fetch(`${origin}/img/nothing.webp`)).status, 404);
 });
+
+test("agentOf searches only the first 500 characters of a user agent", async () => {
+  const { agentOf } = await import("../src/exam/usage.js");
+  assert.equal(agentOf(`node ${"x ".repeat(300)}latebot/1.0`), "node");
+});
