@@ -427,7 +427,8 @@ export function createApp({ network, sponsor, sponsorSigner, node, sellers = nul
   }
 
   // settleOne is also offered to routes mounted in front of this server (checkout/routes.js: a pay link settles through it).
-  const server = http.createServer(async (req, res) => {
+  // All headers of a request together. Node stops at 16 KB (431), and a payment with post-quantum signatures can be larger.
+  const server = http.createServer({ maxHeaderSize: 32 * 1024 }, async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     // Per-client limits on the routes that make this service work (src/limits.js); null turns them off.
     const wait = limits ? limits(req, /^\/transactions\/[^/]+$/.test(path) ? '/transactions/:tx' : /^\/delivery\/[^/]+$/.test(path) ? '/delivery/:tx' : path) : null;

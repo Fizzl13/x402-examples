@@ -41,6 +41,15 @@ async function serve(opts) {
 const req = (over = {}) => ({ scheme: 'exact', network: TESTNET, amount: '10000', asset: 'CCD', payTo: seller.address, maxTimeoutSeconds: 120, extra: { feePayer: sponsor.address }, ...over });
 const body = async (r, nonce = 1n) => ({ x402Version: 2, paymentPayload: { x402Version: 2, accepted: r, payload: await buildPayment({ requirements: r, sender: buyer.address, nonce, signer: buyer.signer }) }, paymentRequirements: r });
 
+// A payment with post-quantum signatures can be larger than the 16 KB that Node takes for all headers together.
+test('a payment header of 30 KB is taken, one of 40 KB is not', async () => {
+  const s = await serve({ node: stand() });
+  const ask = (size) => fetch(`${s.base}/health`, { headers: { 'payment-signature': 'A'.repeat(size) } }).then((r) => r.status);
+  const got = [await ask(30_000), await ask(40_000)];
+  await s.close();
+  assert.deepEqual(got, [200, 431]);
+});
+
 test('/supported names the network and the sponsor; /health answers', async () => {
   const s = await serve({ node: stand() });
   const sup = await s.call('/supported');
